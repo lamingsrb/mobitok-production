@@ -5885,10 +5885,31 @@ html[data-zaglavlje="skriveno"] :is(.cart-page-grid, .checkout-grid) > .order-su
 .tile-change:focus-visible { outline: 2px solid #8d62ab; outline-offset: 2px; }
 .device-tile-skeleton { display: block; min-height: 64px; border-color: #eadff1; background: linear-gradient(100deg, #f3ecf8 30%, #fbf8fd 50%, #f3ecf8 70%); background-size: 280% 100%; animation: kostur 1.4s ease-in-out infinite; pointer-events: none; }
 .tile-grid > .device-tile-skeleton { min-height: 62px; }
+/* Laptop oprema: mali okrugao znak brenda i naziv ispod, bez broja artikala, da red ne pojede
+   stranu (feedback 02.12.2026, video 3 i 4). */
+.device-tiles.brand-logo-tiles { padding: 14px 18px 10px; }
+.device-tiles.brand-logo-tiles .tiles-title { margin-bottom: 8px; }
+.brand-logo-row { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px 8px; }
+.brand-logo-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding: 6px 4px; border: 0; border-radius: 14px; background: transparent; color: #342044; font: inherit; cursor: pointer; }
+.brand-logo-mark { display: grid; place-items: center; width: 58px; height: 58px; border: 1px solid #d8c9e2; border-radius: 50%; background: #fff; box-shadow: 0 3px 10px #48305f12; transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
+.brand-logo-mark img { display: block; width: 30px; height: 30px; object-fit: contain; }
+.brand-logo-initials { color: #48305f; font-size: 13px; font-weight: 800; letter-spacing: .03em; }
+.brand-logo-name { max-width: 100%; font-size: 12.5px; font-weight: 700; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+.brand-logo-tile:hover .brand-logo-mark { border-color: #8d62ab; box-shadow: 0 6px 16px #48305f24; transform: translateY(-1px); }
+.brand-logo-tile:hover .brand-logo-name { color: #64388d; }
+.brand-logo-tile:focus-visible { outline: 2px solid #8d62ab; outline-offset: 2px; }
+.brand-logo-skeleton { display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 6px 4px; pointer-events: none; }
+.brand-logo-skeleton > span, .brand-logo-skeleton > i { display: block; background: linear-gradient(100deg, #f3ecf8 30%, #fbf8fd 50%, #f3ecf8 70%); background-size: 280% 100%; animation: kostur 1.4s ease-in-out infinite; }
+.brand-logo-skeleton > span { width: 58px; height: 58px; border-radius: 50%; }
+.brand-logo-skeleton > i { width: 54px; height: 11px; border-radius: 6px; }
+/* Svojstva punjaca u bocnoj traci filtera, jedna grupa ispod druge (feedback 02.12.2026, video 4). */
+.spec-filter-side .spec-filter-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.spec-filter-side .spec-group legend { margin-bottom: 4px; }
+.spec-filter-side .spec-group .checkbox-label { margin: 7px 0; }
 @media (prefers-reduced-motion: reduce) {
-  .device-tile-skeleton { animation: none; }
-  .device-tile, .cat-link { transition: none; }
-  .device-tile:hover { transform: none; }
+  .device-tile-skeleton, .brand-logo-skeleton > span, .brand-logo-skeleton > i { animation: none; }
+  .device-tile, .cat-link, .brand-logo-mark { transition: none; }
+  .device-tile:hover, .brand-logo-tile:hover .brand-logo-mark { transform: none; }
 }
 @media (max-width: 700px) {
   .device-tiles { margin: 0 0 20px; padding: 14px 14px 16px; border-radius: 16px; }
@@ -5896,6 +5917,9 @@ html[data-zaglavlje="skriveno"] :is(.cart-page-grid, .checkout-grid) > .order-su
   .tile-row::-webkit-scrollbar { display: none; }
   .tile-row > li, .tile-row > .device-tile-skeleton { flex: 0 0 auto; min-width: 178px; scroll-snap-align: start; }
   .tile-row > li > .device-tile { min-width: 178px; }
+  .brand-logo-row { gap: 6px; }
+  .brand-logo-row > li, .brand-logo-row > .brand-logo-skeleton { flex: 0 0 auto; min-width: 82px; }
+  .device-tiles.brand-logo-tiles { padding: 12px 14px 8px; }
   .tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .tile-search { flex: 1 1 100%; order: 3; }
   .catalog-group-search { max-width: none; }

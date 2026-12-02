@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { ArrowRight, CircleCheck, Clock3, FileCheck2, Info, LoaderCircle, Search, TriangleAlert } from "lucide-react";
+import { ArrowRight, CircleCheck, Clock3, Download, FileCheck2, Info, LoaderCircle, Search, TriangleAlert } from "lucide-react";
+import { requestWithDeadline } from "@/lib/request-deadline";
+import { getClient } from "@/lib/supabase-browser";
 import "./admin-calculus-settings.css";
 
 export type CalculusTransferSettings = {
@@ -75,6 +77,167 @@ function TransferModeForm({ enabled, settings, saving, onSave }: Pick<Props, "en
         )}
       </div>
     </form>
+  );
+}
+
+const exportPath = "/api/admin/calculus/articles";
+type ExportMode = "all" | "new";
+type ExportFormat = "xls" | "xlsx";
+type ExportResult = { rows: number; newCodes: number; file: Blob | null; name: string };
+
+class ExportFailure extends Error {
+  constructor(message: string, readonly status = 0) {
+    super(message);
+  }
+}
+
+function pluralSr(count: number, one: string, few: string, many: string) {
+  const ones = count % 10;
+  const tens = count % 100;
+  if (ones === 1 && tens !== 11) return one;
+  if (ones >= 2 && ones <= 4 && (tens < 12 || tens > 14)) return few;
+  return many;
+}
+
+function exportSummary(rows: number, newCodes: number) {
+  return `${pluralSr(rows, "Preuzet", "Preuzeta", "Preuzeto")} ${countFormat.format(rows)} ` +
+    `${pluralSr(rows, "artikal", "artikla", "artikala")}, novih šifara: ${countFormat.format(newCodes)}.`;
+}
+
+function exportFileName(disposition: string | null, format: ExportFormat) {
+  const name = /filename="([^"]+)"/.exec(disposition ?? "")?.[1];
+  if (name) return name.replace(/[^\w.-]/g, "_");
+  const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Belgrade" }).format();
+  return `mobitok-calculus-artikli-${day}.${format}`;
+}
+
+// Isti tok prijave kao admin API pomoćnik (Bearer token sesije), ali odgovor je fajl, ne JSON.
+function requestArticleList(mode: ExportMode, format: ExportFormat) {
+  return requestWithDeadline<ExportResult>(async (signal) => {
+    const current = await getClient()?.auth.getSession();
+    if (current?.error) throw new ExportFailure("Prijava trenutno nije dostupna. Pokušaj ponovo.");
+    const token = current?.data.session?.access_token;
+    if (!token) throw new ExportFailure("Prijavi se da nastaviš.");
+    signal.throwIfAborted();
+    const response = await fetch(exportPath, {
+      method: "POST",
+      signal,
+      cache: "no-store",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ mode, format }),
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new ExportFailure(
+        typeof payload.error === "string" ? payload.error : "Šifarnik trenutno nije preuzet. Pokušaj ponovo.",
+        response.status,
+      );
+    }
+    const rows = Number(response.headers.get("X-Export-Rows")) || 0;
+    const newCodes = Number(response.headers.get("X-Export-New-Codes")) || 0;
+    if (response.status === 204) return { rows, newCodes, file: null, name: "" };
+    const file = await response.blob();
+    return { rows, newCodes, file, name: exportFileName(response.headers.get("Content-Disposition"), format) };
+  }, { timeoutMs: 310_000 });
+}
+
+function saveFile(file: Blob, name: string) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Veliki fajl: adresa ostaje važeća dok preglednik ne preuzme sadržaj.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function ArticleExport() {
+  const titleId = useId();
+  const groupId = useId();
+  const [mode, setMode] = useState<ExportMode>("all");
+  const [format, setFormat] = useState<ExportFormat>("xls");
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ error?: boolean; text: string } | null>(null);
+
+  async function download(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const result = await requestArticleList(mode, format);
+      if (result.file) saveFile(result.file, result.name);
+      setFeedback({
+        text: result.file
+          ? exportSummary(result.rows, result.newCodes)
+          : mode === "new"
+            ? "Nema novih artikala: svi artikli već imaju šifru."
+            : "Katalog trenutno nema artikala za izvoz.",
+      });
+    } catch (error) {
+      const failure = error instanceof ExportFailure ? error : null;
+      // Posle prekida nove šifre mogu biti sačuvane, a sledeći dopunski izvoz ih više ne vidi kao nove.
+      const maybeSaved = mode === "new" && (!failure || failure.status >= 500 || failure.status === 409);
+      setFeedback({
+        error: true,
+        text: (failure?.message ?? "Veza trenutno nije dostupna. Proveri internet i pokušaj ponovo.") +
+          (maybeSaved ? " Nove šifre koje su možda već dodeljene nalaze se u izvozu „Svi artikli“." : ""),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="admin-calculus-export" aria-labelledby={titleId}>
+      <header>
+        <h3 id={titleId}>Šifarnik artikala za Calculus</h3>
+        <p>Šifre ostaju iste pri svakom sledećem izvozu, a novi artikli dobijaju sledeće slobodne brojeve.</p>
+      </header>
+      <form onSubmit={download} aria-busy={busy}>
+        <div className="admin-calculus-export-options">
+          <fieldset disabled={busy}>
+            <legend>Artikli</legend>
+            <label className="admin-calculus-choice">
+              <input type="radio" name={`${groupId}-mode`} value="all" checked={mode === "all"} onChange={() => setMode("all")} />
+              <span>Svi artikli</span>
+            </label>
+            <label className="admin-calculus-choice">
+              <input type="radio" name={`${groupId}-mode`} value="new" checked={mode === "new"} onChange={() => setMode("new")} />
+              <span>Samo novi artikli<small>Artikli koji u ovom izvozu dobiju šifru.</small></span>
+            </label>
+          </fieldset>
+          <fieldset disabled={busy}>
+            <legend>Format</legend>
+            <label className="admin-calculus-choice">
+              <input type="radio" name={`${groupId}-format`} value="xls" checked={format === "xls"} onChange={() => setFormat("xls")} />
+              <span>.xls (Excel 97-2003, kao primer iz Calculusa)</span>
+            </label>
+            <label className="admin-calculus-choice">
+              <input type="radio" name={`${groupId}-format`} value="xlsx" checked={format === "xlsx"} onChange={() => setFormat("xlsx")} />
+              <span>.xlsx</span>
+            </label>
+          </fieldset>
+        </div>
+        <div className="admin-calculus-actions">
+          <button className="button button-dark" type="submit" disabled={busy}>
+            {busy
+              ? <LoaderCircle className="account-spin" size={16} aria-hidden="true" />
+              : <Download size={16} aria-hidden="true" />}
+            {busy ? "Priprema fajla…" : "Preuzmi šifarnik"}
+          </button>
+          {busy && <small>Za ceo katalog priprema može da potraje i do minut.</small>}
+        </div>
+      </form>
+      {feedback && (
+        <p className={feedback.error ? "admin-calculus-error" : "admin-calculus-mapping-note"} role={feedback.error ? "alert" : "status"}>
+          {feedback.error ? <TriangleAlert size={17} aria-hidden="true" /> : <CircleCheck size={17} aria-hidden="true" />}
+          {feedback.text}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -306,6 +469,7 @@ export function AdminCalculusSettings({ enabled, settings, saving, error, onSave
         onSave={onSave}
       />
       {error && <p className="admin-calculus-error" role="alert"><TriangleAlert size={17} aria-hidden="true" />{error}</p>}
+      {mappingApi && <ArticleExport />}
       {mappingApi && <MappingEditor api={mappingApi} />}
 
       <footer className="admin-calculus-footer">

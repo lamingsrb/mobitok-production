@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Manrope } from "next/font/google";
 import "./globals.css";
 import "./cinematic-theme.css";
-import "./cinematic-home.css";
+import "./storefront-header.css";
 const geist = Geist({
   subsets: ["latin"],
   display: "swap",
@@ -40,7 +40,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#20182f",
+  // Zaglavlje je belo od 02.12.2026, pa i traka pregledaca na telefonu.
+  themeColor: "#ffffff",
 };
 export default function RootLayout({
   children,

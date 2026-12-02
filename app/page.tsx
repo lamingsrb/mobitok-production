@@ -1,14 +1,14 @@
 "use client";
 
-import CinematicHome from "@/components/cinematic-home";
-import Storefront, { DeviceFinder, ProductCard } from "@/components/storefront";
+import HomeShowcase from "@/components/home-showcase";
+import Storefront, { HomeCategoryMenu, ProductCard } from "@/components/storefront";
 
 export default function Home() {
   return (
     <Storefront path={[]}>
-      <CinematicHome
+      <HomeShowcase
+        categoryMenu={<HomeCategoryMenu />}
         renderProduct={product => <ProductCard product={product} />}
-        deviceFinder={<DeviceFinder deferUntilIntent />}
       />
     </Storefront>
   );

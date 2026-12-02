@@ -16,6 +16,7 @@ import {
   type SpecOption,
   type TileKind,
 } from "@/lib/device-tiles";
+import { brandInitials, brandLogo } from "@/lib/brand-logos";
 import { useStore, useT } from "./store-context";
 
 const broj = (value: number) => value.toLocaleString("sr-Latn-RS");
@@ -233,28 +234,46 @@ export function DeviceTiles({
   const ask = (kind: FocusRequest["kind"]) => {
     request.current = { kind, at: Date.now() };
   };
+  const sortedBrands = sortBrandTiles(kind, brands);
+  const brandTilesShown = !activeBrand && sortedBrands.length > 0;
   useEffect(() => {
     const wanted = request.current;
-    request.current = null;
-    if (!wanted || Date.now() - wanted.at > FOKUS_VAZI_MS) return;
+    if (!wanted) return;
+    if (Date.now() - wanted.at > FOKUS_VAZI_MS) {
+      request.current = null;
+      return;
+    }
     if (wanted.kind === "brand") {
       const tile = Array.from(sectionRef.current?.querySelectorAll<HTMLButtonElement>("button[data-brand]") ?? []).find(
         (node) => node.dataset.brand === lastBrand.current,
       );
-      tile?.focus({ preventScroll: true });
-    } else if (wanted.kind === "results") {
-      revealHeading(headingRef.current);
-    } else {
-      headingRef.current?.focus({ preventScroll: true });
+      // Posle "Svi brendovi" plocice brendova stizu tek sa novim brojacima (dotle stoji
+      // kostur), pa zahtev ceka da se pojave umesto da se izgubi.
+      if (!tile) return;
+      request.current = null;
+      tile.focus({ preventScroll: true });
+      return;
     }
-  }, [activeBrand, activeModel]);
+    request.current = null;
+    if (wanted.kind === "results") revealHeading(headingRef.current);
+    else headingRef.current?.focus({ preventScroll: true });
+  }, [activeBrand, activeModel, brandTilesShown]);
 
-  const sortedBrands = sortBrandTiles(kind, brands);
   const refreshClass = refreshing ? " is-refreshing" : "";
 
   if (!activeBrand) {
     if (!sortedBrands.length) {
       if (!loading) return null;
+      // Kostur ima isti oblik kao plocice koje stizu, da se prikaz ne pomeri.
+      if (kind === "laptop") {
+        return (
+          <section className="device-tiles brand-logo-tiles" aria-hidden="true">
+            <div className="tile-row brand-logo-row">
+              {Array.from({ length: 8 }, (_, index) => <span className="brand-logo-skeleton" key={index}><span /><i /></span>)}
+            </div>
+          </section>
+        );
+      }
       return (
         <section className="device-tiles" aria-hidden="true">
           <div className="tile-row">
@@ -263,12 +282,38 @@ export function DeviceTiles({
         </section>
       );
     }
+    // Laptop oprema (baterije, punjaci, tastature) ima male okrugle znakove brenda sa nazivom
+    // ispod, bez reci "Baterije za" i bez broja artikala (feedback 02.12.2026, video 3 i 4).
+    // Ceo natpis ostaje u title i aria-label, pa citac ekrana i dalje cuje sta se bira.
+    const logoTiles = kind === "laptop";
     return (
-      <section className={"device-tiles" + refreshClass} ref={sectionRef} aria-labelledby={headingId} aria-busy={refreshing || undefined}>
+      <section className={"device-tiles" + (logoTiles ? " brand-logo-tiles" : "") + refreshClass} ref={sectionRef} aria-labelledby={headingId} aria-busy={refreshing || undefined}>
         <h2 className="tiles-title" id={headingId}>{t("Izaberi brend")}</h2>
-        <ul className="tile-row">
+        <ul className={logoTiles ? "tile-row brand-logo-row" : "tile-row"}>
           {sortedBrands.map(([key, count]) => {
             const title = brandTileTitle(subcategory, kind, key, t);
+            const select = () => {
+              lastBrand.current = key;
+              ask("heading");
+              onBrand(key);
+            };
+            if (logoTiles) {
+              const logo = brandLogo(key);
+              return (
+                <li key={key}>
+                  <button type="button" className="brand-logo-tile" data-brand={key} title={title} aria-label={title} onClick={select}>
+                    <span className="brand-logo-mark" aria-hidden="true">
+                      {logo ? (
+                        <img src={logo} alt="" width={30} height={30} loading="lazy" decoding="async" />
+                      ) : (
+                        <span className="brand-logo-initials">{brandInitials(key)}</span>
+                      )}
+                    </span>
+                    <span className="brand-logo-name" aria-hidden="true">{brandLabel(kind, key)}</span>
+                  </button>
+                </li>
+              );
+            }
             return (
               <li key={key}>
                 <button
@@ -276,11 +321,7 @@ export function DeviceTiles({
                   className="device-tile"
                   data-brand={key}
                   title={title}
-                  onClick={() => {
-                    lastBrand.current = key;
-                    ask("heading");
-                    onBrand(key);
-                  }}
+                  onClick={select}
                 >
                   <span className="tile-text">
                     <span className="tile-label">{title}</span>
@@ -549,19 +590,25 @@ export function SpecFilterGroups({
   specs,
   selected,
   onToggle,
+  variant = "panel",
 }: {
   specs: Record<string, SpecOption[]>;
   selected: Record<string, string[]>;
   onToggle: (key: string, value: string) => void;
+  // "sidebar": grupe jedna ispod druge u bocnoj traci filtera, kao kod ostalih filtera
+  // (feedback 02.12.2026, video 4: svojstva punjaca sa strane, ne iznad artikala).
+  variant?: "panel" | "sidebar";
 }) {
   const t = useT();
   const hintId = useId();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   if (!SPEC_GROUPS.some(({ key }) => specs[key]?.length || selected[key]?.length)) return null;
+  const sidebar = variant === "sidebar";
+  const Naslov = sidebar ? "h3" : "h2";
 
   return (
-    <section className="spec-filter-panel" aria-labelledby={hintId}>
-      <h2 id={hintId}>{t("Svojstva punjača")}</h2>
+    <section className={sidebar ? "filter-group spec-filter-side" : "spec-filter-panel"} aria-labelledby={hintId}>
+      <Naslov id={hintId}>{t("Svojstva punjača")}</Naslov>
       <div className="spec-filter-grid">
         {SPEC_GROUPS.map(({ key }) => {
           const chosen = selected[key] ?? [];

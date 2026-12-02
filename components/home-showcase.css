@@ -1,0 +1,509 @@
+/* Pocetna po uzoru na primer koji je klijent poslao (feedback 02.12.2026, video IMG_4085): bela pozadina, levo
+   stalno otvoren spisak kategorija, u sredini setajuci baner i najnoviji artikli, sa strane
+   dva uska banera. Bocni baneri se vide od 1281 px, spisak kategorija od 1101 px. */
+
+.home-showcase {
+  padding-top: 18px;
+  background: #ffffff;
+}
+.home-shell {
+  display: grid;
+  grid-template-columns: 150px 250px minmax(0, 1fr) 150px;
+  align-items: start;
+  gap: 18px;
+  width: min(1600px, calc(100% - 40px));
+  margin-inline: auto;
+}
+.home-main {
+  min-width: 0;
+}
+
+/* Boje banera. Tekst i dugme imaju kontrast od najmanje 4.5:1 prema podlozi. */
+.home-showcase .ton-ljubicasta { --ton-bg: linear-gradient(120deg, #f1e7fb, #dcc8f2); --ton-ink: #2f1846; --ton-accent: #643a8c; --ton-btn-ink: #ffffff; }
+.home-showcase .ton-plava { --ton-bg: linear-gradient(120deg, #e8f1ff, #cbdcfb); --ton-ink: #14284a; --ton-accent: #28539e; --ton-btn-ink: #ffffff; }
+.home-showcase .ton-breskva { --ton-bg: linear-gradient(120deg, #fff2e9, #ffdac6); --ton-ink: #4a2412; --ton-accent: #9c3d14; --ton-btn-ink: #ffffff; }
+.home-showcase .ton-mint { --ton-bg: linear-gradient(120deg, #e8f9f0, #c6ecda); --ton-ink: #103b2a; --ton-accent: #176a45; --ton-btn-ink: #ffffff; }
+.home-showcase .ton-limeta { --ton-bg: linear-gradient(120deg, #f4fbe6, #dbf2bb); --ton-ink: #26360d; --ton-accent: #3d620f; --ton-btn-ink: #ffffff; }
+.home-showcase .ton-tamna { --ton-bg: linear-gradient(120deg, #2b1b3e, #4b3163); --ton-ink: #ffffff; --ton-accent: #c4efc8; --ton-btn-ink: #2b1b3e; }
+.home-showcase .ton-roze { --ton-bg: linear-gradient(120deg, #fdedf5, #f5d0e3); --ton-ink: #4a1631; --ton-accent: #9d2a62; --ton-btn-ink: #ffffff; }
+
+/* Stalno otvoren spisak kategorija (CategoryPanel docked u storefront.tsx). Podkategorije se
+   otvaraju desno, preko banera, cim mis predje preko grupe. */
+.home-categories {
+  position: relative;
+  z-index: 6;
+  min-width: 0;
+}
+.home-showcase .category-panel.is-docked,
+.volt-universe .home-showcase .category-panel.is-docked {
+  position: relative;
+  top: auto;
+  left: auto;
+  z-index: auto;
+  display: flex;
+  width: 100%;
+  max-height: none;
+  padding: 8px;
+  overflow: visible;
+  color: #342547;
+  background: #ffffff;
+  border: 1px solid #e2d6ec;
+  border-radius: 14px;
+  box-shadow: 0 6px 20px #2b163f0d;
+}
+.home-showcase .category-panel.is-docked .category-list {
+  overflow: visible;
+}
+.home-showcase .category-panel.is-docked .category-row,
+.home-showcase .category-panel.is-docked .category-toggle {
+  min-height: 38px;
+  font-size: 13px;
+}
+.category-panel-title {
+  margin: 4px 10px 8px;
+  color: #48305f;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.volt-universe .home-showcase .category-panel.is-docked .category-flyout {
+  top: -1px;
+  background: #ffffff;
+  border: 1px solid #e2d6ec;
+  border-radius: 0 14px 14px 0;
+  box-shadow: 0 18px 40px #2b163f24;
+}
+
+/* Setajuci baner sa udarnim podgrupama. */
+.home-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #f3edf8;
+}
+.home-hero-track {
+  position: relative;
+  height: 340px;
+}
+.home-slide {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 32px 40px 60px;
+  color: var(--ton-ink);
+  background: var(--ton-bg);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.5s ease, visibility 0s linear 0.5s;
+}
+.home-slide.is-active {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.5s ease;
+}
+.home-slide-copy {
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+}
+.home-slide-label {
+  display: inline-block;
+  margin-bottom: 10px;
+  color: var(--ton-accent);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.home-slide h2 {
+  margin: 0 0 10px;
+  color: inherit;
+  font-size: clamp(26px, 2.5vw, 38px);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+.home-slide p {
+  max-width: 34ch;
+  margin: 0 0 20px;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.home-slide-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  color: var(--ton-btn-ink);
+  background: var(--ton-ink);
+  font-size: 13px;
+  font-weight: 750;
+  text-decoration: none;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.home-slide-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px #2b163f2e;
+}
+.home-slide-button:focus-visible {
+  outline: 2px solid var(--ton-ink);
+  outline-offset: 3px;
+}
+.home-slide-shots {
+  position: relative;
+  align-self: stretch;
+  min-height: 220px;
+}
+.home-slide-shot {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 44%;
+  aspect-ratio: 1;
+  padding: 10px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 14px 30px #2b163f26;
+}
+.home-slide-shot:nth-child(1) { left: 0; top: 16%; z-index: 1; transform: rotate(-6deg); }
+.home-slide-shot:nth-child(2) { left: 28%; top: 0; z-index: 3; width: 50%; }
+.home-slide-shot:nth-child(3) { right: 0; top: 22%; z-index: 2; transform: rotate(6deg); }
+.home-slide-shot .product-image,
+.home-side-shot .product-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  mix-blend-mode: multiply;
+}
+.home-hero-controls {
+  position: absolute;
+  left: 40px;
+  bottom: 14px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.home-hero-arrow,
+.home-hero-pause {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #2b203d;
+  background: #ffffffe6;
+  box-shadow: 0 2px 8px #2b163f1f;
+  cursor: pointer;
+}
+.home-hero-arrow:hover,
+.home-hero-pause:hover {
+  background: #ffffff;
+}
+.home-hero-pause {
+  margin-left: 4px;
+}
+.home-hero-dots {
+  display: flex;
+  align-items: center;
+}
+.home-hero-dots button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.home-hero-dots button::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #2b163f4d;
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+.home-hero-dots button[aria-current="true"]::before {
+  width: 22px;
+  background: #2b163f;
+}
+.home-hero:has(.home-slide.ton-tamna.is-active) .home-hero-dots button::before {
+  background: #ffffff66;
+}
+.home-hero:has(.home-slide.ton-tamna.is-active) .home-hero-dots button[aria-current="true"]::before {
+  background: #ffffff;
+}
+.home-hero :is(button, a):focus-visible {
+  outline: 2px solid #7d55a0;
+  outline-offset: 2px;
+}
+
+/* Najnoviji artikli ispod banera, u redovima kao na primeru klijenta. */
+.home-newest {
+  margin-top: 26px;
+}
+.home-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid #efe7f5;
+}
+.home-section-head h2 {
+  margin: 0;
+  color: #2b203d;
+  font-size: 20px;
+  letter-spacing: -0.01em;
+}
+.home-section-head a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #64388d;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.home-showcase .home-product-grid {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 18px 16px;
+}
+.home-showcase .home-product-grid .product-visual {
+  height: 220px;
+}
+.home-newest-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.home-newest-status button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid #cdb9db;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #48305f;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Uski baneri sa strane. */
+.home-side-banner {
+  position: sticky;
+  top: 16px;
+  overflow: hidden;
+  border-radius: 16px;
+  color: var(--ton-ink);
+  background: var(--ton-bg);
+}
+.home-side-banner > a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-height: 540px;
+  padding: 22px 14px 20px;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+}
+.home-side-banner > a:focus-visible {
+  outline: 2px solid #7d55a0;
+  outline-offset: -4px;
+  border-radius: 16px;
+}
+.home-side-label {
+  color: var(--ton-accent);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.home-side-banner strong {
+  font-size: 19px;
+  line-height: 1.15;
+}
+.home-side-text {
+  font-size: 12px;
+  line-height: 1.45;
+}
+.home-side-shots {
+  display: grid;
+  align-content: center;
+  gap: 12px;
+  flex: 1;
+  width: 100%;
+  margin-top: 4px;
+}
+.home-side-shot {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 8px;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 8px 18px #2b163f1f;
+}
+.home-side-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding: 9px 14px;
+  border-radius: 999px;
+  color: var(--ton-btn-ink);
+  background: var(--ton-ink);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+/* Znak MOBITOK sa stare pocetne, iznad podnozja. */
+.home-signoff {
+  padding: 56px 0 90px;
+  text-align: center;
+}
+.home-signoff > span {
+  color: #6d5a7c;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  line-height: 1.9;
+}
+.home-signoff-logo {
+  display: block;
+  width: min(640px, 72vw);
+  margin: 28px auto 22px;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.4s;
+}
+.home-signoff-logo img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.home-signoff-logo:hover {
+  transform: translateY(-4px);
+  opacity: 0.88;
+}
+
+/* Bez bocnih banera sadrzaj stoji u istoj sirini kao zaglavlje (.page-width). */
+@media (max-width: 1280px) {
+  .home-shell {
+    grid-template-columns: 240px minmax(0, 1fr);
+    width: min(1392px, calc(100% - 80px));
+  }
+  .home-side-banner {
+    display: none;
+  }
+}
+@media (max-width: 1200px) {
+  .home-shell {
+    width: calc(100% - 48px);
+  }
+}
+@media (max-width: 1100px) {
+  .home-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-categories {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .home-showcase {
+    padding-top: 12px;
+  }
+  .home-shell {
+    width: calc(100% - 32px);
+    gap: 14px;
+  }
+  .home-hero {
+    border-radius: 16px;
+  }
+  .home-hero-track {
+    height: 400px;
+  }
+  .home-slide {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: start;
+    padding: 22px 20px 62px;
+  }
+  .home-slide h2 {
+    font-size: 26px;
+  }
+  .home-slide p {
+    margin-bottom: 14px;
+    font-size: 13px;
+  }
+  .home-slide-shots {
+    min-height: 140px;
+  }
+  .home-slide-shot {
+    width: 36%;
+    padding: 8px;
+    border-radius: 16px;
+  }
+  .home-slide-shot:nth-child(2) {
+    left: 32%;
+    width: 38%;
+  }
+  .home-hero-controls {
+    left: 14px;
+    bottom: 12px;
+  }
+  .home-newest {
+    margin-top: 22px;
+  }
+  .home-section-head h2 {
+    font-size: 18px;
+  }
+  .home-showcase .home-product-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 12px;
+  }
+  .home-showcase .home-product-grid .product-visual {
+    height: 190px;
+  }
+  .home-signoff {
+    padding: 34px 0 60px;
+  }
+  .home-signoff-logo {
+    width: 86vw;
+    margin: 18px auto 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-slide,
+  .home-slide.is-active,
+  .home-slide-button,
+  .home-hero-dots button::before,
+  .home-signoff-logo {
+    transition: none;
+  }
+  .home-slide-button:hover,
+  .home-signoff-logo:hover {
+    transform: none;
+  }
+}

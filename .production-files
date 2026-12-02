@@ -1,4 +1,5 @@
 app/[...slug]/page.tsx
+app/api/admin/calculus/articles/route.ts
 app/api/admin/calculus/mappings/route.ts
 app/api/admin/calculus/route.ts
 app/api/admin/catalog-updates/route.ts
@@ -29,7 +30,6 @@ app/api/payments/raiffeisen/notify/route.ts
 app/api/payments/raiffeisen/return/route.ts
 app/api/pricing/route.ts
 app/api/shop-mode/route.ts
-app/cinematic-home.css
 app/cinematic-theme.css
 app/globals.css
 app/katalog/page.tsx
@@ -42,6 +42,7 @@ app/placanje/provera/page.tsx
 app/proizvod/[slug]/page.tsx
 app/robots.ts
 app/sitemap.ts
+app/storefront-header.css
 components/account-panel.css
 components/account-panel.tsx
 components/admin-calculus-settings.css
@@ -55,8 +56,8 @@ components/catalog-admin-panel.tsx
 components/catalog-navigation.tsx
 components/catalog-updates-panel.css
 components/catalog-updates-panel.tsx
-components/cinema-scene.tsx
-components/cinematic-home.tsx
+components/home-showcase.css
+components/home-showcase.tsx
 components/margin-tiers-editor.tsx
 components/model-picker.tsx
 components/order-calculus-export.css
@@ -70,10 +71,13 @@ components/payment-security-marks.tsx
 components/procurement-panel.css
 components/procurement-panel.tsx
 components/product-card-image.tsx
+components/product-lightbox.css
+components/product-lightbox.tsx
 components/store-context.tsx
 components/storefront.tsx
 components/supplier-source-editor.css
 components/supplier-source-editor.tsx
+lib/brand-logos.ts
 lib/calculus-order-report.ts
 lib/catalog-admin-types.ts
 lib/catalog-cache.ts
@@ -89,6 +93,7 @@ lib/catalog-update-types.ts
 lib/catalog.ts
 lib/delivery-terms.ts
 lib/device-tiles.ts
+lib/home-showcase.ts
 lib/i18n.ts
 lib/in-flight-read.ts
 lib/payment-types.ts
@@ -97,6 +102,7 @@ lib/public-specs.ts
 lib/request-deadline.ts
 lib/server/bank-transfer-qr.ts
 lib/server/btm-export-legacy.ts
+lib/server/calculus-articles.ts
 lib/server/calculus-transfer.ts
 lib/server/calculus.ts
 lib/server/catalog-admin.ts
@@ -131,6 +137,7 @@ lib/server/raiffeisen-protocol.ts
 lib/server/samsung-code-aliases.ts
 lib/server/shop-mode.ts
 lib/server/source-stage-batches.ts
+lib/server/spreadsheet-export.ts
 lib/server/store-category.ts
 lib/server/stored-supplier-photo.ts
 lib/server/supabase.ts
@@ -153,11 +160,19 @@ next-env.d.ts
 next.config.ts
 package-lock.json
 package.json
+public/brands/acer.svg
+public/brands/apple.svg
+public/brands/asus.svg
+public/brands/dell.svg
+public/brands/fujitsu.svg
+public/brands/hp.svg
+public/brands/lenovo.svg
+public/brands/msi.svg
+public/brands/samsung.svg
+public/brands/sony.svg
+public/brands/toshiba.svg
 public/icon.svg
-public/images/hero-audio-small.webp
 public/images/hero-audio.webp
-public/images/home-audio.webp
-public/images/home-gaming.webp
 public/images/mobitok-logo-dark.webp
 public/images/mobitok-logo.webp
 public/manifest.webmanifest

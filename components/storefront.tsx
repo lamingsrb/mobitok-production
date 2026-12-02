@@ -17,6 +17,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import ProductCardImage from "@/components/product-card-image";
+import ProductLightbox, { ProductLightboxTrigger } from "@/components/product-lightbox";
 import PaymentMethodPicker from "@/components/payment-method-picker";
 import PaymentSecurityMarks from "@/components/payment-security-marks";
 import { clearCheckoutAttempt, readCheckoutAttempt, safePaymentPagePath, saveCheckoutAttempt, type CheckoutAttempt } from "@/components/payment-return-panel";
@@ -107,6 +108,7 @@ import { CategoryTree, DeviceTiles, PRETRAGA_OCISTI, SpecFilterGroups, ocistiPre
 import { SPEC_GROUPS, SPEC_SUBS, brandLabel, facetEntries, facetSpecs, modelLabel, tileKind } from "@/lib/device-tiles";
 import { SPEC_MAX_VALUES } from "@/lib/catalog-specs";
 import { relocatedCategory } from "@/lib/catalog-taxonomy";
+import { NAV_STRIP_LINKS } from "@/lib/home-showcase";
 
 const AccountPanel = dynamic(() => import("./account-panel"), {
   loading: () => <div className="page-loading" role="status"><LoaderCircle className="spin" /> Učitavamo nalog…</div>,
@@ -151,11 +153,12 @@ function useGrupeMenija() {
     return taxonomy.groups.filter((g) => g.builtin || saArtiklima.has(g.id));
   }, [taxonomy, meta]);
 }
-function Logo() {
+// Zaglavlje je od 02.12.2026. belo, pa koristi tamnu verziju znaka; podnozje ostaje tamno.
+function Logo({ tamna = false }: { tamna?: boolean }) {
   return (
     <Link prefetch={false} href="/" className="logo" aria-label="MOBITOK početna">
       <Image
-        src="/images/mobitok-logo.webp"
+        src={tamna ? "/images/mobitok-logo-dark.webp" : "/images/mobitok-logo.webp"}
         alt="MOBITOK"
         width={720}
         height={197}
@@ -396,6 +399,38 @@ function ContactBar() {
     </div>
   );
 }
+// Telefon i e-mail u redu sa pretragom, na mestu gde primer klijenta ima "Call Centar" (feedback
+// 02.12.2026, video IMG_4085). Na uzem ekranu nema mesta u redu, pa tamo ostaje uska
+// kontakt traka iznad zaglavlja (ContactBar); CSS prikazuje samo jedno od dva.
+function HeaderContact() {
+  const t = useT();
+  const shop = useProdavnica();
+  return (
+    <div className="header-contact">
+      {shop.phone && (
+        <a className="header-contact-item" href={telHref(shop.phone)} title={t("Pozovi") + " " + shop.phone}>
+          <Phone size={15} aria-hidden="true" />
+          <span className="sr-only">{t("Telefon")}: </span>
+          <strong>{shop.phone}</strong>
+        </a>
+      )}
+      {shop.email && (
+        <a className="header-contact-item" href={"mailto:" + shop.email} title={t("Pošalji e-mail") + " " + shop.email}>
+          <Mail size={15} aria-hidden="true" />
+          <span className="sr-only">{t("E-mail")}: </span>
+          <strong>{shop.email}</strong>
+        </a>
+      )}
+      {shop.hours && (
+        <span className="header-contact-item header-contact-hours">
+          <Clock size={15} aria-hidden="true" />
+          <span className="sr-only">{t("Radno vreme")}: </span>
+          <strong>{shop.hours}</strong>
+        </span>
+      )}
+    </div>
+  );
+}
 // Izbor jezika je u zaglavlju ili meniju kategorija. Sve cene su u RSD.
 function Switches({ className }: { className: string }) {
   const store = useStore();
@@ -470,7 +505,15 @@ function CategoryMenu({ open, setOpen }: { open: boolean; setOpen: (open: boolea
     </div>
   );
 }
-function CategoryPanel({ setOpen }: { setOpen: (open: boolean) => void }) {
+// Stalno otvoren spisak "Sve kategorije" levo od banera na pocetnoj (feedback 02.12.2026).
+export function HomeCategoryMenu() {
+  return <CategoryPanel docked />;
+}
+// Pocetna (feedback 02.12.2026, video IMG_4085): isti meni stoji stalno otvoren levo od banera
+// ("docked"), a podkategorije se otvaraju na prelaz misa preko grupe, bez klika. Tada nema
+// dugmeta koje ga otvara ni zatvara: Escape, izlazak misa i klik na stavku samo sklapaju
+// podkategorije, a identifikatori imaju svoj prefiks da se ne sudare sa padajucim menijem.
+function CategoryPanel({ setOpen, docked = false }: { setOpen?: (open: boolean) => void; docked?: boolean }) {
   const t = useT();
   const { meta } = useStore();
   const taxonomy = useTaxonomy();
@@ -478,6 +521,7 @@ function CategoryPanel({ setOpen }: { setOpen: (open: boolean) => void }) {
   const [aktivna, setAktivna] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const tajmer = useRef<number | undefined>(undefined);
+  const prefiks = docked ? "pocetna-meni-" : "meni-";
   // Dodir nema prelaz misa: prvi dodir otvara podkategorije, drugi vodi na
   // kategoriju. Pamti se sta je bilo otvoreno pre nego sto je fokus pomerio red.
   const dodir = useRef(false);
@@ -488,14 +532,21 @@ function CategoryPanel({ setOpen }: { setOpen: (open: boolean) => void }) {
   const zaustavi = () => window.clearTimeout(tajmer.current);
   const zatvori = useCallback(
     (vratiFokus: boolean) => {
+      if (docked || !setOpen) {
+        setAktivna(null);
+        return;
+      }
       setOpen(false);
       // Dugme je u lepljivom zaglavlju i vec se vidi. Bez preventScroll bi pregledac, zbog
       // scroll-padding-top, pomerio stranu nagore iako dugme ostaje na istom mestu.
       if (vratiFokus) vidljivi(document, "[data-category-trigger]")[0]?.focus({ preventScroll: true });
     },
-    [setOpen],
+    [setOpen, docked],
   );
+  useEffect(() => () => window.clearTimeout(tajmer.current), []);
   useEffect(() => {
+    // Stalno otvoren meni na pocetnoj ne slusa ceo dokument: Escape hvata sam (onKeyDown ispod).
+    if (docked) return;
     const panel = panelRef.current;
     // Na telefonu je meni daleko od dugmeta u redosledu, pa fokus ulazi u njega.
     if (panel && window.matchMedia("(max-width: 700px)").matches) panel.focus({ preventScroll: true });
@@ -523,9 +574,8 @@ function CategoryPanel({ setOpen }: { setOpen: (open: boolean) => void }) {
       document.removeEventListener("keydown", naTaster);
       document.removeEventListener("pointerdown", naPritisak);
       window.removeEventListener("popstate", naIstoriju);
-      window.clearTimeout(tajmer.current);
     };
-  }, [zatvori]);
+  }, [zatvori, docked]);
   // Promena velicine prozora menja nacin rada menija (harmonika ili podmeni sa
   // strane), pa se ponovo proverava da li se otvorena kategorija vidi.
   const [rezim, setRezim] = useState(0);
@@ -593,7 +643,7 @@ function CategoryPanel({ setOpen }: { setOpen: (open: boolean) => void }) {
         if (!id) return;
         e.preventDefault();
         setAktivna(id);
-        requestAnimationFrame(() => document.getElementById("meni-" + id)?.querySelector<HTMLElement>("a")?.focus());
+        requestAnimationFrame(() => document.getElementById(prefiks + id)?.querySelector<HTMLElement>("a")?.focus());
       }
       return;
     }
@@ -611,11 +661,17 @@ function CategoryPanel({ setOpen }: { setOpen: (open: boolean) => void }) {
   return (
     <div
       ref={panelRef}
-      id="category-menu-panel"
-      className={"category-panel" + (aktivna ? " has-flyout" : "")}
-      role="group"
+      id={docked ? "pocetna-kategorije" : "category-menu-panel"}
+      className={"category-panel" + (docked ? " is-docked" : "") + (aktivna ? " has-flyout" : "")}
+      role={docked ? "navigation" : "group"}
       aria-label={t("Sve kategorije")}
-      tabIndex={-1}
+      tabIndex={docked ? undefined : -1}
+      onKeyDown={docked ? (e) => {
+        if (e.key !== "Escape" || !aktivna) return;
+        const grupa = (e.target as Element).closest(".category-flyout");
+        if (grupa) fokusiraj(vidljivi(grupa.closest(".category-item"), RED)[0]);
+        else setAktivna(null);
+      } : undefined}
       onPointerDown={(e) => {
         dodir.current = e.pointerType !== "mouse";
         otvorenaPriDodiru.current = aktivna;
@@ -637,7 +693,7 @@ function CategoryPanel({ setOpen }: { setOpen: (open: boolean) => void }) {
         if (sledeci && !panelRef.current?.contains(sledeci) && !sledeci.closest("[data-category-trigger]")) zatvori(false);
       }}
     >
-      <Switches className="menu-switches" />
+      {docked ? <h2 className="category-panel-title">{t("Sve kategorije")}</h2> : <Switches className="menu-switches" />}
       <ul className="category-list" onKeyDown={strelice}>
         {grupe.map((c) => {
           const otvorena = aktivna === c.id;
@@ -679,7 +735,7 @@ function CategoryPanel({ setOpen }: { setOpen: (open: boolean) => void }) {
                   className="category-expand"
                   aria-label={t("Podkategorije") + ": " + t(c.name)}
                   aria-expanded={otvorena}
-                  aria-controls={"meni-" + c.id}
+                  aria-controls={prefiks + c.id}
                   onClick={() => setAktivna(otvorena ? null : c.id)}
                 />
               </div>
@@ -687,14 +743,14 @@ function CategoryPanel({ setOpen }: { setOpen: (open: boolean) => void }) {
                 type="button"
                 className="category-toggle"
                 aria-expanded={otvorena}
-                aria-controls={"meni-" + c.id}
+                aria-controls={prefiks + c.id}
                 onClick={() => setAktivna(otvorena ? null : c.id)}
               >
                 <Icon category={c.id} size={19} />
                 <span>{t(c.name)}</span>
                 <ChevronDown size={16} aria-hidden="true" />
               </button>
-              <div className="category-flyout" id={"meni-" + c.id} hidden={!otvorena}>
+              <div className="category-flyout" id={prefiks + c.id} hidden={!otvorena}>
                 <div className="category-flyout-head">
                   <strong>{t(c.name)}</strong>
                   <Link prefetch={false}
@@ -897,7 +953,7 @@ function Header() {
           >
             {menu ? <X /> : <Menu />}
           </button>
-          <Logo />
+          <Logo tamna />
           <form
             className="header-search"
             action="/katalog"
@@ -978,7 +1034,12 @@ function Header() {
                 </button>
               </div>
             )}
+            {/* Vidljivo dugme pretrage kao na primeru klijenta (feedback 02.12.2026); na telefonu ga zamenjuje Enter. */}
+            <button className="header-search-submit" type="submit" aria-label={t("Pretraži")}>
+              <Search size={18} aria-hidden="true" />
+            </button>
           </form>
+          <HeaderContact />
           <div className="header-actions">
             <Switches className="header-switches" />
             <Link prefetch={false} href="/nalog" className="header-account">
@@ -1015,10 +1076,16 @@ function Header() {
             aria-label="Glavna navigacija"
           >
             <CategoryMenu open={menu} setOpen={setMenu} />
-            {/* Red sa precicama do kategorija je uklonjen (feedback 01.11.2026, slika 101): sve grupe su u meniju "Sve kategorije". */}
-            <Link prefetch={false} className="nav-guide" href="/vodic">
-              <Sparkles size={15} /> {t("Pametan izbor")}
-            </Link>
+            {/* Traka u boji ispod zaglavlja (feedback 02.12.2026, video IMG_4085): stavke i
+                redosled odredjuje klijent u lib/home-showcase.ts. Svoj red za skrol ima da padajuci
+                meni kategorija ne bude odsecen. */}
+            <div className="nav-strip-links">
+              {NAV_STRIP_LINKS.map((stavka) => (
+                <Link prefetch={false} key={stavka.href} href={stavka.href} onClick={ocistiPretragu}>
+                  {t(stavka.label)}
+                </Link>
+              ))}
+            </div>
           </nav>
         </div>
       </header>
@@ -1462,12 +1529,17 @@ function Catalog() {
   };
   const katalog = useCatalog({ ...upit, strana: page, faseti: true });
   const subgroupLocation = subcategory ? `${category}/${subcategory}` : "";
+  const stranaRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!subgroupLocation) {
       scrolledSubgroup.current = "";
     } else if (!katalog.ucitava && scrolledSubgroup.current !== subgroupLocation) {
       scrolledSubgroup.current = subgroupLocation;
-      resultsRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
+      // Plocice brendova iznad rezultata su prvi korak izbora, pa prikaz krece od naslova
+      // "Izaberi brend", a ne od artikala ispod njih (feedback 02.12.2026, video 3: baterije
+      // za laptop su bile odsecene i trebalo je skrolovati nagore).
+      const plociceIznad = stranaRef.current?.querySelector<HTMLElement>(":scope > .device-tiles");
+      (plociceIznad ?? resultsRef.current)?.scrollIntoView({ block: "start", behavior: "instant" });
     }
   }, [subgroupLocation, katalog.ucitava]);
   const faseti = katalog.facets;
@@ -1628,7 +1700,9 @@ function Catalog() {
   const vrstaPlocica = tileKind(subcategory);
   const modeliPlocica = facetEntries(faseti?.deviceModels);
   const imaSvojstvaPunjaca = SPEC_SUBS.has(subcategory);
-  const plociceUzRezultate = subcategory === "telefoni" || imaSvojstvaPunjaca;
+  // Punjaci za laptop su kao baterije: znakovi brendova preko cele sirine iznad artikala, a
+  // svojstva (snaga, napon, struja, konektor) u bocnoj traci (feedback 02.12.2026, video 4).
+  const plociceUzRezultate = subcategory === "telefoni";
   // Unknown/failed facets are not a confirmed zero, nor a total from a previous scope.
   const brojaciPotvrdjeni = faseti !== null && !katalog.ucitava && !katalog.greska;
   const brojKategorija = brojaciPotvrdjeni ? faseti.categories : null;
@@ -1664,7 +1738,7 @@ function Catalog() {
     />
   );
   return (
-    <div className="page-width inner-page">
+    <div className="page-width inner-page" ref={stranaRef}>
       <Breadcrumb items={[{ label: "Katalog" }]} />
       {/* Bez naslova i opisa iznad artikala (feedback 01.11.2026, video 67 i 68): plocice i
           artikli pocinju odmah ispod putanje, a posle pretrage nema "Rezultati za". Naslov
@@ -1725,6 +1799,9 @@ function Catalog() {
             subName={(key) => taxonomy.subcategoryName(category, key)}
             onNavigate={() => setFiltersOpen(false)}
           />
+          {imaSvojstvaPunjaca && (
+            <SpecFilterGroups variant="sidebar" specs={facetSpecs(faseti?.specs)} selected={specSelected} onToggle={toggleSpec} />
+          )}
           {/* Tableti su od 01.11.2026. posebna kategorija (video 62); filter uredjaja se nudi kad ima brendova tableta. */}
           {(category === "mobilni" || (category === "tableti" && (brendoviUredjaja.length > 0 || deviceBrand))) && !vrstaPlocica && (
             <div className="filter-group">
@@ -1800,9 +1877,6 @@ function Catalog() {
         </aside>
         <div className="catalog-results" ref={resultsRef}>
           {plociceUzRezultate && deviceTiles}
-          {imaSvojstvaPunjaca && (
-            <SpecFilterGroups specs={facetSpecs(faseti?.specs)} selected={specSelected} onToggle={toggleSpec} />
-          )}
           {category && <PretragaGrupe key={category + "/" + subcategory} category={category} subcategory={subcategory} query={query} />}
           <div className="catalog-toolbar">
             <button
@@ -1966,7 +2040,9 @@ function ProductPage({ slug }: { slug: string }) {
   const store = useStore();
   const [quantity, setQuantity] = useState(1),
     [tab, setTab] = useState("opis"),
-    [imageIndex, setImageIndex] = useState(0);
+    [imageIndex, setImageIndex] = useState(0),
+    // Fotografija preko cele strane (feedback 02.12.2026, video 1).
+    [uvecano, setUvecano] = useState(false);
   const [provera, setProvera] = useState<{ slug: string; epoch: number; stanje: "traje" | "nema" | "ima" }>({ slug, epoch: catalogEpoch, stanje: "traje" });
   const zahtev = useRef(0);
   const trenutniSlug = useRef(slug);
@@ -2012,6 +2088,7 @@ function ProductPage({ slug }: { slug: string }) {
   });
   useEffect(() => {
     setImageIndex(0);
+    setUvecano(false);
     setQuantity(1);
     setTab("opis");
     if (product) store.view(product.id);
@@ -2125,6 +2202,7 @@ function ProductPage({ slug }: { slug: string }) {
               priority
               sizes="(max-width:700px) 90vw, 440px"
             />
+            <ProductLightboxTrigger label={t("Uvećaj fotografiju")} onOpen={() => setUvecano(true)} />
             {gallery.length > 1 && (
               <>
                 <button
@@ -2185,6 +2263,17 @@ function ProductPage({ slug }: { slug: string }) {
           <span className="photo-caption">
             Fotografija proizvoda iz izvornog kataloga.
           </span>
+          {/* Van .main-product-photo: dogadjaji iz portala inace stizu do
+              njenih strelica i prevlacenja i pomerili bi galeriju jos jednom. */}
+          <ProductLightbox
+            images={gallery}
+            index={imageIndex}
+            open={uvecano}
+            title={product.name}
+            onIndexChange={setImageIndex}
+            onClose={() => setUvecano(false)}
+            t={t}
+          />
         </div>
         <div className="product-detail-copy">
           <span className="eyebrow">

@@ -1,0 +1,292 @@
+/* Zaglavlje po uzoru na primer koji je klijent poslao (feedback 02.12.2026, video IMG_4085 i slika 1): belo
+   zaglavlje sa znakom, sirokom pretragom, telefonom i e-mailom, jezikom, nalogom, favoritima i
+   korpom u jednom redu, a ispod traka u boji sa precicama (stavke su u lib/home-showcase.ts).
+   Ucitava se posle cinematic-theme.css, pa ovde menja samo boje i raspored zaglavlja.
+   Na uzem ekranu telefon i e-mail ostaju u uskoj traci iznad zaglavlja (ContactBar). */
+
+.volt-universe {
+  --nav-strip: #48305f;
+  --nav-strip-deep: #3a2450;
+}
+
+/* Belo zaglavlje na svim stranama. */
+.volt-universe .site-header,
+.volt-universe[data-page="home"] .site-header {
+  color: #2b203d;
+  background: #ffffff;
+  border-bottom: 0;
+  box-shadow: 0 8px 24px #2b163f14;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.volt-universe .header-main {
+  color: #2b203d;
+}
+.volt-universe .site-header .icon-button:hover {
+  color: #48305f;
+  background: #f1e8f6;
+}
+.volt-universe .site-header :is(button, a, input):focus-visible {
+  outline-color: #7d55a0;
+}
+
+/* Pretraga: sira i jasno uokvirena, sa dugmetom na desnoj strani. */
+.volt-universe .header-search {
+  max-width: 640px;
+  height: 46px;
+  padding-right: 4px;
+  color: #6b587c;
+  background: #f7f3fa;
+  border: 1.5px solid #c9b4da;
+  border-radius: 10px;
+}
+.volt-universe .header-search:focus-within {
+  border-color: #7d55a0;
+  box-shadow: 0 0 0 3px #7d55a01f;
+}
+.volt-universe .header-search input {
+  color: #2b203d;
+  font-size: 13px;
+  caret-color: #64388d;
+}
+.volt-universe .header-search input::placeholder {
+  color: #7a6889;
+}
+.volt-universe .header-search kbd {
+  color: #6b587c;
+  background: #ffffff;
+  border-color: #ddd0e8;
+}
+.header-search-submit {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: #ffffff;
+  background: var(--nav-strip, #48305f);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.header-search-submit:hover {
+  background: #5e3f7c;
+}
+@media (min-width: 701px) {
+  /* Dugme na desnoj strani zamenjuje lupu na pocetku polja. */
+  .volt-universe .header-search > svg:first-child {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .header-search-submit {
+    display: none;
+  }
+}
+
+/* Telefon i e-mail u redu sa pretragom. */
+.header-contact {
+  display: grid;
+  gap: 4px;
+  flex: none;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.header-contact-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: #2b203d;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.header-contact-item svg {
+  flex: none;
+  color: #7d55a0;
+}
+.header-contact-item strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.header-contact-item:hover strong,
+.header-contact-item:focus-visible strong {
+  color: #64388d;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Korpa i brojaci na beloj podlozi. */
+.volt-universe .header-cart {
+  color: #ffffff;
+  background: var(--nav-strip, #48305f);
+  box-shadow: 0 6px 16px #48305f33;
+}
+.volt-universe .header-cart:hover {
+  background: #5b3c78;
+  box-shadow: 0 8px 20px #48305f40;
+}
+.volt-universe .header-cart:focus-visible {
+  outline-color: #7d55a0;
+}
+.volt-universe .header-cart-icon {
+  color: #2b203d;
+  background: #c4efc8;
+}
+.volt-universe .header-cart b {
+  color: #2b203d;
+  background: #c4efc8;
+  box-shadow: 0 0 0 2px #ffffff;
+}
+.volt-universe .site-header .count-dot {
+  color: #ffffff;
+  background: var(--nav-strip, #48305f);
+}
+
+/* Uska kontakt traka (telefon i tablet): svetla, uz belo zaglavlje. */
+.volt-universe .contact-bar {
+  color: #48305f;
+  background: #f6f1fa;
+  border-bottom: 1px solid #e6dcef;
+}
+.volt-universe .contact-bar-icon {
+  color: #48305f;
+  background: #e9ddf3;
+  box-shadow: none;
+}
+.volt-universe .contact-bar-label {
+  color: #6b587c;
+}
+.volt-universe .contact-bar-item strong {
+  color: #2b203d;
+}
+.volt-universe a.contact-bar-item:hover strong,
+.volt-universe a.contact-bar-item:focus-visible strong {
+  color: #64388d;
+}
+
+/* Traka u boji ispod zaglavlja. Na telefonu je skrivena (globals.css), a meni kategorija
+   tamo otvara dugme sa tri crte. */
+@media (min-width: 701px) {
+  .volt-universe .nav-wrap {
+    color: #ffffff;
+    background: linear-gradient(90deg, var(--nav-strip-deep, #3a2450), var(--nav-strip, #48305f) 55%, #5a3a78);
+    border-top: 0;
+  }
+  .volt-universe .desktop-nav {
+    height: 46px;
+    gap: 0;
+    color: #ffffff;
+    font-size: 12px;
+  }
+  .volt-universe .all-categories {
+    height: 100%;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 0;
+    color: #2b203d;
+    background: #c4efc8;
+    font-weight: 750;
+  }
+  .volt-universe .all-categories:hover,
+  .volt-universe .all-categories.active {
+    color: #2b203d;
+    background: #d6f6d8;
+  }
+  .nav-strip-links {
+    display: flex;
+    align-items: stretch;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .nav-strip-links::-webkit-scrollbar {
+    display: none;
+  }
+  .nav-strip-links a {
+    display: flex;
+    align-items: center;
+    flex: none;
+    padding: 0 15px;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    text-decoration: none;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .nav-strip-links a:hover {
+    color: #c4efc8;
+    background: #ffffff1a;
+  }
+  .nav-strip-links a:focus-visible {
+    outline: 2px solid #c4efc8;
+    outline-offset: -3px;
+  }
+}
+@media (max-width: 700px) {
+  .nav-strip-links {
+    display: none;
+  }
+}
+@media (min-width: 701px) and (max-width: 1200px) {
+  .nav-strip-links a {
+    padding: 0 11px;
+    font-size: 11px;
+  }
+}
+
+/* Na racunaru telefon i e-mail su u zaglavlju, pa uska traka iznad nije potrebna i
+   zaglavlje pocinje od vrha. */
+@media (min-width: 1101px) {
+  .volt-universe {
+    --volt-header-height: 134px;
+  }
+  .contact-bar {
+    display: none;
+  }
+  .site-header {
+    top: 0;
+  }
+  html[data-zaglavlje="skriveno"] .site-header {
+    transform: translateY(-100%);
+  }
+  .header-main {
+    gap: 26px;
+  }
+  /* Na pocetnoj je spisak kategorija stalno otvoren levo od banera. */
+  .volt-universe[data-page="home"] .desktop-nav .category-menu {
+    display: none;
+  }
+}
+@media (max-width: 1100px) {
+  .header-contact {
+    display: none;
+  }
+}
+@media (min-width: 1101px) and (max-width: 1240px) {
+  /* Uzi racunar: e-mail ostaje u kontakt bloku, nalog samo kao ikonica. */
+  .header-account > span {
+    display: none;
+  }
+  .header-main {
+    gap: 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .header-search-submit,
+  .nav-strip-links a {
+    transition: none;
+  }
+}
