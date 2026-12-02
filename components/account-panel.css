@@ -745,7 +745,7 @@
 }
 .account-admin-nav {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 6px;
   padding: 6px;
   margin: 0 0 16px;
@@ -786,7 +786,7 @@
 .account-panel.is-admin .account-session { padding: 13px 18px; margin-bottom: 16px; }
 .account-admin:has(.procurement-panel) > .account-stats { display: none; }
 
-.account-admin:has(.cat-panel) > .account-stats { display: none; }
+.account-admin:has(.cat-panel, .site-editor) > .account-stats { display: none; }
 @media (max-width: 900px) {
   .account-admin-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

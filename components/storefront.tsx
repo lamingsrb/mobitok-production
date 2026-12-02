@@ -108,7 +108,8 @@ import { CategoryTree, DeviceTiles, PRETRAGA_OCISTI, SpecFilterGroups, ocistiPre
 import { SPEC_GROUPS, SPEC_SUBS, brandLabel, facetEntries, facetSpecs, modelLabel, tileKind } from "@/lib/device-tiles";
 import { SPEC_MAX_VALUES } from "@/lib/catalog-specs";
 import { relocatedCategory } from "@/lib/catalog-taxonomy";
-import { NAV_STRIP_LINKS } from "@/lib/home-showcase";
+import { SITE_LANGUAGE_COOKIE, siteLinkHref, siteText } from "@/lib/site-content";
+import { useSiteContent } from "./site-content-context";
 
 const AccountPanel = dynamic(() => import("./account-panel"), {
   loading: () => <div className="page-loading" role="status"><LoaderCircle className="spin" /> Učitavamo nalog…</div>,
@@ -434,6 +435,8 @@ function HeaderContact() {
 // Izbor jezika je u zaglavlju ili meniju kategorija. Sve cene su u RSD.
 function Switches({ className }: { className: string }) {
   const store = useStore();
+  const { homeSeo } = useSiteContent();
+  const router = useRouter();
   return (
     <div className={className}>
       <div
@@ -447,7 +450,12 @@ function Switches({ className }: { className: string }) {
             type="button"
             className={store.language === kod ? "is-active" : ""}
             aria-pressed={store.language === kod}
-            onClick={() => store.setLanguage(kod)}
+            onClick={() => {
+              store.setLanguage(kod);
+              const secure = window.location.protocol === "https:" ? "; Secure" : "";
+              document.cookie = `${SITE_LANGUAGE_COOKIE}=${kod}; Path=/; SameSite=Lax; Max-Age=31536000${secure}`;
+              if (homeSeo && window.location.pathname === "/") router.refresh();
+            }}
           >
             {kod.toUpperCase()}
           </button>
@@ -889,6 +897,7 @@ function useZaglavljeSeSklanja(zadrzi: boolean) {
 }
 function Header() {
   const t = useT();
+  const navItems = useSiteContent().navItems.filter((item) => item.enabled);
   const taxonomy = useTaxonomy();
   const formatPrice = usePrice();
   const cena = useCena();
@@ -1042,8 +1051,8 @@ function Header() {
           <HeaderContact />
           <div className="header-actions">
             <Switches className="header-switches" />
-            <Link prefetch={false} href="/nalog" className="header-account">
-              <UserRound size={21} />
+            <Link prefetch={false} href="/nalog" className="header-account" aria-label={store.signedIn ? t("Moj nalog") : t("Registruj se")}>
+              <UserRound size={21} aria-hidden="true" />
               <span>{store.signedIn ? t("Moj nalog") : t("Registruj se")}</span>
             </Link>
             <Link
@@ -1070,22 +1079,21 @@ function Header() {
             </button>
           </div>
         </div>
-        <div className="nav-wrap">
+        <div className={"nav-wrap" + (navItems.length ? "" : " nav-without-strip")}>
           <nav
             className="desktop-nav page-width"
-            aria-label="Glavna navigacija"
+            aria-label={t("Glavna navigacija")}
           >
             <CategoryMenu open={menu} setOpen={setMenu} />
-            {/* Traka u boji ispod zaglavlja (feedback 02.12.2026, video IMG_4085): stavke i
-                redosled odredjuje klijent u lib/home-showcase.ts. Svoj red za skrol ima da padajuci
-                meni kategorija ne bude odsecen. */}
-            <div className="nav-strip-links">
-              {NAV_STRIP_LINKS.map((stavka) => (
-                <Link prefetch={false} key={stavka.href} href={stavka.href} onClick={ocistiPretragu}>
-                  {t(stavka.label)}
-                </Link>
-              ))}
-            </div>
+            {navItems.length > 0 && (
+              <div className="nav-strip-links">
+                {navItems.map((item) => (
+                  <Link prefetch={false} key={item.id} href={siteLinkHref(item.link)} onClick={ocistiPretragu}>
+                    {siteText(item.label, store.language)}
+                  </Link>
+                ))}
+              </div>
+            )}
           </nav>
         </div>
       </header>
@@ -4205,19 +4213,21 @@ function Content({ path, children }: StorefrontProps) {
   return <InfoPage kind={path[0]} />;
 }
 function Site({ path, children }: StorefrontProps) {
-  const { toast, preparationMode } = useStore();
+  const { language, t, toast, preparationMode } = useStore();
+  const { preparationText } = useSiteContent();
+  const preparationBody = preparationText && siteText(preparationText, language);
   return (
     <div className="volt-universe" data-page={path.length ? "store" : "home"}>
       <div className="site-atmosphere" aria-hidden="true" />
       <a className="skip-link" href="#main-content">
-        Pređi na sadržaj
+        {t("Pređi na sadržaj")}
       </a>
       <Header />
       {preparationMode !== false && <div className="preparation-banner" role="status">
         <div className="page-width preparation-banner-inner">
           <span className="preparation-banner-mark"><Sparkles size={19} /></span>
-          <div><strong>MOBITOK je u pripremi.</strong><span>Upoznaj naš asortiman i sačuvaj favorite. Cene i poručivanje biće dostupni posle otvaranja.</span></div>
-          <Link prefetch={false} href="/katalog">Istraži katalog <ArrowUpRight size={16} /></Link>
+          <div><strong>{t("MOBITOK je u pripremi.")}</strong><span>{preparationBody || t("Upoznaj naš asortiman i sačuvaj favorite. Cene i poručivanje biće dostupni posle otvaranja.")}</span></div>
+          <Link prefetch={false} href="/katalog">{t("Istraži katalog")} <ArrowUpRight size={16} aria-hidden="true" /></Link>
         </div>
       </div>}
       <main id="main-content">

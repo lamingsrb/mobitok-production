@@ -23,6 +23,7 @@ import {
   Eye,
   EyeOff,
   FileCheck2,
+  LayoutTemplate,
   LoaderCircle,
   LockKeyhole,
   LogOut,
@@ -50,6 +51,7 @@ import AdminPaymentSettings from "./admin-payment-settings";
 import AdminDeliverySettings, { type DeliverySettings } from "./admin-delivery-settings";
 import { AdminCalculusSettings, type CalculusTransferSettings } from "./admin-calculus-settings";
 import { CalculusOrderTools, OrderCalculusExport, type CalculusOrderFilter, type CalculusOrderTransfer } from "./order-calculus-export";
+import AdminSiteContentPanel from "./admin-site-content";
 import "./account-panel.css";
 
 type Mode = "account" | "b2b" | "admin";
@@ -59,6 +61,7 @@ const adminSections = [
   { id: "calculus", param: "calculus", title: "Calculus", icon: FileCheck2 },
   { id: "checkout", param: "placanje-dostava", title: "Plaćanje i dostava", icon: CreditCard },
   { id: "catalog", param: "katalog", title: "Katalog", icon: Library },
+  { id: "content", param: "pocetna", title: "Početna i izgled", icon: LayoutTemplate },
   { id: "settings", param: "cene", title: "Cene i marža", icon: Percent },
   { id: "customers", param: "kupci", title: "Poslovni kupci", icon: BriefcaseBusiness },
 ] as const;
@@ -399,16 +402,10 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
           const token = current?.data.session?.access_token;
           if (!token) throw new ApiFailure("Prijavi se da nastavi\u0161.", 401);
           signal.throwIfAborted();
-          const response = await fetch(path, {
-            ...init,
-            signal,
-            headers: {
-              ...(init?.headers || {}),
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            cache: "no-store",
-          });
+          const headers = new Headers(init?.headers);
+          if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+          headers.set("Authorization", `Bearer ${token}`);
+          const response = await fetch(path, { ...init, signal, headers, cache: "no-store" });
           const payload = await response.json().catch(() => ({}));
           if (!response.ok)
             throw new ApiFailure(
@@ -1550,7 +1547,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                     {adminSections.map(section => (
                       <button key={section.id} type="button" aria-current={adminTab === section.id ? "page" : undefined}
                         onClick={() => openAdminTab(section)}>
-                        <section.icon size={19} aria-hidden="true" /><span>{section.title}</span>
+                        <section.icon size={19} aria-hidden="true" /><span>{section.id === "content" ? t(section.title) : section.title}</span>
                       </button>
                     ))}
                   </nav>
@@ -1600,6 +1597,15 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                   {(adminTab === "procurement" || adminTab === "catalog") && <CatalogUpdatesPanel api={api} />}
                   {adminTab === "procurement" && <ProcurementPanel api={api} />}
                   {adminTab === "catalog" && <CatalogAdminPanel api={api} />}
+                  {adminTab === "content" && (
+                    <AdminSiteContentPanel
+                      key={session?.user.id}
+                      api={api}
+                      onOpenCatalog={() => openAdminTab(adminSections.find(section => section.id === "catalog")!)}
+                      onOpenSettings={() => openAdminTab(adminSections.find(section => section.id === "settings")!)}
+                      onOpenDelivery={() => openAdminTab(adminSections.find(section => section.id === "checkout")!)}
+                    />
+                  )}
                   {adminTab === "calculus" && (
                     <AdminCalculusSettings
                       enabled={calculusSetup?.enabled ?? false}

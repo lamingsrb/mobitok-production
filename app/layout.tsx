@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Manrope } from "next/font/google";
+import { SiteContentProvider } from "@/components/site-content-context";
+import { loadPublicSiteContent } from "@/lib/server/site-content";
 import "./globals.css";
 import "./cinematic-theme.css";
 import "./storefront-header.css";
@@ -43,15 +45,16 @@ export const viewport: Viewport = {
   // Zaglavlje je belo od 02.12.2026, pa i traka pregledaca na telefonu.
   themeColor: "#ffffff",
 };
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const content = await loadPublicSiteContent();
   return (
     <html lang="sr-Latn" className={geist.variable + " " + manrope.variable}>
       <body>
-        {children}
+        <SiteContentProvider content={content}>{children}</SiteContentProvider>
       </body>
     </html>
   );

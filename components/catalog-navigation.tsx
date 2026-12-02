@@ -17,6 +17,8 @@ import {
   type TileKind,
 } from "@/lib/device-tiles";
 import { brandInitials, brandLogo } from "@/lib/brand-logos";
+import { normalizeSiteBrand, siteMediaUrl } from "@/lib/site-content";
+import { useSiteContent } from "./site-content-context";
 import { useStore, useT } from "./store-context";
 
 const broj = (value: number) => value.toLocaleString("sr-Latn-RS");
@@ -225,6 +227,7 @@ export function DeviceTiles({
   onModel: (model: string) => void;
 }) {
   const t = useT();
+  const { brandLogos } = useSiteContent();
   const countLabel = useCountLabel();
   const headingId = useId();
   const sectionRef = useRef<HTMLElement>(null);
@@ -298,7 +301,8 @@ export function DeviceTiles({
               onBrand(key);
             };
             if (logoTiles) {
-              const logo = brandLogo(key);
+              const customLogo = brandLogos?.[normalizeSiteBrand(key)];
+              const logo = customLogo ? siteMediaUrl(customLogo) : brandLogo(key);
               return (
                 <li key={key}>
                   <button type="button" className="brand-logo-tile" data-brand={key} title={title} aria-label={title} onClick={select}>

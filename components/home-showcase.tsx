@@ -4,27 +4,21 @@
 // bela pozadina, stalno vidljiv spisak "Sve kategorije" sa podgrupama na prelaz misa,
 // setajuci baner sa 6-7 udarnih podgrupa u sredini, dva banera sa strane i ispod redovi
 // najnovijih artikala. Od stare pocetne ostali su samo MOBITOK znak i podnozje.
-// Sadrzaj banera i redosled su u lib/home-showcase.ts.
 
 import { Fragment, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "lucide-react";
 import type { Product } from "@/lib/catalog";
-import { HOME_NEWEST_COUNT, HOME_SIDE_BANNERS, HOME_SLIDES, type HomePromo } from "@/lib/home-showcase";
-import { useCatalog, useT } from "./store-context";
+import { siteLinkHref, siteMediaUrl, siteText, type SiteBanner, type SiteContent } from "@/lib/site-content";
+import { useSiteContent } from "./site-content-context";
+import { useCatalog, useStore } from "./store-context";
 import ProductCardImage from "./product-card-image";
 import "./home-showcase.css";
 
 // Baner se menja na 6 sekundi; staje dok je mis ili fokus na njemu, na dugme za pauzu i
 // kad kupac trazi manje pokreta.
 const SMENA_MS = 6000;
-
-const promoHref = (promo: HomePromo) => {
-  const params = new URLSearchParams({ kategorija: promo.kategorija });
-  if (promo.podkategorija) params.set("podkategorija", promo.podkategorija);
-  return "/katalog?" + params.toString();
-};
 
 function useMediaQuery(upit: string, naServeru = false) {
   return useSyncExternalStore(
@@ -38,45 +32,79 @@ function useMediaQuery(upit: string, naServeru = false) {
   );
 }
 
-function HeroSlide({ slide, index, total, active, load }: { slide: HomePromo; index: number; total: number; active: boolean; load: boolean }) {
-  const t = useT();
+function BannerPicture({ banner, alt, active = false }: {
+  banner: SiteBanner; alt: string; active?: boolean;
+}) {
+  if (!banner.desktopImage) return null;
+  // A single picture selects the appropriate file without downloading both crops.
+  return (
+    <picture className="home-banner-picture">
+      {banner.mobileImage && <source media="(max-width: 700px)" srcSet={siteMediaUrl(banner.mobileImage)} />}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={siteMediaUrl(banner.desktopImage)} alt={alt} loading={active ? "eager" : "lazy"} decoding="async" />
+    </picture>
+  );
+}
+
+const bannerName = (banner: SiteBanner, language: "sr" | "en") =>
+  siteText(banner.mode === "image-only" ? banner.alt : banner.title, language);
+
+function HeroSlide({ slide, index, total, active, load }: { slide: SiteBanner; index: number; total: number; active: boolean; load: boolean }) {
+  const { language, t } = useStore();
+  const href = siteLinkHref(slide.link);
+  const alt = siteText(slide.alt, language);
+  const eyebrow = siteText(slide.eyebrow, language);
+  const description = siteText(slide.description, language);
   // Artikli udarne grupe stizu tek kad je baner na redu, pa pocetna ne trazi sve grupe odjednom.
-  const artikli = useCatalog({ kategorija: slide.kategorija, podkategorija: slide.podkategorija ?? "", velicina: 3, sort: "newest", preskoci: !load });
+  const artikli = useCatalog({ kategorija: slide.products.category, podkategorija: slide.products.subcategory ?? "", velicina: 3, sort: "newest", preskoci: !load || slide.mode !== "products" });
   return (
     <div
-      className={"home-slide ton-" + slide.ton + (active ? " is-active" : "")}
+      className={"home-slide mode-" + slide.mode + " ton-" + slide.tone + (active ? " is-active" : "")}
       role="group"
       aria-roledescription={t("baner")}
-      aria-label={`${index + 1} / ${total}: ${t(slide.naslov)}`}
+      aria-label={`${index + 1} / ${total}: ${bannerName(slide, language)}`}
       aria-hidden={!active}
       inert={!active}
-      data-slide={slide.podkategorija ?? slide.kategorija}
+      data-slide={slide.mode === "products" ? slide.products.subcategory ?? slide.products.category : slide.id}
     >
-      <div className="home-slide-copy">
-        <span className="home-slide-label">{t(slide.oznaka)}</span>
-        <h2>{t(slide.naslov)}</h2>
-        <p>{t(slide.tekst)}</p>
-        <Link prefetch={false} href={promoHref(slide)} className="home-slide-button">
-          {t(slide.dugme)} <ArrowRight size={16} aria-hidden="true" />
+      {slide.mode === "image-only" ? (
+        <Link prefetch={false} href={href} className="home-banner-image-link" aria-label={alt}>
+          {load && <BannerPicture banner={slide} alt={alt} active={active} />}
         </Link>
-      </div>
-      <div className="home-slide-shots" aria-hidden="true">
-        {artikli.items.slice(0, 3).map((product) => (
-          <span className="home-slide-shot" key={product.id}>
-            <ProductCardImage product={product} />
-          </span>
-        ))}
-      </div>
+      ) : (
+        <>
+          <div className="home-slide-copy">
+            {eyebrow && <span className="home-slide-label">{eyebrow}</span>}
+            <h2>{siteText(slide.title, language)}</h2>
+            {description && <p>{description}</p>}
+            <Link prefetch={false} href={href} className="home-slide-button">
+              {siteText(slide.button, language)} <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </div>
+          {slide.mode === "image-text" ? (
+            <div className="home-slide-custom">{load && <BannerPicture banner={slide} alt={alt} active={active} />}</div>
+          ) : (
+            <div className="home-slide-shots" aria-hidden="true">
+              {artikli.items.slice(0, 3).map((product) => (
+                <span className="home-slide-shot" key={product.id}>
+                  <ProductCardImage product={product} />
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
 
-function HeroCarousel() {
-  const t = useT();
-  const ukupno = HOME_SLIDES.length;
+function HeroCarousel({ slides }: { slides: SiteBanner[] }) {
+  const { language, t } = useStore();
+  const ukupno = slides.length;
   const [aktivan, setAktivan] = useState(0);
   const [pauza, setPauza] = useState(false);
-  const [zadrzan, setZadrzan] = useState(false);
+  const [pokazivac, setPokazivac] = useState(false);
+  const [fokus, setFokus] = useState(false);
   const mirno = useMediaQuery("(prefers-reduced-motion: reduce)", true);
   // Ucitava se baner koji se vidi i sledeci, da smena ne pokaze prazan baner.
   const [ucitani, setUcitani] = useState<ReadonlySet<number>>(() => new Set([0, 1 % ukupno]));
@@ -91,7 +119,7 @@ function HeroCarousel() {
     },
     [ukupno],
   );
-  const stoji = pauza || zadrzan || mirno || ukupno < 2;
+  const stoji = pauza || pokazivac || fokus || mirno || ukupno < 2;
   useEffect(() => {
     if (stoji) return;
     const tajmer = window.setTimeout(() => idi(aktivan + 1), SMENA_MS);
@@ -103,17 +131,17 @@ function HeroCarousel() {
       className="home-hero"
       aria-roledescription={t("smena banera")}
       aria-label={t("Izdvojene grupe")}
-      onPointerEnter={(e) => { if (e.pointerType === "mouse") setZadrzan(true); }}
-      onPointerLeave={(e) => { if (e.pointerType === "mouse") setZadrzan(false); }}
-      onFocus={() => setZadrzan(true)}
+      onPointerEnter={(e) => { if (e.pointerType === "mouse") setPokazivac(true); }}
+      onPointerLeave={(e) => { if (e.pointerType === "mouse") setPokazivac(false); }}
+      onFocus={() => setFokus(true)}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setZadrzan(false);
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFokus(false);
       }}
     >
       <div className="home-hero-track" aria-live={stoji ? "polite" : "off"}>
-        {HOME_SLIDES.map((slide, index) => (
+        {slides.map((slide, index) => (
           <HeroSlide
-            key={slide.kategorija + "/" + (slide.podkategorija ?? "")}
+            key={slide.id}
             slide={slide}
             index={index}
             total={ukupno}
@@ -128,11 +156,11 @@ function HeroCarousel() {
             <ChevronLeft size={18} aria-hidden="true" />
           </button>
           <div className="home-hero-dots" role="group" aria-label={t("Izbor banera")}>
-            {HOME_SLIDES.map((slide, index) => (
+            {slides.map((slide, index) => (
               <button
-                key={slide.kategorija + "/" + (slide.podkategorija ?? "")}
+                key={slide.id}
                 type="button"
-                aria-label={t(slide.naslov)}
+                aria-label={bannerName(slide, language)}
                 aria-current={index === aktivan ? "true" : undefined}
                 onClick={() => idi(index)}
               />
@@ -158,41 +186,51 @@ function HeroCarousel() {
   );
 }
 
-function SideBanner({ promo, strana }: { promo: HomePromo; strana: "levo" | "desno" }) {
-  const t = useT();
+function SideBanner({ promo, strana }: { promo: SiteBanner; strana: "levo" | "desno" }) {
+  const { language } = useStore();
   // Bocni baneri se vide samo na sirokom ekranu; na uzem ne traze ni artikle.
   const siroko = useMediaQuery("(min-width: 1281px)");
-  const artikli = useCatalog({ kategorija: promo.kategorija, podkategorija: promo.podkategorija ?? "", velicina: 2, sort: "newest", preskoci: !siroko });
+  const artikli = useCatalog({ kategorija: promo.products.category, podkategorija: promo.products.subcategory ?? "", velicina: 2, sort: "newest", preskoci: !siroko || promo.mode !== "products" });
+  const alt = siteText(promo.alt, language);
+  const eyebrow = siteText(promo.eyebrow, language);
+  const description = siteText(promo.description, language);
+  const mobile = promo.mode !== "products" && promo.mobileImage ? " has-mobile-image" : "";
   return (
-    <div className={"home-side-banner home-side-" + strana + " ton-" + promo.ton}>
-      <Link prefetch={false} href={promoHref(promo)}>
-        <span className="home-side-label">{t(promo.oznaka)}</span>
-        <strong>{t(promo.naslov)}</strong>
-        <span className="home-side-text">{t(promo.tekst)}</span>
-        <span className="home-side-shots" aria-hidden="true">
-          {artikli.items.slice(0, 2).map((product) => (
-            <span className="home-side-shot" key={product.id}>
-              <ProductCardImage product={product} />
+    <div className={"home-side-banner home-side-" + strana + " mode-" + promo.mode + " ton-" + promo.tone + mobile}>
+      <Link prefetch={false} href={siteLinkHref(promo.link)} aria-label={promo.mode === "image-only" ? alt : undefined}>
+        {promo.mode === "image-only" ? <BannerPicture banner={promo} alt={alt} /> : (
+          <>
+            {eyebrow && <span className="home-side-label">{eyebrow}</span>}
+            <strong>{siteText(promo.title, language)}</strong>
+            {description && <span className="home-side-text">{description}</span>}
+            {promo.mode === "image-text" ? <BannerPicture banner={promo} alt={alt} /> : (
+              <span className="home-side-shots" aria-hidden="true">
+                {artikli.items.slice(0, 2).map((product) => (
+                  <span className="home-side-shot" key={product.id}>
+                    <ProductCardImage product={product} />
+                  </span>
+                ))}
+              </span>
+            )}
+            <span className="home-side-button">
+              {siteText(promo.button, language)} <ArrowRight size={14} aria-hidden="true" />
             </span>
-          ))}
-        </span>
-        <span className="home-side-button">
-          {t(promo.dugme)} <ArrowRight size={14} aria-hidden="true" />
-        </span>
+          </>
+        )}
       </Link>
     </div>
   );
 }
 
-function NewestProducts({ renderProduct }: { renderProduct: (product: Product) => ReactNode }) {
-  const t = useT();
-  const najnovije = useCatalog({ sort: "newest", velicina: HOME_NEWEST_COUNT });
+function NewestProducts({ settings, renderProduct }: { settings: SiteContent["newest"]; renderProduct: (product: Product) => ReactNode }) {
+  const { language, t } = useStore();
+  const najnovije = useCatalog({ sort: "newest", velicina: settings.count });
   // Odgovor bez artikala ne ostavlja kostur zauvek; red se tada ne prikazuje.
   if (!najnovije.items.length && !najnovije.ucitava && !najnovije.greska) return null;
   return (
     <section className="home-newest" aria-labelledby="home-newest-title">
       <div className="home-section-head">
-        <h2 id="home-newest-title">{t("Najnovije u ponudi")}</h2>
+        <h2 id="home-newest-title">{siteText(settings.title, language)}</h2>
         <Link prefetch={false} href="/katalog?sort=newest">
           {t("Pogledaj sve")} <ArrowRight size={15} aria-hidden="true" />
         </Link>
@@ -232,27 +270,29 @@ export default function HomeShowcase({
   categoryMenu: ReactNode;
   renderProduct: (product: Product) => ReactNode;
 }) {
-  const t = useT();
+  const { language, t } = useStore();
+  const { slides, sideBanners, newest, slogan } = useSiteContent();
+  const activeSlides = slides.filter((slide) => slide.enabled);
   return (
     <div className="home-showcase">
       <h1 className="sr-only">MOBITOK — {t("oprema za telefone, računare i gejming")}</h1>
       <div className="home-shell">
-        <SideBanner promo={HOME_SIDE_BANNERS.levo} strana="levo" />
         <div className="home-categories">{categoryMenu}</div>
         <div className="home-main">
-          <HeroCarousel />
-          <NewestProducts renderProduct={renderProduct} />
+          {activeSlides.length > 0 && <HeroCarousel key={activeSlides.map((slide) => slide.id).join("/")} slides={activeSlides} />}
+          {newest.enabled && <NewestProducts settings={newest} renderProduct={renderProduct} />}
         </div>
-        <SideBanner promo={HOME_SIDE_BANNERS.desno} strana="desno" />
+        {sideBanners.left.enabled && <SideBanner promo={sideBanners.left} strana="levo" />}
+        {sideBanners.right.enabled && <SideBanner promo={sideBanners.right} strana="desno" />}
       </div>
       {/* Znak i podnozje ostaju sa stare pocetne (feedback 02.12.2026: "ovo mobitok i ovi podaci dole nek ostanu"). */}
       <div className="home-signoff page-width">
         <span>
-          TEHNOLOGIJA SE MENJA.
+          {siteText(slogan.first, language)}
           <br />
-          DOBAR OSEĆAJ OSTAJE.
+          {siteText(slogan.second, language)}
         </span>
-        <Link prefetch={false} href="/katalog" className="home-signoff-logo" aria-label="Pogledaj MOBITOK katalog">
+        <Link prefetch={false} href="/katalog" className="home-signoff-logo" aria-label={t("Pogledaj MOBITOK katalog")}>
           <Image src="/images/mobitok-logo-dark.webp" alt="MOBITOK" width={720} height={197} sizes="(max-width: 760px) 86vw, 640px" />
         </Link>
       </div>

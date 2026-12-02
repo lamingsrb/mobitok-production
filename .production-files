@@ -9,6 +9,9 @@ app/api/admin/payments/route.ts
 app/api/admin/payments/sandbox/route.ts
 app/api/admin/procurement/route.ts
 app/api/admin/route.ts
+app/api/admin/site-content/media/route.ts
+app/api/admin/site-content/restore/route.ts
+app/api/admin/site-content/route.ts
 app/api/admin/supplier-sources/route.ts
 app/api/b2b/route.ts
 app/api/catalog/image/[supplier]/[sku]/[n]/route.ts
@@ -18,6 +21,7 @@ app/api/catalog/meta/route.ts
 app/api/catalog/route.ts
 app/api/cron/calculus/route.ts
 app/api/cron/payments/route.ts
+app/api/cron/site-media-cleanup/route.ts
 app/api/cron/storage-retention/route.ts
 app/api/cron/supplier-sync/route.ts
 app/api/health/route.ts
@@ -51,6 +55,10 @@ components/admin-delivery-settings.css
 components/admin-delivery-settings.tsx
 components/admin-payment-settings.css
 components/admin-payment-settings.tsx
+components/admin-site-content-fields.tsx
+components/admin-site-content-media.ts
+components/admin-site-content.css
+components/admin-site-content.tsx
 components/catalog-admin-panel.css
 components/catalog-admin-panel.tsx
 components/catalog-navigation.tsx
@@ -58,6 +66,7 @@ components/catalog-updates-panel.css
 components/catalog-updates-panel.tsx
 components/home-showcase.css
 components/home-showcase.tsx
+components/home-storefront.tsx
 components/margin-tiers-editor.tsx
 components/model-picker.tsx
 components/order-calculus-export.css
@@ -73,6 +82,7 @@ components/procurement-panel.tsx
 components/product-card-image.tsx
 components/product-lightbox.css
 components/product-lightbox.tsx
+components/site-content-context.tsx
 components/store-context.tsx
 components/storefront.tsx
 components/supplier-source-editor.css
@@ -136,6 +146,8 @@ lib/server/product-overrides.ts
 lib/server/raiffeisen-protocol.ts
 lib/server/samsung-code-aliases.ts
 lib/server/shop-mode.ts
+lib/server/site-content-media.ts
+lib/server/site-content.ts
 lib/server/source-stage-batches.ts
 lib/server/spreadsheet-export.ts
 lib/server/store-category.ts
@@ -151,6 +163,8 @@ lib/server/supplier-rotation.ts
 lib/server/supplier-source-admin.ts
 lib/server/supplier-sync.ts
 lib/server/validation.ts
+lib/site-content-schema.ts
+lib/site-content.ts
 lib/supabase-browser.ts
 lib/supabase-config.ts
 lib/supplier-source-types.ts
