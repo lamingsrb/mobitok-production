@@ -134,10 +134,13 @@ function laptopEkran(t: string) {
 }
 
 function laptopRezolucija(t: string) {
+  // Samostalno "1080P FHD" u listi svojstava moze da bude kamera. Kada je FHD naveden
+  // uz dijagonalu ili kao drugi podatak, taj navod se i dalje uzima u obzir.
+  const ekran = t.replace(/(^|[,/])\s*1080p\s+(?:fhd|full ?hd)\s*(?=[,/]|$)/g, "$1");
   const nadjeno = new Set<string>();
-  if (/(?<![\w])(?:fhd|full ?hd)(?![\w])|1920 ?x ?1080/.test(t)) nadjeno.add("Full HD (1920 × 1080)");
-  if (/(?<![\w])wuxga(?![\w])|1920 ?x ?1200/.test(t)) nadjeno.add("WUXGA (1920 × 1200)");
-  if (/(?<![\w])(?:qhd|wqhd)(?![\w])|2560 ?x ?1440/.test(t)) nadjeno.add("QHD (2560 × 1440)");
+  if (/(?<!\w)(?:fhd|full ?hd|1920\s*[x×]\s*1080)(?!\w)/.test(ekran)) nadjeno.add("Full HD (1920 × 1080)");
+  if (/(?<!\w)(?:wuxga|1920\s*[x×]\s*1200)(?!\w)/.test(ekran)) nadjeno.add("WUXGA (1920 × 1200)");
+  if (/(?<!\w)(?:qhd|wqhd|2560\s*[x×]\s*1440)(?!\w)/.test(ekran)) nadjeno.add("QHD (2560 × 1440)");
   return nadjeno.size === 1 ? [...nadjeno][0] : null;
 }
 
@@ -146,7 +149,7 @@ function laptopProcesor(t: string) {
   const veliko = (tekst: string) => tekst.toUpperCase();
   for (const m of t.matchAll(/(?<![\w])core ultra ([3579]) (\d{3}[a-z]{0,2})(?![\w])/g)) nadjeno.add(`Intel Core Ultra ${m[1]} ${veliko(m[2])}`);
   for (const m of t.matchAll(/(?<![\w])core ([3579]) (\d{3}[a-z]{0,2})(?![\w])/g)) nadjeno.add(`Intel Core ${m[1]} ${veliko(m[2])}`);
-  for (const m of t.matchAll(/(?<![\w])(?:core )?i([3579])[- ](\d{4,5}[a-z]{0,2})(?![\w])/g)) nadjeno.add(`Intel Core i${m[1]}-${veliko(m[2])}`);
+  for (const m of t.matchAll(/(?<![\w])(?:core )?i([3579])(?:\s*-\s*| )(\d{4,5}(?:g[1-7]|[a-z]{0,2}))(?![\w])/g)) nadjeno.add(`Intel Core i${m[1]}-${veliko(m[2])}`);
   for (const m of t.matchAll(/(?<![\w])(celeron|pentium(?: silver| gold)?) ([a-z]?\d{4}[a-z]?)(?![\w])/g))
     nadjeno.add(`Intel ${m[1].replace(/^./, (c) => c.toUpperCase()).replace(/ (\w)/, (_, c: string) => " " + c.toUpperCase())} ${veliko(m[2])}`);
   for (const m of t.matchAll(/(?<![\w])ryzen ([3579]) (\d{4}[a-z]{0,2})(?![\w])/g)) nadjeno.add(`AMD Ryzen ${m[1]} ${veliko(m[2])}`);
@@ -162,13 +165,17 @@ function laptopProcesor(t: string) {
 
 // "16GB/512GB", "16GB/1TB", "/16/512/": RAM / memorija. Vise razlicitih parova je dvosmisleno.
 function laptopMemorija(t: string) {
-  const kandidati = new Map<string, { ram: number; memorija: number }>();
+  const kandidati = new Map<string, { ram: number; memorija: number | null }>();
   for (const m of t.matchAll(/(?<![\w.,+])(\d{1,2})\s*(?:gb)?\s*\/\s*(\d{1,4})\s*(gb|tb)?(?![\w])/g)) {
     const ram = Number(m[1]);
     const vrednost = Number(m[2]);
     const memorija = m[3] === "tb" ? (vrednost >= 1 && vrednost <= 4 ? vrednost * 1024 : null) : LAPTOP_MEMORIJA_GB.has(vrednost) ? vrednost : null;
     if (memorija === null || !LAPTOP_RAM_GB.has(ram)) continue;
-    kandidati.set(`${ram}|${memorija}`, { ram, memorija });
+    // Kod "8GB/128GB+500GB" RAM je jasan, ali 128 GB predstavlja samo jedan disk.
+    const nastavak = t.slice(m.index + m[0].length);
+    const viseDiskova = /^\s*(?:ssd|hdd|nvme)?\s*\+\s*(?:ssd|hdd|nvme)?\s*\d{1,4}\s*(?:gb|tb)\b/.test(nastavak);
+    const internaMemorija = viseDiskova ? null : memorija;
+    kandidati.set(`${ram}|${internaMemorija}`, { ram, memorija: internaMemorija });
   }
   return kandidati.size === 1 ? [...kandidati.values()][0] : null;
 }
@@ -197,7 +204,7 @@ export function laptopSpecs(name: string): Record<string, string> {
   const mem = laptopMemorija(t);
   if (mem) {
     rezultat.RAM = `${mem.ram} GB`;
-    rezultat["Interna memorija"] = memorijaTekst(mem.memorija);
+    if (mem.memorija !== null) rezultat["Interna memorija"] = memorijaTekst(mem.memorija);
   }
   const sistem = laptopSistem(t);
   if (sistem) rezultat["Operativni sistem"] = sistem;

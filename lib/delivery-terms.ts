@@ -33,9 +33,7 @@ export function opisDostave(p: PodesavanjaDostave, iznos: (vrednost: number) => 
       ? "Dostava je besplatna."
       : p.deliveryFee !== null
         ? `Dostava se naplaćuje ${iznos(p.deliveryFee)}${p.deliveryFreeOver !== null ? `, a besplatna je za porudžbine od ${iznos(p.deliveryFreeOver)}` : ""}.`
-        : p.deliveryFreeOver !== null
-          ? `Dostava je besplatna za porudžbine od ${iznos(p.deliveryFreeOver)}.`
-          : "";
+        : "";
   const rokTekst = ocistiRok(p.deliveryTime);
   const rok = rokTekst ? `Uobičajen rok isporuke je ${rokTekst}.` : "";
   const potvrda =

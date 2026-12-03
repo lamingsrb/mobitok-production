@@ -101,7 +101,7 @@ import {
 
 import { getClient } from "@/lib/supabase-browser";
 import { orderPublicSpecs, publicSpecKey } from "@/lib/public-specs";
-import { prikazIznosa } from "@/lib/pricing";
+import { iznosArtikala, prikazIznosa } from "@/lib/pricing";
 import { dostavaZaIznos, ocistiRok, opisDostave } from "@/lib/delivery-terms";
 import ModelPicker from "./model-picker";
 import { CategoryTree, DeviceTiles, PRETRAGA_OCISTI, PriceRangeFilter, SpecFilterGroups, ocistiPretragu } from "./catalog-navigation";
@@ -191,6 +191,7 @@ function ProductImage({
   );
 }
 function Availability({ product }: { product: Product; detailed?: boolean }) {
+  const t = useT();
   const status = product.availability || "check";
   // Artikal koji je na stanju ne trazi nikakvu oznaku — tisina je najcistiji
   // signal. Oznaka se pojavljuje samo kad kupac treba nesto da zna.
@@ -201,7 +202,7 @@ function Availability({ product }: { product: Product; detailed?: boolean }) {
   return (
     <div className="availability availability-unavailable" data-testid="availability" data-status={status}>
       <span className="availability-dot" aria-hidden="true" />
-      <span>Trenutno nedostupno</span>
+      <span>{t("Trenutno nedostupno")}</span>
     </div>
   );
 }
@@ -224,7 +225,7 @@ function OrderJourney({ compact = false }: { compact?: boolean }) {
 
 function CartReadiness() {
   const store = useStore();
-  const issues = cartIssues(store.cart, store.products, store.catalogComplete);
+  const issues = cartIssues(store.cart, store.products, store.catalogComplete, store.language);
   if (!store.catalogComplete) return <div className="cart-readiness" role="status">
     <div>{store.catalogLoading ? <LoaderCircle className="spin" size={18} /> : <Info size={18} />}<strong>{store.catalogLoading ? "Učitavamo artikle iz tvoje korpe…" : "Katalog trenutno nije potpuno dostupan"}</strong></div>
     <p>Tvoj izbor je sačuvan. Dostupnost i ukupan iznos potvrdićemo kada završimo proveru.</p>
@@ -944,7 +945,7 @@ function Header() {
   const total = korpa.reduce((n, l) => n + l.quantity, 0);
   const iznosKorpe =
     store.catalogComplete || stavke.length === korpa.length
-      ? formatPrice(stavke.reduce((s, l) => s + cena(l.product.price) * l.quantity, 0))
+      ? formatPrice(iznosArtikala(stavke, store.popust))
       : "…";
   return (
     <>
@@ -1072,7 +1073,7 @@ function Header() {
             <button
               className="header-cart"
               onClick={() => store.setCartOpen(true)}
-              aria-label={"Otvori korpu, " + total + " artikala, ukupno " + iznosKorpe}
+              aria-label={t("Otvori korpu, {broj} artikala, ukupno {iznos}").replace("{broj}", String(total)).replace("{iznos}", () => iznosKorpe)}
             >
               <span className="header-cart-icon" aria-hidden="true">
                 <ShoppingCart size={19} />
@@ -1402,11 +1403,11 @@ function Breadcrumb({ items }: { items: { label: string; href?: string }[] }) {
       <Link prefetch={false} href="/">{t("Početna")}</Link>
       {items.map((item, i) => (
         <span key={i}>
-          <ChevronRight size={12} />
+          <ChevronRight size={12} aria-hidden="true" />
           {item.href ? (
             <Link prefetch={false} href={item.href}>{t(item.label)}</Link>
           ) : (
-            <span>{t(item.label)}</span>
+            <span aria-current={i === items.length - 1 ? "page" : undefined}>{t(item.label)}</span>
           )}
         </span>
       ))}
@@ -1526,9 +1527,11 @@ function Catalog() {
   // Cena od-do vazi za skup u kome je izabrana: grupa, podgrupa, pretraga i ostali filteri.
   // Promena bilo kog od njih vraca cenu na ceo raspon novog skupa (feedback 02.12.2026 uvece).
   const kljucCene = JSON.stringify([query, category, subcategory, deviceBrand, model, brand, specUpit]);
-  const [izborCene, setIzborCene] = useState<{ kljuc: string; min: number | null; max: number | null }>({ kljuc: "", min: null, max: null });
-  const minPrice = izborCene.kljuc === kljucCene ? izborCene.min : null;
-  const maxPrice = izborCene.kljuc === kljucCene ? izborCene.max : null;
+  const [izborCene, setIzborCene] = useState<{ kljuc: string; min: number | null; max: number | null }>({ kljuc: kljucCene, min: null, max: null });
+  const promenjenSkup = izborCene.kljuc !== kljucCene;
+  if (promenjenSkup) setIzborCene({ kljuc: kljucCene, min: null, max: null });
+  const minPrice = promenjenSkup ? null : izborCene.min;
+  const maxPrice = promenjenSkup ? null : izborCene.max;
   const upit = {
     q: query,
     kategorija: category,
@@ -1563,9 +1566,12 @@ function Catalog() {
   // cenu, brojaci su prazni, pa se granice pamte za isti skup i klizac ne nestaje.
   const opsegIzBaze = faseti?.priceRange;
   const [opsegCene, setOpsegCene] = useState<{ kljuc: string; min: number; max: number } | null>(null);
-  if (opsegIzBaze && opsegIzBaze.min !== null && opsegIzBaze.max !== null
-    && (opsegCene?.kljuc !== kljucCene || opsegCene.min !== opsegIzBaze.min || opsegCene.max !== opsegIzBaze.max)) {
-    setOpsegCene({ kljuc: kljucCene, min: opsegIzBaze.min, max: opsegIzBaze.max });
+  if (faseti) {
+    if (opsegIzBaze?.min == null || opsegIzBaze?.max == null) {
+      if (opsegCene) setOpsegCene(null);
+    } else if (opsegCene?.kljuc !== kljucCene || opsegCene.min !== opsegIzBaze.min || opsegCene.max !== opsegIzBaze.max) {
+      setOpsegCene({ kljuc: kljucCene, min: opsegIzBaze.min, max: opsegIzBaze.max });
+    }
   }
   const opseg = opsegCene?.kljuc === kljucCene ? opsegCene : null;
   // Adresa koja nastaje promenom jednog filtera; isto pravilo vazi za klik i za
@@ -2083,8 +2089,8 @@ function ProductPage({ slug }: { slug: string }) {
   }, [dovuci]);
   // Kompatibilnost maske i stakla ima prednost nad slicnoscu naziva. Bez
   // potvrdjenog modela ne predlazemo dodatak za neki drugi telefon.
-  const zaTelefon = VEZANO_ZA_MODEL.includes(product?.subcategory || "");
-  const modelZaPredlog = zaTelefon ? product?.devices[0] || "" : "";
+  const dodatakZaModel = VEZANO_ZA_MODEL.includes(product?.subcategory || "");
+  const modelZaPredlog = dodatakZaModel ? product?.devices[0] || "" : "";
   // Par je u istoj kategoriji kao artikal: telefoni u mobilnoj opremi, a maske i
   // stakla za tablete od feedbacka 01.11 u kategoriji Tableti i oprema.
   const dopuna = useCatalog({
@@ -2093,15 +2099,15 @@ function ProductPage({ slug }: { slug: string }) {
     brendUredjaja: product?.deviceBrand || "",
     model: modelZaPredlog,
     velicina: 8,
-    preskoci: !zaTelefon || !modelZaPredlog,
+    preskoci: !dodatakZaModel || !modelZaPredlog,
   });
   const slicni = useCatalog({
     kategorija: product?.category || "",
     podkategorija: product?.subcategory || "",
-    brendUredjaja: zaTelefon ? product?.deviceBrand || "" : "",
+    brendUredjaja: dodatakZaModel ? product?.deviceBrand || "" : "",
     model: modelZaPredlog,
     velicina: 8,
-    preskoci: !product || (zaTelefon && !modelZaPredlog),
+    preskoci: !product || (dodatakZaModel && !modelZaPredlog),
   });
   useEffect(() => {
     setImageIndex(0);
@@ -2121,9 +2127,9 @@ function ProductPage({ slug }: { slug: string }) {
     setImageIndex(
       (trenutni) => (trenutni + korak + gallery.length) % gallery.length,
     );
-  const related = [...(zaTelefon ? dopuna.items : []), ...slicni.items]
+  const related = [...(dodatakZaModel ? dopuna.items : []), ...slicni.items]
     .filter((p, index, all) => p.id !== product.id && all.findIndex((item) => item.id === p.id) === index)
-    .filter((p) => !zaTelefon || (p.deviceBrand === product.deviceBrand && p.devices.includes(modelZaPredlog)))
+    .filter((p) => !dodatakZaModel || (p.deviceBrand === product.deviceBrand && p.devices.includes(modelZaPredlog)))
     .slice(0, 4);
   // Sifra artikla stoji odmah ispod naziva i prva u specifikaciji (feedback
   // 05.10.2026, video 2). Id artikla je "dobavljac-sifra", pa se sifra zna i
@@ -2569,14 +2575,9 @@ const DOPUNA: Record<string, string> = {
   "stakla-tableti": "maske-tableti",
   punjaci: "kablovi",
   kablovi: "punjaci",
-  // Uz telefon ide maska bas za taj telefon (feedback 02.12.2026 uvece, video 5).
-  telefoni: "maske",
 };
-// Kad para nema, drugi izbor je iz iste vrste opreme. Telefon tada dobija staklo za isti
-// model, nikad drugi telefon.
-const DRUGI_IZBOR: Record<string, string> = { telefoni: "stakla" };
 // Podgrupe ciji artikal odgovara samo tacno odredjenom modelu uredjaja.
-const VEZANO_ZA_MODEL = ["maske", "stakla", "stakla-kamere", "maske-tableti", "stakla-tableti", "telefoni"];
+const VEZANO_ZA_MODEL = ["maske", "stakla", "stakla-kamere", "maske-tableti", "stakla-tableti"];
 function CartSuggestion() {
   const formatPrice = usePrice();
   const cena = useCena();
@@ -2586,8 +2587,10 @@ function CartSuggestion() {
   const lines = resolveCart(cart, products);
   const osnova = lines[lines.length - 1]?.product;
   const podkategorija = osnova?.subcategory || "";
-  // Maska i staklo imaju smisla samo za tacno taj model telefona.
-  const vezanZaModel = VEZANO_ZA_MODEL.includes(podkategorija);
+  // Samo u korpi uz telefon ide maska ili staklo za taj model.
+  const telefonUKorpi = podkategorija === "telefoni";
+  const dopuna = telefonUKorpi ? "maske" : DOPUNA[podkategorija];
+  const vezanZaModel = telefonUKorpi || VEZANO_ZA_MODEL.includes(podkategorija);
   const model = vezanZaModel ? osnova?.devices[0] || "" : "";
   const brendUredjaja = vezanZaModel ? osnova?.deviceBrand || "" : "";
   const bezPredloga = !osnova || !podkategorija || podkategorija === "razno" || (vezanZaModel && (!model || !brendUredjaja));
@@ -2596,21 +2599,21 @@ function CartSuggestion() {
     && (!vezanZaModel || (Boolean(model && brendUredjaja) && p.deviceBrand === brendUredjaja && p.devices.includes(model)));
   const par = useCatalog({
     kategorija: osnova?.category,
-    podkategorija: DOPUNA[podkategorija] || podkategorija,
+    podkategorija: dopuna || podkategorija,
     model,
     brendUredjaja,
     velicina: 12,
     preskoci: bezPredloga,
   });
   const izPara = par.items.find(slobodan);
-  // Kad za taj model nema para, nudi se druga maska ili staklo za isti telefon.
+  // Kad nema dopune, telefon dobija staklo za isti model, a oprema drugu stavku iste vrste.
   const slicni = useCatalog({
     kategorija: osnova?.category,
-    podkategorija: DRUGI_IZBOR[podkategorija] || podkategorija,
+    podkategorija: telefonUKorpi ? "stakla" : podkategorija,
     model,
     brendUredjaja,
     velicina: 12,
-    preskoci: bezPredloga || !DOPUNA[podkategorija] || par.ucitava || Boolean(izPara),
+    preskoci: bezPredloga || !dopuna || par.ucitava || Boolean(izPara),
   });
   const suggestion = izPara ?? slicni.items.find(slobodan);
   if (!suggestion || dismissed) return null;
@@ -2650,14 +2653,11 @@ function CartSuggestion() {
 }
 function CartDrawer() {
   const formatPrice = usePrice();
-  const cena = useCena();
   const store = useStore();
+  const { t } = store;
   const ref = useRef<HTMLDivElement>(null);
   const uPripremi = store.preparationMode !== false;
-  const total = resolveCart(store.cart, store.products).reduce(
-    (s, l) => s + cena(l.product.price) * l.quantity,
-    0,
-  );
+  const total = iznosArtikala(resolveCart(store.cart, store.products), store.popust);
   // Dostava se vidi u korpi cim je unet prvi artikal (feedback 02.12.2026 uvece, video 1).
   const dostava = dostavaZaIznos(store.prodavnica, total);
   useEffect(() => {
@@ -2761,26 +2761,26 @@ function CartDrawer() {
           <div className="drawer-summary">
             {dostava !== null && <>
               <div className="drawer-summary-line">
-                <span>Proizvodi</span>
-                <strong>{store.catalogComplete ? formatPrice(total) : "Proveravamo…"}</strong>
+                <span>{t("Proizvodi")}</span>
+                <strong>{store.catalogComplete ? formatPrice(total) : t("Proveravamo…")}</strong>
               </div>
               <div className="drawer-summary-line" data-testid="cart-delivery">
-                <span>Dostava</span>
-                <strong>{dostava === 0 ? "Besplatna" : formatPrice(dostava)}</strong>
+                <span>{t("Dostava")}</span>
+                <strong>{dostava === 0 ? t("Besplatna") : formatPrice(dostava)}</strong>
               </div>
             </>}
             <div>
-              <span>Ukupno</span>
-              <strong data-testid="cart-total">{store.catalogComplete ? formatPrice(total + (dostava ?? 0)) : "Proveravamo…"}</strong>
+              <span>{t("Ukupno")}</span>
+              <strong data-testid="cart-total">{store.catalogComplete ? formatPrice(total + (dostava ?? 0)) : t("Proveravamo…")}</strong>
             </div>
-            <p>{dostava === null ? "Izbor plaćanja pri poručivanju · dostava kurirskom službom" : "Izbor plaćanja pri poručivanju · dostava je uračunata"}</p>
+            <p>{t(dostava === null ? "Izbor plaćanja pri poručivanju · dostava kurirskom službom" : "Izbor plaćanja pri poručivanju · dostava je uračunata")}</p>
             <Link
               href="/placanje"
               className="button button-dark"
               aria-disabled={!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete).length > 0}
               onClick={(event) => { if (!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete).length) event.preventDefault(); else store.setCartOpen(false); }}
             >
-              Nastavi na kupovinu <ArrowRight size={18} />
+              {t("Nastavi na kupovinu")} <ArrowRight size={18} />
             </Link>
             <Link
               href="/korpa"
@@ -2797,13 +2797,9 @@ function CartDrawer() {
 }
 function CartPage() {
   const formatPrice = usePrice();
-  const cena = useCena();
   const t = useT();
   const store = useStore(),
-    total = resolveCart(store.cart, store.products).reduce(
-      (s, l) => s + cena(l.product.price) * l.quantity,
-      0,
-    );
+    total = iznosArtikala(resolveCart(store.cart, store.products), store.popust);
   // Isto pravilo kao porudzbina: cena 0 ili iznos od praga je besplatna dostava, a uneta
   // cena se odmah sabira u ukupan iznos (feedback 02.12.2026 uvece, video 1).
   const dostava = dostavaZaIznos(store.prodavnica, total);
@@ -2828,23 +2824,23 @@ function CartPage() {
           <aside className="order-summary">
             <h2>Tvoj izbor, ukratko.</h2>
             <div>
-              <span>Proizvodi</span>
-              <strong>{store.catalogComplete ? formatPrice(total) : "Proveravamo…"}</strong>
+              <span>{t("Proizvodi")}</span>
+              <strong>{store.catalogComplete ? formatPrice(total) : t("Proveravamo…")}</strong>
             </div>
             <div>
-              <span>Dostava</span>
+              <span>{t("Dostava")}</span>
               <span data-testid="cart-delivery">
                 {dostava === 0
-                  ? "Besplatna"
+                  ? t("Besplatna")
                   : dostava !== null
                     ? formatPrice(dostava)
-                    : "Potvrđujemo pri potvrdi porudžbine"}
+                    : t("Potvrđujemo pri potvrdi porudžbine")}
               </span>
             </div>
             <div className="summary-total">
               {/* Uneta cena dostave je deo porudzbine (obracun u bazi), pa je i u ukupnom iznosu korpe. */}
-              <span>Ukupno</span>
-              <strong data-testid="cart-total">{store.catalogComplete ? formatPrice(total + (dostava ?? 0)) : "Proveravamo…"}</strong>
+              <span>{t("Ukupno")}</span>
+              <strong data-testid="cart-total">{store.catalogComplete ? formatPrice(total + (dostava ?? 0)) : t("Proveravamo…")}</strong>
             </div>
             {store.popust > 0 && (
               <p className="summary-discount">
@@ -2859,7 +2855,7 @@ function CartPage() {
               {opisDostave(store.prodavnica, formatPrice).tekst}
             </p>
             <Link href="/placanje" className="button button-dark" aria-disabled={!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete).length > 0} onClick={(event) => { if (!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete).length) event.preventDefault(); }}>
-              Nastavi na kupovinu <ArrowRight size={18} />
+              {t("Nastavi na kupovinu")} <ArrowRight size={18} />
             </Link>
             <span className="summary-safe">
               <ShieldCheck size={15} /> Pregled i potvrda pre poručivanja
@@ -2885,8 +2881,8 @@ function CheckoutItems() {
 
 function Checkout() {
   const formatPrice = usePrice();
-  const cena = useCena();
   const store = useStore();
+  const { t } = store;
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
   const [methods, setMethods] = useState<PaymentMethodOption[] | null>(null);
   const [methodsError, setMethodsError] = useState(false);
@@ -2912,7 +2908,9 @@ function Checkout() {
   const displayedMethods = (methods || fallbackMethods).map(method => english ? { ...method,
     label: fallbackMethods.find(option => option.id === method.id)!.label,
     description: fallbackMethods.find(option => option.id === method.id)!.description,
-    ...(method.available ? {} : { unavailableReason: "This payment option is not currently available." }),
+    ...(method.available ? {} : { unavailableReason: method.unavailableReason
+      ? t(method.unavailableReason)
+      : "This payment option is not currently available." }),
   } : method);
   const selectedMethod = displayedMethods.find(method => method.id === paymentMethod);
   useEffect(() => {
@@ -2952,10 +2950,7 @@ function Checkout() {
     requestId.current = { key: "", signature: "" };
   }
   const issues = cartIssues(store.cart, store.products, store.catalogComplete);
-  const total = resolveCart(store.cart, store.products).reduce(
-    (s, l) => s + cena(l.product.price) * l.quantity,
-    0,
-  );
+  const total = iznosArtikala(resolveCart(store.cart, store.products), store.popust);
   // Rok iz podesavanja bez zavrsne tacke; recenice u pregledu i potvrdi je dodaju.
   const rok = ocistiRok(store.prodavnica.deliveryTime);
   const deliveryFee = dostavaZaIznos(store.prodavnica, total);
@@ -2986,8 +2981,8 @@ function Checkout() {
       if (!latest) throw new Error("Ne možemo da proverimo aktuelni katalog. Tvoja korpa je sačuvana — pokušaj ponovo.");
       const currentIssues = cartIssues(store.cart, latest);
       if (currentIssues.length) throw new Error("Dostupnost se promenila. Vrati se na korpu i proveri označene artikle.");
-      const refreshedTotal = resolveCart(store.cart, latest).reduce((sum, line) => sum + cena(line.product.price) * line.quantity, 0);
-      if (Math.abs(refreshedTotal - total) > 0.01) throw new Error("Cena u katalogu je ažurirana. Proveri novi iznos u pregledu i ponovo potvrdi svoj izbor.");
+      const refreshedTotal = iznosArtikala(resolveCart(store.cart, latest), store.popust);
+      if (refreshedTotal !== total) throw new Error("Cena u katalogu je ažurirana. Proveri novi iznos u pregledu i ponovo potvrdi svoj izbor.");
       const cartSnapshot = store.cart.map(line => ({ productId: line.productId, quantity: line.quantity }));
       const data = await requestWithDeadline(async signal => {
         const session = await getClient()?.auth.getSession();
@@ -3036,16 +3031,17 @@ function Checkout() {
       }
       // Sadrzaj porudzbine za potvrdu se pamti pre praznjenja korpe.
       const stavke = resolveCart(store.cart, latest).map((line) => ({ name: line.product.name, quantity: line.quantity }));
-      const confirmedDelivery = typeof data.payment?.payableTotal === "number"
-        ? Math.max(0, Math.round((data.payment.payableTotal - data.total) * 100) / 100) : deliveryFee;
+      const payableTotal = data.payment?.payableTotal;
+      const confirmedDelivery = payableTotal === undefined ? deliveryFee : payableTotal === null
+        ? null : Math.max(0, Math.round((payableTotal - data.total) * 100) / 100);
       setResult({ ...data, items: stavke, delivery: { fee: confirmedDelivery, time: rok, courier: store.prodavnica.courier } });
       clearCheckoutAttempt(requestId.current.key);
       store.clear();
     } catch (err) {
       setError(
         err instanceof Error
-          ? err.message
-          : "Veza trenutno nije dostupna. Pokušaj ponovo.",
+          ? t(err.message)
+          : t("Veza trenutno nije dostupna. Pokušaj ponovo."),
       );
     } finally {
       if (checkoutController.current === controller) checkoutController.current = null;
@@ -3317,21 +3313,19 @@ function Checkout() {
           <h2>U tvojoj korpi <Link href="/korpa">Izmeni</Link></h2>
           <CheckoutItems />
           {store.popust > 0 && <p className="summary-discount">U prikazane cene uračunat je popust od {store.popust}%. Konačan obračun potvrđuje se pri čuvanju porudžbine.</p>}
-          <div className="checkout-payment-summary"><span>{english ? "Items" : "Artikli"}</span><strong>{store.catalogComplete ? formatPrice(total) : "Proveravamo…"}</strong></div>
+          <div className="checkout-payment-summary"><span>{english ? "Items" : "Artikli"}</span><strong>{store.catalogComplete ? formatPrice(total) : t("Proveravamo…")}</strong></div>
           <div className="checkout-payment-summary"><span>{english ? "Delivery" : "Dostava"}</span><strong>{deliveryFee === null ? (english ? "Confirmed before dispatch" : "Potvrđujemo pre slanja") : deliveryFee === 0 ? (english ? "Free" : "Besplatno") : formatPrice(deliveryFee)}</strong></div>
           <div className="checkout-payment-summary"><span>{english ? "Payment" : "Plaćanje"}</span><strong>{selectedMethod?.label || "—"}</strong></div>
           <div className="summary-total">
             <span>{deliveryFee === null ? (english ? "Items total" : "Ukupno artikli") : (english ? "Total to pay" : "Ukupno za plaćanje")}</span>
-            <strong>{store.catalogComplete ? formatPrice(total + (deliveryFee ?? 0)) : "Proveravamo…"}</strong>
+            <strong>{store.catalogComplete ? formatPrice(total + (deliveryFee ?? 0)) : t("Proveravamo…")}</strong>
           </div>
           <p>
-            {store.prodavnica.deliveryFee === 0
-              ? "Dostava je besplatna."
-              : store.prodavnica.deliveryFreeOver !== null && total >= store.prodavnica.deliveryFreeOver
-                ? "Dostava je besplatna za ovaj iznos."
-                : store.prodavnica.deliveryFee !== null
-                  ? `U obračun je uključena dostava (${formatPrice(store.prodavnica.deliveryFee)}).`
-                  : "Iznos ne uključuje dostavu. Cenu dostave potvrđujemo pre slanja."}{" "}
+            {deliveryFee === null
+              ? t("Iznos ne uključuje dostavu. Cenu dostave potvrđujemo pre slanja.")
+              : deliveryFee === 0
+                ? t(store.prodavnica.deliveryFee === 0 ? "Dostava je besplatna." : "Dostava je besplatna za ovaj iznos.")
+                : t("U obračun je uključena dostava ({iznos}).").replace("{iznos}", () => formatPrice(deliveryFee))}{" "}
             {rok
               ? `Uobičajen rok isporuke: ${rok}.`
               : "Rok isporuke potvrđujemo pre slanja."}

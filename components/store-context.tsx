@@ -148,13 +148,13 @@ export const productLimit = (product: Product) => {
   return Math.max(0, Math.min(20, Math.floor(product.stock)));
 };
 
-export const cartIssues = (cart: Line[], catalog: Product[], complete = true) =>
+export const cartIssues = (cart: Line[], catalog: Product[], complete = true, language: Language = "sr") =>
   cart.flatMap((line) => {
     const product = catalog.find((item) => item.id === line.productId);
     if (!product) return complete ? [{ id: line.productId, message: "Artikal više nije u ponudi. Ukloni ga iz korpe." }] : [];
     const limit = productLimit(product);
     // Kupac ne vidi "proveru dostupnosti" (feedback 02.12.2026 uvece): artikal koji se ne moze poruciti nije dostupan.
-    if (!limit) return [{ id: line.productId, message: `${product.name}: trenutno nije dostupan.` }];
+    if (!limit) return [{ id: line.productId, message: translate("{artikal}: trenutno nije dostupan.", language).replace("{artikal}", () => product.name) }];
     if (line.quantity > limit) return [{ id: line.productId, message: `${product.name}: smanji količinu na ${limit} ili manje.` }];
     return [];
   });

@@ -1464,6 +1464,7 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 }
 .product-card > .product-copy {
   flex: 1;
+  container-type: inline-size;
 }
 .product-bottom {
   display: flex;
@@ -1475,6 +1476,17 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 }
 .product-bottom > div:first-child {
   min-width: 0;
+}
+@container (max-width: 205px) {
+  .product-bottom:has(.card-stepper) {
+    display: grid;
+    grid-template-rows: auto 36px;
+    justify-content: stretch;
+    gap: 5px;
+  }
+  .product-bottom .card-stepper {
+    justify-self: end;
+  }
 }
 .product-bottom strong {
   white-space: nowrap;
@@ -1865,6 +1877,7 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 .breadcrumb {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   font-size: 10px;
   color: #8a947b;
@@ -1875,11 +1888,18 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 .breadcrumb > span {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 8px;
   min-width: 0;
-  max-width: 80%;
+  max-width: 100%;
 }
-.breadcrumb > span:last-child > span {
+.breadcrumb > span:last-child {
+  flex: 1 1 3rem;
+}
+.breadcrumb svg {
+  flex-shrink: 0;
+}
+.breadcrumb > span > :is(a, span) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
