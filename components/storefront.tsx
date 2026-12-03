@@ -102,9 +102,9 @@ import {
 import { getClient } from "@/lib/supabase-browser";
 import { orderPublicSpecs, publicSpecKey } from "@/lib/public-specs";
 import { prikazIznosa } from "@/lib/pricing";
-import { ocistiRok, opisDostave } from "@/lib/delivery-terms";
+import { dostavaZaIznos, ocistiRok, opisDostave } from "@/lib/delivery-terms";
 import ModelPicker from "./model-picker";
-import { CategoryTree, DeviceTiles, PRETRAGA_OCISTI, SpecFilterGroups, ocistiPretragu } from "./catalog-navigation";
+import { CategoryTree, DeviceTiles, PRETRAGA_OCISTI, PriceRangeFilter, SpecFilterGroups, ocistiPretragu } from "./catalog-navigation";
 import { SPEC_GROUPS, SPEC_SUBS, brandLabel, facetEntries, facetSpecs, modelLabel, tileKind } from "@/lib/device-tiles";
 import { SPEC_MAX_VALUES } from "@/lib/catalog-specs";
 import { relocatedCategory } from "@/lib/catalog-taxonomy";
@@ -195,10 +195,13 @@ function Availability({ product }: { product: Product; detailed?: boolean }) {
   // Artikal koji je na stanju ne trazi nikakvu oznaku — tisina je najcistiji
   // signal. Oznaka se pojavljuje samo kad kupac treba nesto da zna.
   if (status === "available") return null;
+  // Nepotvrdjena dostupnost (npr. noc kada preuzimanje dobavljaca nije uspelo) kupcu se
+  // prikazuje kao obicna nedostupnost: poruka "Dostupnost se proverava" ne sme da se vidi
+  // (feedback 02.12.2026 uvece, video 4). Status ostaje u data-status za proveru.
   return (
-    <div className={"availability availability-" + status} data-testid="availability">
+    <div className="availability availability-unavailable" data-testid="availability" data-status={status}>
       <span className="availability-dot" aria-hidden="true" />
-      <span>{status === "unavailable" ? "Trenutno nedostupno" : "Dostupnost se proverava"}</span>
+      <span>Trenutno nedostupno</span>
     </div>
   );
 }
@@ -1471,8 +1474,6 @@ function Catalog() {
   const grupe = useGrupeMenija();
   const uPripremi = preparationMode !== false;
   const t = useT();
-  const formatPrice = usePrice();
-  const cena = useCena();
   const params = useSearchParams(),
     router = useRouter();
   const category = params.get("kategorija") || "",
@@ -1486,8 +1487,7 @@ function Catalog() {
   // i kategorija prvo prikazuje najnovije artikle.
   const podrazumevaniSort = query ? "relevance" : "newest";
   const sort = params.get("sort") || podrazumevaniSort;
-  const [maxPrice, setMaxPrice] = useState<number | null>(null),
-    [filtersOpen, setFiltersOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const resultsRef = useRef<HTMLDivElement>(null);
   const scrolledSubgroup = useRef("");
   const trazenaStrana = Number(params.get("stranica") || 1);
@@ -1523,6 +1523,12 @@ function Catalog() {
     const values = params.getAll(param).filter(Boolean);
     if (values.length) { specSelected[key] = values; specUpit[param] = values; }
   }
+  // Cena od-do vazi za skup u kome je izabrana: grupa, podgrupa, pretraga i ostali filteri.
+  // Promena bilo kog od njih vraca cenu na ceo raspon novog skupa (feedback 02.12.2026 uvece).
+  const kljucCene = JSON.stringify([query, category, subcategory, deviceBrand, model, brand, specUpit]);
+  const [izborCene, setIzborCene] = useState<{ kljuc: string; min: number | null; max: number | null }>({ kljuc: "", min: null, max: null });
+  const minPrice = izborCene.kljuc === kljucCene ? izborCene.min : null;
+  const maxPrice = izborCene.kljuc === kljucCene ? izborCene.max : null;
   const upit = {
     q: query,
     kategorija: category,
@@ -1531,6 +1537,7 @@ function Catalog() {
     model,
     brend: brand,
     spec: Object.keys(specUpit).length ? specUpit : undefined,
+    minCena: uPripremi ? null : minPrice,
     maxCena: uPripremi ? null : maxPrice,
     sort: uPripremi && (sort === "low" || sort === "high") ? podrazumevaniSort : sort,
     velicina: pageSize,
@@ -1552,6 +1559,15 @@ function Catalog() {
   }, [subgroupLocation, katalog.ucitava]);
   const faseti = katalog.facets;
   const ukupno = katalog.total;
+  // Granice cene daje baza uz brojace (bez samog cenovnog filtera). Dok stize odgovor za novu
+  // cenu, brojaci su prazni, pa se granice pamte za isti skup i klizac ne nestaje.
+  const opsegIzBaze = faseti?.priceRange;
+  const [opsegCene, setOpsegCene] = useState<{ kljuc: string; min: number; max: number } | null>(null);
+  if (opsegIzBaze && opsegIzBaze.min !== null && opsegIzBaze.max !== null
+    && (opsegCene?.kljuc !== kljucCene || opsegCene.min !== opsegIzBaze.min || opsegCene.max !== opsegIzBaze.max)) {
+    setOpsegCene({ kljuc: kljucCene, min: opsegIzBaze.min, max: opsegIzBaze.max });
+  }
+  const opseg = opsegCene?.kljuc === kljucCene ? opsegCene : null;
   // Adresa koja nastaje promenom jednog filtera; isto pravilo vazi za klik i za
   // linkove u bocnom stablu. Zavisni izbori se brisu: brendovi i modeli
   // telefona i laptopova su razlicite liste, a svojstva vaze samo za punjace.
@@ -1730,7 +1746,6 @@ function Catalog() {
     const spec = SPEC_GROUPS.find((group) => group.param === key);
     return spec ? t(spec.key) + ": " + value : value;
   };
-  const granicaCene = Math.min(200000, Math.max(20000, Math.ceil((meta?.priceMax ?? 100000) / 500) * 500));
   const deviceTiles = vrstaPlocica && (
     <DeviceTiles
       kind={vrstaPlocica}
@@ -1793,22 +1808,21 @@ function Catalog() {
               <X />
             </button>
           </div>
-          <CategoryTree
-            categories={grupe}
-            category={category}
-            subcategory={subcategory}
-            categoryCounts={brojKategorija}
-            countsKnown={brojaciPotvrdjeni}
-            subcategories={stabloPodgrupa}
-            totalCount={ukupnoKategorija}
-            hrefFor={(key, value) => adresaKataloga(buildParams(key, value, true))}
-            searchActive={!!query}
-            renderIcon={(id) => <Icon category={id} size={17} />}
-            subName={(key) => taxonomy.subcategoryName(category, key)}
-            onNavigate={() => setFiltersOpen(false)}
-          />
+          {/* Filteri su na vrhu bocne trake, iznad stabla kategorija: svojstva punjaca i cena
+              odmah ispod naslova (feedback 02.12.2026 uvece, video 6), pa uredjaj i brend. */}
           {imaSvojstvaPunjaca && (
             <SpecFilterGroups variant="sidebar" specs={facetSpecs(faseti?.specs)} selected={specSelected} onToggle={toggleSpec} />
+          )}
+          {!uPripremi && opseg && opseg.max > opseg.min && (
+            <PriceRangeFilter
+              key={kljucCene}
+              range={opseg}
+              value={{ min: minPrice, max: maxPrice }}
+              onCommit={(min, max) => {
+                setIzborCene({ kljuc: kljucCene, min, max });
+                if (params.has("stranica")) update("stranica", "");
+              }}
+            />
           )}
           {/* Tableti su od 01.11.2026. posebna kategorija (video 62); filter uredjaja se nudi kad ima brendova tableta. */}
           {(category === "mobilni" || (category === "tableti" && (brendoviUredjaja.length > 0 || deviceBrand))) && !vrstaPlocica && (
@@ -1857,25 +1871,20 @@ function Catalog() {
               </select>
             </div>
           )}
-          {!uPripremi && <div className="filter-group">
-            <h3>Budžet</h3>
-            <label className="range-label">
-              {maxPrice ? "Do " + formatPrice(cena(maxPrice)) : t("Sve cene")}
-              <input
-                aria-label="Maksimalna cena"
-                type="range"
-                min="500"
-                max={granicaCene}
-                step="500"
-                value={maxPrice ?? granicaCene}
-                onChange={(e) => {
-                  const izabrano = Number(e.target.value);
-                  setMaxPrice(izabrano >= granicaCene ? null : izabrano);
-                  if (params.has("stranica")) update("stranica", "");
-                }}
-              />
-            </label>
-          </div>}
+          <CategoryTree
+            categories={grupe}
+            category={category}
+            subcategory={subcategory}
+            categoryCounts={brojKategorija}
+            countsKnown={brojaciPotvrdjeni}
+            subcategories={stabloPodgrupa}
+            totalCount={ukupnoKategorija}
+            hrefFor={(key, value) => adresaKataloga(buildParams(key, value, true))}
+            searchActive={!!query}
+            renderIcon={(id) => <Icon category={id} size={17} />}
+            subName={(key) => taxonomy.subcategoryName(category, key)}
+            onNavigate={() => setFiltersOpen(false)}
+          />
           <button
             className="button button-dark mobile-only"
             onClick={() => setFiltersOpen(false)}
@@ -1972,7 +1981,7 @@ function Catalog() {
               <Info size={40} />
               <h2>{t("Ovaj izbor filtera nije ispravan.")}</h2>
               <p>{t("Neki od izabranih filtera ne možemo da primenimo. Ukloni poslednji izbor ili očisti filtere.")}</p>
-              <Link prefetch={false} className="button button-dark" href="/katalog" onClick={() => setMaxPrice(null)}>
+              <Link prefetch={false} className="button button-dark" href="/katalog" onClick={() => setIzborCene({ kljuc: "", min: null, max: null })}>
                 {t("Očisti filtere")}
               </Link>
             </div>
@@ -2005,7 +2014,7 @@ function Catalog() {
               <button
                 className="button button-dark"
                 onClick={() => {
-                  setMaxPrice(null);
+                  setIzborCene({ kljuc: "", min: null, max: null });
                   router.push("/katalog");
                 }}
               >
@@ -2560,9 +2569,14 @@ const DOPUNA: Record<string, string> = {
   "stakla-tableti": "maske-tableti",
   punjaci: "kablovi",
   kablovi: "punjaci",
+  // Uz telefon ide maska bas za taj telefon (feedback 02.12.2026 uvece, video 5).
+  telefoni: "maske",
 };
+// Kad para nema, drugi izbor je iz iste vrste opreme. Telefon tada dobija staklo za isti
+// model, nikad drugi telefon.
+const DRUGI_IZBOR: Record<string, string> = { telefoni: "stakla" };
 // Podgrupe ciji artikal odgovara samo tacno odredjenom modelu uredjaja.
-const VEZANO_ZA_MODEL = ["maske", "stakla", "stakla-kamere", "maske-tableti", "stakla-tableti"];
+const VEZANO_ZA_MODEL = ["maske", "stakla", "stakla-kamere", "maske-tableti", "stakla-tableti", "telefoni"];
 function CartSuggestion() {
   const formatPrice = usePrice();
   const cena = useCena();
@@ -2592,7 +2606,7 @@ function CartSuggestion() {
   // Kad za taj model nema para, nudi se druga maska ili staklo za isti telefon.
   const slicni = useCatalog({
     kategorija: osnova?.category,
-    podkategorija,
+    podkategorija: DRUGI_IZBOR[podkategorija] || podkategorija,
     model,
     brendUredjaja,
     velicina: 12,
@@ -2644,6 +2658,8 @@ function CartDrawer() {
     (s, l) => s + cena(l.product.price) * l.quantity,
     0,
   );
+  // Dostava se vidi u korpi cim je unet prvi artikal (feedback 02.12.2026 uvece, video 1).
+  const dostava = dostavaZaIznos(store.prodavnica, total);
   useEffect(() => {
     if (!store.cartOpen) return;
     const prev = document.activeElement as HTMLElement;
@@ -2743,11 +2759,21 @@ function CartDrawer() {
         </div>
         {!uPripremi && store.cart.length > 0 && (
           <div className="drawer-summary">
+            {dostava !== null && <>
+              <div className="drawer-summary-line">
+                <span>Proizvodi</span>
+                <strong>{store.catalogComplete ? formatPrice(total) : "Proveravamo…"}</strong>
+              </div>
+              <div className="drawer-summary-line" data-testid="cart-delivery">
+                <span>Dostava</span>
+                <strong>{dostava === 0 ? "Besplatna" : formatPrice(dostava)}</strong>
+              </div>
+            </>}
             <div>
               <span>Ukupno</span>
-              <strong>{store.catalogComplete ? formatPrice(total) : "Proveravamo…"}</strong>
+              <strong data-testid="cart-total">{store.catalogComplete ? formatPrice(total + (dostava ?? 0)) : "Proveravamo…"}</strong>
             </div>
-            <p>Izbor plaćanja pri poručivanju · dostava kurirskom službom</p>
+            <p>{dostava === null ? "Izbor plaćanja pri poručivanju · dostava kurirskom službom" : "Izbor plaćanja pri poručivanju · dostava je uračunata"}</p>
             <Link
               href="/placanje"
               className="button button-dark"
@@ -2778,10 +2804,9 @@ function CartPage() {
       (s, l) => s + cena(l.product.price) * l.quantity,
       0,
     );
-  // Cena dostave 0 je besplatna dostava, kao u opisDostave.
-  const dostavaBesplatna =
-    store.prodavnica.deliveryFee === 0 ||
-    (store.prodavnica.deliveryFreeOver !== null && total >= store.prodavnica.deliveryFreeOver);
+  // Isto pravilo kao porudzbina: cena 0 ili iznos od praga je besplatna dostava, a uneta
+  // cena se odmah sabira u ukupan iznos (feedback 02.12.2026 uvece, video 1).
+  const dostava = dostavaZaIznos(store.prodavnica, total);
   return (
     <div className="page-width inner-page">
       <Breadcrumb items={[{ label: "Korpa" }]} />
@@ -2808,18 +2833,18 @@ function CartPage() {
             </div>
             <div>
               <span>Dostava</span>
-              <span>
-                {dostavaBesplatna
+              <span data-testid="cart-delivery">
+                {dostava === 0
                   ? "Besplatna"
-                  : store.prodavnica.deliveryFee !== null
-                    ? formatPrice(store.prodavnica.deliveryFee)
+                  : dostava !== null
+                    ? formatPrice(dostava)
                     : "Potvrđujemo pri potvrdi porudžbine"}
               </span>
             </div>
             <div className="summary-total">
-              {/* Dostava se ne sabira u iznos porudzbine, pa uz unetu cenu dostave zbir to i kaze. */}
-              <span>{store.prodavnica.deliveryFee && !dostavaBesplatna ? "Ukupno bez dostave" : "Ukupno"}</span>
-              <strong>{store.catalogComplete ? formatPrice(total) : "Proveravamo…"}</strong>
+              {/* Uneta cena dostave je deo porudzbine (obracun u bazi), pa je i u ukupnom iznosu korpe. */}
+              <span>Ukupno</span>
+              <strong data-testid="cart-total">{store.catalogComplete ? formatPrice(total + (dostava ?? 0)) : "Proveravamo…"}</strong>
             </div>
             {store.popust > 0 && (
               <p className="summary-discount">
@@ -2882,7 +2907,7 @@ function Checkout() {
   const fallbackMethods: PaymentMethodOption[] = [
     { id: "cod", label: english ? "Cash on delivery" : "Pouzećem", description: english ? "Pay the courier when your parcel arrives." : "Plaćaš kuriru kada preuzmeš pošiljku.", available: true },
     { id: "card", label: english ? "Payment card" : "Karticom", description: english ? "Continue to the bank’s payment page." : "Nastavljaš na stranicu banke za plaćanje.", available: false, unavailableReason: english ? "Not enabled yet." : "Trenutno nije omogućeno." },
-    { id: "ips_qr", label: english ? "QR bank transfer" : "QR uplata na račun", description: english ? "Scan the payment order. We confirm payment after checking our bank statement." : "Skeniraj nalog za uplatu. Porudžbinu potvrđujemo po proveri priliva.", available: false, unavailableReason: english ? "The business account is not configured yet." : "Poslovni račun još nije podešen." },
+    { id: "ips_qr", label: english ? "QR bank transfer" : "QR uplata na račun", description: english ? "Scan the payment order. We confirm payment after checking our bank statement." : "Skeniraj nalog za uplatu. Porudžbinu potvrđujemo po proveri priliva.", available: false, unavailableReason: english ? "QR bank transfer coming soon." : "QR uplata uskoro." },
   ];
   const displayedMethods = (methods || fallbackMethods).map(method => english ? { ...method,
     label: fallbackMethods.find(option => option.id === method.id)!.label,
@@ -2933,9 +2958,7 @@ function Checkout() {
   );
   // Rok iz podesavanja bez zavrsne tacke; recenice u pregledu i potvrdi je dodaju.
   const rok = ocistiRok(store.prodavnica.deliveryTime);
-  const deliveryFee = store.prodavnica.deliveryFee === null ? null
-    : store.prodavnica.deliveryFee === 0 || (store.prodavnica.deliveryFreeOver !== null && total >= store.prodavnica.deliveryFreeOver)
-      ? 0 : store.prodavnica.deliveryFee;
+  const deliveryFee = dostavaZaIznos(store.prodavnica, total);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submissionLock.current) return;

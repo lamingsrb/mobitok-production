@@ -670,3 +670,94 @@ export function SpecFilterGroups({
     </section>
   );
 }
+
+// Korak klizaca prema rasponu cena u izboru: jeftina oprema ide po 10 din, skupi uredjaji po 500 din.
+export function korakCene(raspon: number) {
+  if (raspon <= 2_000) return 10;
+  if (raspon <= 20_000) return 50;
+  if (raspon <= 200_000) return 100;
+  return 500;
+}
+
+/**
+ * Cena od-do (feedback 02.12.2026 uvece, poruka 58352 i fotografija 6). Granice su najniza i
+ * najvisa cena u izabranoj grupi, podgrupi i ostalim filterima, bez samog cenovnog filtera, pa
+ * se ne pomeraju dok kupac vuce klizace. Izbor ide bazi tek kad se klizac smiri, a krajnji
+ * polozaj znaci "bez granice".
+ */
+export function PriceRangeFilter({
+  range,
+  value,
+  onCommit,
+}: {
+  range: { min: number; max: number };
+  value: { min: number | null; max: number | null };
+  onCommit: (min: number | null, max: number | null) => void;
+}) {
+  const t = useT();
+  const { formatPrice, cena, language } = useStore();
+  const english = language === "en";
+  const step = korakCene(range.max - range.min);
+  const lo = Math.max(0, Math.floor(range.min / step) * step);
+  const hi = Math.max(lo + step, Math.ceil(range.max / step) * step);
+  const clamp = (v: number) => Math.min(hi, Math.max(lo, v));
+  const izabranoOd = value.min === null ? lo : clamp(value.min);
+  const izabranoDo = value.max === null ? hi : clamp(value.max);
+  // Nacrt vazi samo za granice i izbor od kojih je nastao; posle slanja prikaz prati izbor.
+  const osnova = `${lo}:${hi}:${izabranoOd}:${izabranoDo}`;
+  const [nacrt, setNacrt] = useState<{ osnova: string; od: number; do: number } | null>(null);
+  const aktivan = nacrt?.osnova === osnova ? nacrt : null;
+  const od = aktivan?.od ?? izabranoOd;
+  const doCene = aktivan?.do ?? izabranoDo;
+  const posalji = useRef(onCommit);
+  useEffect(() => {
+    posalji.current = onCommit;
+  }, [onCommit]);
+  useEffect(() => {
+    if (!aktivan) return;
+    const tajmer = window.setTimeout(
+      () => posalji.current(aktivan.od <= lo ? null : aktivan.od, aktivan.do >= hi ? null : aktivan.do),
+      400,
+    );
+    return () => window.clearTimeout(tajmer);
+  }, [aktivan, lo, hi]);
+  const procenat = (v: number) => ((v - lo) / (hi - lo)) * 100;
+  return (
+    <div className="filter-group price-range-filter" data-testid="price-range">
+      <h3>{t("Cena")}</h3>
+      <p className="price-range-values" aria-live="polite">
+        {english ? "from" : "od"} <strong>{formatPrice(cena(od))}</strong> {english ? "to" : "do"}{" "}
+        <strong>{formatPrice(cena(doCene))}</strong>
+      </p>
+      <div className="price-range-slider">
+        <span
+          className="price-range-fill"
+          aria-hidden="true"
+          style={{ left: procenat(od) + "%", right: 100 - procenat(doCene) + "%" }}
+        />
+        <input
+          type="range"
+          aria-label={t("Najniža cena")}
+          aria-valuetext={formatPrice(cena(od))}
+          min={lo}
+          max={hi}
+          step={step}
+          value={od}
+          // Kad su oba klizaca na desnom kraju, donji mora ostati dohvatljiv.
+          style={{ zIndex: od >= hi - step ? 3 : 2 }}
+          onChange={(e) => setNacrt({ osnova, od: clamp(Math.min(Number(e.target.value), doCene - step)), do: doCene })}
+        />
+        <input
+          type="range"
+          aria-label={t("Najviša cena")}
+          aria-valuetext={formatPrice(cena(doCene))}
+          min={lo}
+          max={hi}
+          step={step}
+          value={doCene}
+          onChange={(e) => setNacrt({ osnova, od, do: clamp(Math.max(Number(e.target.value), od + step)) })}
+        />
+      </div>
+    </div>
+  );
+}

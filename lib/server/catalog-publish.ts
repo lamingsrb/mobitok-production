@@ -212,7 +212,8 @@ export async function publishSupplierCatalog(db:SupabaseClient,supplier:string,o
           if(attribute.AttributeName&&attribute.AttributeValue&&publicSpecKey(String(attribute.AttributeName))&&Object.keys(specs).length<18)specs[String(attribute.AttributeName).slice(0,80)]=String(attribute.AttributeValue).slice(0,200);
         }
       }
-      // Tableti i telefoni: ekran, RAM, memorija, baterija, veze i pakovanje samo kad ih naziv jasno navodi.
+      // Tableti i telefoni: ekran, RAM, memorija, baterija, veze i pakovanje samo kad ih naziv jasno navodi;
+      // laptopovi: ekran, rezolucija, procesor, RAM, memorija i sistem (feedback 02.12.2026 uvece).
       // Podatak dobavljaca ima prednost (isti kljuc bez obzira na velika slova i razmake); ovi kljucevi ne
       // ulaze u ogranicenje od 18 jer ih ima najvise sedam i dolaze iz naziva, ne iz liste atributa.
       const imaKljuc=new Set(Object.keys(specs).map(k=>k.trim().toLowerCase()));

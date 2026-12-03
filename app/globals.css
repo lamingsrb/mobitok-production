@@ -1988,15 +1988,91 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 .filter-group .field {
   font-size: 10px;
 }
-.range-label {
-  font-size: 11px;
-  display: block;
-  color: #6d795e;
+/* Cena od-do: dva klizaca na jednoj traci (feedback 02.12.2026 uvece, fotografija 6). Traka
+   ne prima klik; klizaci ga primaju, pa se oba mogu pomerati mišem, prstom i strelicama. */
+.price-range-values {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #5d466c;
 }
-.range-label input {
+.price-range-values strong {
+  color: #2d1d40;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.price-range-slider {
+  position: relative;
+  height: 30px;
+}
+.price-range-slider::before,
+.price-range-fill {
+  content: "";
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  border-radius: 4px;
+  transform: translateY(-50%);
+}
+.price-range-slider::before {
+  left: 0;
+  right: 0;
+  background: #e4dced;
+}
+.price-range-fill {
+  background: #79559f;
+}
+.price-range-slider input[type="range"] {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  accent-color: #829e37;
-  margin-top: 17px;
+  height: 30px;
+  margin: 0;
+  background: transparent;
+  pointer-events: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.price-range-slider input[type="range"]::-webkit-slider-runnable-track {
+  height: 30px;
+  background: transparent;
+}
+.price-range-slider input[type="range"]::-moz-range-track {
+  background: transparent;
+}
+.price-range-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  pointer-events: auto;
+  width: 22px;
+  height: 22px;
+  margin-top: 4px;
+  border-radius: 50%;
+  border: 2px solid #79559f;
+  background: #fff;
+  box-shadow: 0 2px 6px #29163833;
+  cursor: grab;
+}
+.price-range-slider input[type="range"]::-moz-range-thumb {
+  pointer-events: auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #79559f;
+  background: #fff;
+  box-shadow: 0 2px 6px #29163833;
+  cursor: grab;
+}
+.price-range-slider input[type="range"]:focus-visible {
+  outline: none;
+}
+.price-range-slider input[type="range"]:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid #8d62ab;
+  outline-offset: 2px;
+}
+.price-range-slider input[type="range"]:focus-visible::-moz-range-thumb {
+  outline: 2px solid #8d62ab;
+  outline-offset: 2px;
 }
 .catalog-toolbar {
   display: flex;
@@ -2542,6 +2618,16 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 .drawer-summary > div > strong {
   font-size: 23px;
   letter-spacing: -0.04em;
+}
+/* Proizvodi i dostava iznad ukupnog iznosa (feedback 02.12.2026 uvece, video 1). */
+.drawer-summary > div.drawer-summary-line {
+  margin-bottom: 7px;
+}
+.drawer-summary > div.drawer-summary-line > span,
+.drawer-summary > div.drawer-summary-line > strong {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 .drawer-summary p {
   font-size: 9px;
@@ -3538,8 +3624,11 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
   .product-bottom strong {
     font-size: 16px;
   }
+  /* Cena ostaje na dnu kartice i na uzem ekranu (feedback 02.12.2026 uvece, video 3):
+     razmak ide u padding, a margin-top: auto poravnava cene u istom redu. */
   .product-bottom {
-    margin-top: 14px;
+    margin-top: auto;
+    padding-top: 14px;
   }
   .add-product {
     width: 30px;
@@ -4239,7 +4328,8 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
     min-height: 38px;
   }
   .product-bottom {
-    margin-top: 12px;
+    margin-top: auto;
+    padding-top: 12px;
   }
   .product-bottom strong {
     font-size: 16px;
@@ -4586,9 +4676,6 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
   }
   .filter-group .field {
     font-size: 11px;
-  }
-  .range-label {
-    font-size: 12px;
   }
   .catalog-filters > .button {
     width: 100%;

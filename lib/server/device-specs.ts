@@ -1,15 +1,16 @@
 // Iz naziva tableta i telefona izvlaci javne specifikacije: Ekran, RAM, Virtuelni RAM,
-// Interna memorija, Baterija, Povezivanje, U pakovanju. Dobavljac (BTM) salje samo naziv,
-// marku, barkod, sifru, cenu, lager i sliku, pa je naziv jedini izvor.
+// Interna memorija, Baterija, Povezivanje, U pakovanju; iz naziva laptopa Ekran, Rezolucija,
+// Procesor, RAM, Interna memorija i Operativni sistem (odeljak "Laptopovi" dole). Dobavljac
+// (BTM) salje samo naziv, marku, barkod, sifru, cenu, lager i sliku, pa je naziv jedini izvor.
 //
 // Pravilo: radije nista nego pogresno (kao u charger-attributes.ts). Vrednost se uzima samo
 // kad je naziv navodi jasno; dvosmislen ili nemoguc oblik ne daje nista za to polje.
-// Nista se ne izmislja iz opsteg znanja o marki ili modelu: procesor, sistem, rezolucija i
-// kamere nisu u podacima dobavljaca pa ih ovde nema. Boje i oznake modela (OT11, Pad 2, A16)
+// Nista se ne izmislja iz opsteg znanja o marki ili modelu: za tablete i telefone procesor,
+// sistem, rezolucija i kamere nisu u nazivu pa ih ovde nema. Boje i oznake modela (OT11, Pad 2, A16)
 // nisu ni dijagonala ni sadrzaj pakovanja.
 
-import { DEVICE_SPEC_KEYS } from "../public-specs";
-export { DEVICE_SPEC_KEYS };
+import { DEVICE_SPEC_KEYS, LAPTOP_SPEC_KEYS } from "../public-specs";
+export { DEVICE_SPEC_KEYS, LAPTOP_SPEC_KEYS };
 
 const normalize = (value: string) => (value || "").toLowerCase().replace(/đ/g, "dj").normalize("NFD").replace(/[̀-ͯ]/g, "")
   .replace(/[”“″]|''/g, "\"").replace(/\s+/g, " ").trim();
@@ -114,8 +115,98 @@ function pakovanje(t: string) {
   return nadjeno.join(", ");
 }
 
-/** Specifikacije tableta i telefona iz naziva; za druge podkategorije prazno. */
+// ---------------------------------------------------------------------------
+// Laptopovi (feedback 02.12.2026 uvece, poruke 58346-58347): BTM salje samo naziv, sifru, barkod,
+// cenu, lager i sliku, bez opisa i tabele specifikacija koju BTM prikazuje na svom sajtu. Iz
+// naziva se uzima ono sto jasno kaze: ekran, rezolucija, procesor, RAM, memorija i sistem.
+// Portovi, baterija, grafika i kamera nisu u podacima dobavljaca, pa ih ovde nema.
+// ---------------------------------------------------------------------------
+const LAPTOP_RAM_GB = new Set([4, 8, 12, 16, 18, 24, 32, 36, 48, 64]);
+const LAPTOP_MEMORIJA_GB = new Set([128, 256, 512, 1024, 2048]);
+
+function laptopEkran(t: string) {
+  const nadjeno = new Set<number>();
+  for (const m of t.matchAll(/(?<![\w.,])(\d{2}(?:[.,]\d{1,2})?)\s*(?:"|inc(?:a|h|ha)?\b)/g)) {
+    const dijagonala = broj(m[1]);
+    if (dijagonala >= 10 && dijagonala <= 18.4) nadjeno.add(dijagonala);
+  }
+  return nadjeno.size === 1 ? `${String([...nadjeno][0]).replace(".", ",")}"` : null;
+}
+
+function laptopRezolucija(t: string) {
+  const nadjeno = new Set<string>();
+  if (/(?<![\w])(?:fhd|full ?hd)(?![\w])|1920 ?x ?1080/.test(t)) nadjeno.add("Full HD (1920 × 1080)");
+  if (/(?<![\w])wuxga(?![\w])|1920 ?x ?1200/.test(t)) nadjeno.add("WUXGA (1920 × 1200)");
+  if (/(?<![\w])(?:qhd|wqhd)(?![\w])|2560 ?x ?1440/.test(t)) nadjeno.add("QHD (2560 × 1440)");
+  return nadjeno.size === 1 ? [...nadjeno][0] : null;
+}
+
+function laptopProcesor(t: string) {
+  const nadjeno = new Set<string>();
+  const veliko = (tekst: string) => tekst.toUpperCase();
+  for (const m of t.matchAll(/(?<![\w])core ultra ([3579]) (\d{3}[a-z]{0,2})(?![\w])/g)) nadjeno.add(`Intel Core Ultra ${m[1]} ${veliko(m[2])}`);
+  for (const m of t.matchAll(/(?<![\w])core ([3579]) (\d{3}[a-z]{0,2})(?![\w])/g)) nadjeno.add(`Intel Core ${m[1]} ${veliko(m[2])}`);
+  for (const m of t.matchAll(/(?<![\w])(?:core )?i([3579])[- ](\d{4,5}[a-z]{0,2})(?![\w])/g)) nadjeno.add(`Intel Core i${m[1]}-${veliko(m[2])}`);
+  for (const m of t.matchAll(/(?<![\w])(celeron|pentium(?: silver| gold)?) ([a-z]?\d{4}[a-z]?)(?![\w])/g))
+    nadjeno.add(`Intel ${m[1].replace(/^./, (c) => c.toUpperCase()).replace(/ (\w)/, (_, c: string) => " " + c.toUpperCase())} ${veliko(m[2])}`);
+  for (const m of t.matchAll(/(?<![\w])ryzen ([3579]) (\d{4}[a-z]{0,2})(?![\w])/g)) nadjeno.add(`AMD Ryzen ${m[1]} ${veliko(m[2])}`);
+  if (/(?<![\w])macbook(?![\w])/.test(t)) {
+    for (const m of t.matchAll(/(?<![\w])m([1-9])(?: (pro|max|ultra))?(?![\w])/g)) {
+      const jezgra = /(?<![\w])(\d{1,2}) ?c(?:ore)? ?cpu\s*\/\s*(\d{1,2}) ?c(?:ore)? ?gpu(?![\w])/.exec(t);
+      const cip = `Apple M${m[1]}${m[2] ? " " + m[2][0].toUpperCase() + m[2].slice(1) : ""}`;
+      nadjeno.add(jezgra ? `${cip} (CPU ${jezgra[1]} jezgara, GPU ${jezgra[2]} jezgara)` : cip);
+    }
+  }
+  return nadjeno.size === 1 ? [...nadjeno][0] : null;
+}
+
+// "16GB/512GB", "16GB/1TB", "/16/512/": RAM / memorija. Vise razlicitih parova je dvosmisleno.
+function laptopMemorija(t: string) {
+  const kandidati = new Map<string, { ram: number; memorija: number }>();
+  for (const m of t.matchAll(/(?<![\w.,+])(\d{1,2})\s*(?:gb)?\s*\/\s*(\d{1,4})\s*(gb|tb)?(?![\w])/g)) {
+    const ram = Number(m[1]);
+    const vrednost = Number(m[2]);
+    const memorija = m[3] === "tb" ? (vrednost >= 1 && vrednost <= 4 ? vrednost * 1024 : null) : LAPTOP_MEMORIJA_GB.has(vrednost) ? vrednost : null;
+    if (memorija === null || !LAPTOP_RAM_GB.has(ram)) continue;
+    kandidati.set(`${ram}|${memorija}`, { ram, memorija });
+  }
+  return kandidati.size === 1 ? [...kandidati.values()][0] : null;
+}
+
+function laptopSistem(t: string) {
+  const nadjeno = new Set<string>();
+  if (/(?<![\w])(?:no ?os|free ?dos|bez os)(?![\w])/.test(t)) nadjeno.add("Bez operativnog sistema");
+  for (const m of t.matchAll(/(?<![\w])win(?:dows)? ?(1[01]) ?(pro|p|home|h)?(?![\w])/g))
+    nadjeno.add(`Windows ${m[1]}${m[2] ? (m[2][0] === "p" ? " Pro" : " Home") : ""}`);
+  return nadjeno.size === 1 ? [...nadjeno][0] : null;
+}
+
+/** Specifikacije laptopa iz naziva; prazno kada naziv nije naziv laptopa. */
+export function laptopSpecs(name: string): Record<string, string> {
+  const t = normalize(name);
+  if (!/(?<![\w])(?:laptop|notebook|macbook)(?![\w])/.test(t)) return {};
+  // Torba, punjac ili baterija "za laptop" nisu laptop.
+  if (/^(torb|ranac|ranc|futrol|punjac|adapter|baterij|tastatur|hladnjak|postolj|stalak|kabl|mis|podlog|zastitn|folij)/.test(t)) return {};
+  const rezultat: Record<string, string> = {};
+  const dijagonala = laptopEkran(t);
+  if (dijagonala) rezultat.Ekran = dijagonala;
+  const rezolucija = laptopRezolucija(t);
+  if (rezolucija) rezultat.Rezolucija = rezolucija;
+  const procesor = laptopProcesor(t);
+  if (procesor) rezultat.Procesor = procesor;
+  const mem = laptopMemorija(t);
+  if (mem) {
+    rezultat.RAM = `${mem.ram} GB`;
+    rezultat["Interna memorija"] = memorijaTekst(mem.memorija);
+  }
+  const sistem = laptopSistem(t);
+  if (sistem) rezultat["Operativni sistem"] = sistem;
+  return Object.fromEntries(LAPTOP_SPEC_KEYS.filter((k) => k in rezultat).map((k) => [k, rezultat[k]]));
+}
+
+/** Specifikacije tableta, telefona i laptopova iz naziva; za druge podkategorije prazno. */
 export function deviceSpecs(name: string, subcategory: string): Record<string, string> {
+  if (subcategory === "laptopovi") return laptopSpecs(name);
   if (subcategory !== "tableti" && subcategory !== "telefoni") return {};
   const t = normalize(name);
   // Maketa, dodatak ili deo koji je dobavljac svrstao medju uredjaje nije uredjaj: "256GB" ili "5G"

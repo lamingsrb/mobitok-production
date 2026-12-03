@@ -16,6 +16,17 @@ export function ocistiRok(rok: string | null | undefined) {
   return (rok ?? "").trim().replace(/\.+$/, "");
 }
 
+/**
+ * Dostava za iznos artikala u korpi, istim pravilom kao obracun porudzbine u bazi:
+ * null dok cena dostave nije uneta, 0 kada je besplatna (cena 0 ili iznos od praga), inace
+ * uneta cena. Korpa je prikazuje cim ima jedan artikal (feedback 02.12.2026 uvece, video 1).
+ */
+export function dostavaZaIznos(p: Pick<PodesavanjaDostave, "deliveryFee" | "deliveryFreeOver">, iznos: number): number | null {
+  if (p.deliveryFee === null || !Number.isFinite(p.deliveryFee) || p.deliveryFee < 0) return null;
+  if (p.deliveryFee === 0 || (p.deliveryFreeOver !== null && p.deliveryFreeOver >= 0 && iznos >= p.deliveryFreeOver)) return 0;
+  return p.deliveryFee;
+}
+
 export function opisDostave(p: PodesavanjaDostave, iznos: (vrednost: number) => string) {
   const cena =
     p.deliveryFee === 0

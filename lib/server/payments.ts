@@ -27,9 +27,9 @@ export function paymentDatabaseError(message: string): never {
     PAYMENT_REFERENCE_INVALID: [409, "Nalog za uplatu trenutno nije moguće pripremiti."],
     TERMS_REQUIRED: [400, "Potvrdite da prihvatate uslove kupovine."],
     INVALID_CART: [400, "Neki artikli više nisu dostupni. Osvežite korpu."],
-    STALE_SUPPLIER_STOCK: [409, "Proveravamo aktuelnu dostupnost artikala. Pokušajte ponovo kasnije."],
+    STALE_SUPPLIER_STOCK: [409, "Neki artikli trenutno nisu dostupni. Osvežite korpu."],
     STOCK_UNAVAILABLE: [409, "Tražena količina više nije dostupna. Osvežite korpu."],
-    SUPPLIER_NOT_READY: [409, "Dostupnost jednog artikla još nije potvrđena. Osvežite korpu."],
+    SUPPLIER_NOT_READY: [409, "Jedan artikal trenutno nije dostupan. Osvežite korpu."],
     PAYMENT_REVERSAL_REQUIRED: [409, "Najpre proverite rezervaciju ili povraćaj sredstava u banci. Plaćena porudžbina se ne otkazuje kao pouzeće."],
     PAYMENT_NOT_AUTHORIZED: [409, "Sačekajte potvrđenu rezervaciju sredstava pre nastavka nabavke."],
     PAYMENT_CAPTURE_REQUIRED: [409, "Najpre potvrdite konačnu naplatu u banci."],
@@ -78,7 +78,9 @@ export async function readPaymentSettings() {
     { id: "card", label: "Karticom", description: "Sredstva se rezervišu na sigurnoj stranici banke, a naplata potvrđuje nakon slanja robe.", available: cardAvailable,
       ...(!cardAvailable ? { unavailableReason: readiness.productionReady && !deliveryConfigured ? "Cena dostave još nije potvrđena." : "Kartično plaćanje uskoro." } : {}) },
     { id: "ips_qr", label: "QR uplata na račun", description: "Skeniraj nalog za uplatu. Porudžbinu potvrđujemo po proveri priliva.", available: qrAvailable,
-      ...(!qrAvailable ? { unavailableReason: "QR uplata biće dostupna nakon potvrde poslovnog računa i dostave." } : {}) },
+      // Razlog je za kupca: QR uplatu moze svako (i fizicko lice); "poslovni racun" je racun prodavnice
+      // koji se unosi u adminu (feedback 02.12.2026 uvece, video 1), pa ga kupac ne treba da cita.
+      ...(!qrAvailable ? { unavailableReason: "QR uplata uskoro." } : {}) },
   ];
   return { settings: { cardEnabled: flags.data.card_enabled === true, ipsQrEnabled: flags.data.ips_qr_enabled === true, bankAccount: flags.data.bank_account ?? null },
     readiness, deliveryConfigured, qrConfigured, recipientName: recipientName || null, recipientAddress: recipientAddress || null, methods };

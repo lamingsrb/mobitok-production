@@ -283,8 +283,8 @@ export default function MarginTiersEditor({ tabela, roundTo }: { tabela: MarginT
         <p className="account-margin-note">
           <strong>Fantech</strong>
           Artikli sa „Fantech” u nazivu, brendu ili 3G kategoriji ne idu po tabeli. Njihova prodajna
-          cena je 3G cena bez rabata, sa PDV-om (na 3G „Cena”), tačno na pare — na primer 4.791,60 RSD
-          za tastaturu Fantech MK890V2. Popusti kupaca važe i za njih.
+          cena je 3G cena bez rabata, sa PDV-om (na 3G „Cena”), zaokružena naviše na ceo dinar — na
+          primer 4.792 RSD za tastaturu Fantech MK890V2 (3G: 4.791,60). Popusti kupaca važe i za njih.
         </p>
       </aside>
     </section>

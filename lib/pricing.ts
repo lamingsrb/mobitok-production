@@ -5,7 +5,8 @@
 //   MARZA    - od nabavne cene sa PDV-om do osnovne prodajne cene sa PDV-om.
 //              Zavisi od nabavne cene, po tabeli pragova: jeftin artikal nosi
 //              vecu marzu, skup manju (feedback 05.10.2026). Fantech artikli
-//              su izuzetak i prodaju se po cenovniku dobavljaca, bez rabata.
+//              su izuzetak i prodaju se po cenovniku dobavljaca, bez rabata,
+//              zaokruzeno navise na ceo dinar (feedback 02.12.2026 uvece).
 //   POPUST   - koliko se skida sa te osnovne cene, prema vrsti kupca: opsti
 //              procenat za gosta, registrovano fizicko lice i firmu, a odobrena
 //              firma moze imati i pojedinacni rabat. Opsti procenti su
@@ -102,8 +103,10 @@ export const jeFantech = (...tekstovi: (string | null | undefined)[]): boolean =
 /**
  * Prodajna cena sa PDV-om za jedan artikal dobavljaca.
  * Fantech ide po cenovniku dobavljaca bez rabata, sa PDV-om (na sajtu 3G to
- * je "Cena"), tacno na pare i bez marze iz tabele. Kada cenovnik nije poznat
- * ili je nizi od nabavne cene, i Fantech ide po tabeli.
+ * je "Cena"), bez marze iz tabele. Cena nema para: zaokruzuje se navise na
+ * ceo dinar, pa nikad nije ispod cenovnika (feedback 02.12.2026 uvece,
+ * poruka 58354: "ceo brend FANTECH, da nema parica nigde"). Kada cenovnik
+ * nije poznat ili je nizi od nabavne cene, i Fantech ide po tabeli.
  */
 export const prodajnaCenaArtikla = (
   artikal: { nabavnaNeto: number; cenovnikNeto?: number | null; fantech?: boolean },
@@ -112,7 +115,7 @@ export const prodajnaCenaArtikla = (
   const { nabavnaNeto, cenovnikNeto, fantech } = artikal;
   if (!Number.isFinite(nabavnaNeto) || nabavnaNeto <= 0) return 0;
   if (fantech && typeof cenovnikNeto === "number" && Number.isFinite(cenovnikNeto) && cenovnikNeto >= nabavnaNeto)
-    return naPare(cenovnikNeto * (1 + s.vat_percent / 100));
+    return Math.ceil(naPare(cenovnikNeto * (1 + s.vat_percent / 100)));
   return osnovnaProdajnaCena(nabavnaNeto, s);
 };
 
