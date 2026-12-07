@@ -42,7 +42,8 @@ import { configuredSupabaseUrl } from "@/lib/supabase-config";
 import type { PaymentMethod, PaymentStatus } from "@/lib/payment-types";
 import { calculusOrderCsv, filterCalculusOrders } from "@/lib/calculus-order-report";
 import { ispravnaTabelaMarze, prikazIznosa, type MarginTier } from "@/lib/pricing";
-import { useT } from "./store-context";
+import { useStore } from "./store-context";
+import { AccountOrderCancel } from "./customer-order-cancel";
 import ProcurementPanel from "./procurement-panel";
 import CatalogAdminPanel, { ApiFailure } from "./catalog-admin-panel";
 import CatalogUpdatesPanel from "./catalog-updates-panel";
@@ -52,6 +53,7 @@ import AdminDeliverySettings, { type DeliverySettings } from "./admin-delivery-s
 import { AdminCalculusSettings, type CalculusTransferSettings } from "./admin-calculus-settings";
 import { CalculusOrderTools, OrderCalculusExport, type CalculusOrderFilter, type CalculusOrderTransfer } from "./order-calculus-export";
 import AdminSiteContentPanel from "./admin-site-content";
+import AdminOrderActions from "./admin-order-actions";
 import "./account-panel.css";
 
 type Mode = "account" | "b2b" | "admin";
@@ -82,7 +84,10 @@ type Order = {
   status: string;
   demo: boolean;
   created_at: string;
-  customer?: { fullName?: string; email?: string; billingCompany?: { name: string; pib: string } };
+  updated_at?: string;
+  can_edit?: boolean;
+  can_cancel?: boolean;
+  customer?: { fullName?: string; email?: string; phone?: string; address?: string; city?: string; postalCode?: string; note?: string; billingCompany?: { name: string; pib: string } };
   calculus_export?: CalculusOrderTransfer | null;
   order_items?: {
     product_id: string;
@@ -250,7 +255,7 @@ function Loading({ text = "Učitavanje naloga…" }: { text?: string }) {
 export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [initializing, setInitializing] = useState(true);
-  const t = useT();
+  const { t, language } = useStore();
   const [view, setView] = useState<AuthView>("login");
   const [busy, setBusy] = useState(false);
   const [authError, setAuthError] = useState("");
@@ -261,6 +266,8 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const [business, setBusiness] = useState<BusinessData | null>(null);
   const [admin, setAdmin] = useState<AdminData | null>(null);
   const [adminTab, setAdminTab] = useState<AdminSection["id"]>("procurement");
+  const [requestedOrder, setRequestedOrder] = useState("");
+  const focusedOrder = useRef("");
   const [deliveryRevision, setDeliveryRevision] = useState(0);
   const [dataBusy, setDataBusy] = useState(false);
   const [dataError, setDataError] = useState("");
@@ -280,13 +287,26 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   useEffect(() => {
     if (mode !== "admin") return;
     function restoreAdminTab() {
-      const param = new URLSearchParams(window.location.search).get("sekcija");
+      const params = new URLSearchParams(window.location.search);
+      const param = params.get("sekcija");
+      setRequestedOrder(params.get("porudzbina") || "");
+      focusedOrder.current = "";
       setAdminTab(adminSections.find(section => section.param === param)?.id ?? "procurement");
     }
     restoreAdminTab();
     window.addEventListener("popstate", restoreAdminTab);
     return () => window.removeEventListener("popstate", restoreAdminTab);
   }, [mode]);
+
+  useEffect(() => {
+    if (adminTab !== "orders" || !requestedOrder || focusedOrder.current === requestedOrder) return;
+    const element = Array.from(document.querySelectorAll<HTMLElement>("[data-admin-order-reference]"))
+      .find((node) => node.dataset.adminOrderReference === requestedOrder);
+    if (!element) return;
+    focusedOrder.current = requestedOrder;
+    element.scrollIntoView({ block: "center", behavior: "auto" });
+    element.focus({ preventScroll: true });
+  }, [adminTab, requestedOrder, admin, calculusFilter]);
 
   function openAdminTab(section: AdminSection) {
     if (section.id === adminTab) return;
@@ -442,7 +462,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     [client],
   );
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (keepOrdersOnError = false) => {
     if (!session) return;
     const currentRequest = ++requestId.current;
     setDataBusy(true);
@@ -460,7 +480,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
           setOrders(result.orders || []);
       }
     } catch (error) {
-      if (requestId.current === currentRequest)
+      if (requestId.current === currentRequest && !keepOrdersOnError)
         setDataError(
           error instanceof Error
             ? error.message
@@ -1288,7 +1308,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                     </p>
                     {orders.length
                       ? orders.map((order) => (
-                          <div className="account-order" key={order.id}>
+                          <article className="account-order" key={order.id} aria-label={order.reference}>
                             <div>
                               <strong>{order.reference}</strong>
                               <span>
@@ -1303,16 +1323,29 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                                   .join(" · ")}
                               </small>
                               <OrderPaymentInfo order={order} />
+                              <AccountOrderCancel reference={order.reference} language={language}
+                                allowed={order.can_cancel === true && order.status !== "cancelled"}
+                                inProgress={order.status === "received" || order.status === "reviewing"}
+                                confirm={async () => {
+                                  const owner = session?.user.id;
+                                  const result = await api<{ status?: string }>("/api/orders/cancel", {
+                                    method: "POST", body: JSON.stringify({ reference: order.reference }),
+                                  });
+                                  if (result.status !== "cancelled") throw new Error("Cancellation not confirmed");
+                                  if (!owner || activeUserId.current !== owner) return;
+                                  setOrders(previous => previous.map(item => item.id === order.id ? { ...item, status: "cancelled", can_cancel: false } : item));
+                                  void loadData(true);
+                                }} />
                             </div>
                             <div className="account-order-meta">
                               <span
                                 className={`account-badge is-${order.status}`}
                               >
-                                {statusNames[order.status] || order.status}
+                                {order.status === "cancelled" && language === "en" ? "Cancelled" : statusNames[order.status] || order.status}
                               </span>
                               <OrderAmount order={order} />
                             </div>
-                          </div>
+                          </article>
                         ))
                       : !dataBusy && (
                           <div className="account-empty">
@@ -1855,7 +1888,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       <p className="muted">{admin.orders.length ? "Nema porudžbina sa ovim statusom prenosa." : "Još nema porudžbina."}</p>
                     )}
                     {visibleAdminOrders.map((order) => (
-                      <div className="account-admin-order" key={order.id}>
+                      <div className={`account-admin-order${requestedOrder === order.reference ? " is-linked-order" : ""}`} key={order.id} data-admin-order-reference={order.reference} tabIndex={-1}>
                         <div className="account-admin-order-head">
                           <div>
                             <strong>{order.reference}</strong>
@@ -1884,6 +1917,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                             </li>
                           ))}
                         </ul>
+                        <AdminOrderActions order={order} api={api} onRefresh={loadData} busy={!!savingId} cancellationBlocked={!!bankProcessingRequired(order)} />
                         <form
                           className="account-order-status-form"
                           onSubmit={(event) =>
@@ -1905,7 +1939,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                                   "completed",
                                   "cancelled",
                                 ].map((status) => (
-                                  <option value={status} key={status} disabled={status === "cancelled" && !!bankProcessingRequired(order)}>
+                                  <option value={status} key={status} disabled={status === "cancelled" && order.status !== "cancelled"}>
                                     {statusNames[status]}
                                   </option>
                                 ))}

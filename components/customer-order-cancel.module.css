@@ -1,0 +1,80 @@
+.orderControls {
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+  margin-top: 0.45rem;
+  min-width: 0;
+}
+
+.confirm {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.75rem;
+  border: 1px solid #dfe5ee;
+  border-radius: 0.75rem;
+  background: #f8fafc;
+  min-width: 0;
+}
+
+.confirm p, .error, .success {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+
+.reveal, .confirmButton, .keepButton, .help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  max-width: 100%;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  text-align: left;
+}
+
+.reveal, .keepButton, .help { color: #213d62; }
+.reveal, .keepButton { padding: 0 0.65rem; background: #fff; border: 1px solid #c9d3e0; border-radius: 0.55rem; cursor: pointer; }
+.reveal { border-color: #e4c7c9; color: #8e2030; }
+.confirmButton { padding: 0.35rem 0.75rem; background: #8e2030; color: white; border: 1px solid #8e2030; border-radius: 0.55rem; cursor: pointer; }
+.confirmButton:disabled, .keepButton:disabled { opacity: 0.68; cursor: wait; }
+.help { text-decoration: underline; text-underline-offset: 0.2em; }
+.reveal:focus-visible, .keepButton:focus-visible, .confirmButton:focus-visible, .help:focus-visible { outline: 2px solid #254a7e; outline-offset: 3px; }
+.error { color: #8e2030; }
+.success { color: #14543e; font-weight: 700; margin-top: 0.55rem; }
+
+.page {
+  min-height: 100svh;
+  display: grid;
+  align-content: start;
+  justify-content: center;
+  grid-template-columns: minmax(0, 39rem);
+  padding: clamp(1rem, 5vw, 3rem);
+  padding-top: clamp(2rem, 10vh, 6rem);
+  color: #192d48;
+  background: #f2f5f8;
+}
+
+.panel {
+  display: grid;
+  gap: 1rem;
+  background: white;
+  border: 1px solid #dfe5ee;
+  border-radius: 1.25rem;
+  padding: clamp(1.05rem, 5vw, 2.5rem);
+}
+
+.panel h1 { margin: 0; font-size: clamp(1.6rem, 5vw, 2.55rem); line-height: 1.15; }
+.panel > p { margin: 0; line-height: 1.6; }
+.brand { color: #375675; font-size: 0.75rem; letter-spacing: 0.12em; font-weight: 750; }
+.panel .confirm { width: 100%; }
+.navigation { margin-top: 0.25rem; display: flex; flex-wrap: wrap; gap: 0 1.2rem; border-top: 1px solid #dfe5ee; }
+
+@media (hover: hover) {
+  .reveal:hover { background: #fbf0f1; }
+  .keepButton:hover { background: #edf2f9; }
+  .confirmButton:not(:disabled):hover { background: #711727; }
+}

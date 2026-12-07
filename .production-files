@@ -25,6 +25,7 @@ app/api/cron/site-media-cleanup/route.ts
 app/api/cron/storage-retention/route.ts
 app/api/cron/supplier-sync/route.ts
 app/api/health/route.ts
+app/api/orders/cancel/route.ts
 app/api/orders/route.ts
 app/api/payments/[id]/qr/route.ts
 app/api/payments/[id]/redirect/route.ts
@@ -39,6 +40,7 @@ app/globals.css
 app/katalog/page.tsx
 app/layout.tsx
 app/not-found.tsx
+app/otkazivanje-porudzbine/page.tsx
 app/page.tsx
 app/placanje/[id]/page.tsx
 app/placanje/page.tsx
@@ -54,6 +56,8 @@ components/admin-calculus-settings.css
 components/admin-calculus-settings.tsx
 components/admin-delivery-settings.css
 components/admin-delivery-settings.tsx
+components/admin-order-actions.css
+components/admin-order-actions.tsx
 components/admin-payment-settings.css
 components/admin-payment-settings.tsx
 components/admin-site-content-fields.tsx
@@ -65,6 +69,8 @@ components/catalog-admin-panel.tsx
 components/catalog-navigation.tsx
 components/catalog-updates-panel.css
 components/catalog-updates-panel.tsx
+components/customer-order-cancel.module.css
+components/customer-order-cancel.tsx
 components/customer-request-draft.module.css
 components/customer-request-draft.tsx
 components/home-showcase.css
@@ -104,6 +110,7 @@ lib/catalog-taxonomy.ts
 lib/catalog-update-state.ts
 lib/catalog-update-types.ts
 lib/catalog.ts
+lib/customer-order-cancel-url.ts
 lib/delivery-terms.ts
 lib/device-tiles.ts
 lib/home-showcase.ts
@@ -137,6 +144,7 @@ lib/server/device-specs.ts
 lib/server/http.ts
 lib/server/image-request.ts
 lib/server/mail.ts
+lib/server/order-management.ts
 lib/server/payment-body.ts
 lib/server/payment-callback.ts
 lib/server/payment-config.ts

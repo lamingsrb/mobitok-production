@@ -20,6 +20,7 @@ import { preparationMode } from "@/lib/server/shop-mode";
 import { readCheckoutQuantityLimit } from "@/lib/server/site-content";
 import { catalogItems } from "@/lib/server/catalog-search";
 import { AVAILABILITY_ONLY_DEFAULT, orderableQuantity } from "@/lib/site-content";
+import { cancellationDocumentLocked, guestCancellationPath, orderUnfulfilled, orderUnpaidCod } from "@/lib/server/order-management";
 
 export const runtime = "nodejs";
 
@@ -29,14 +30,18 @@ export async function GET(request: Request) {
     const { data, error } = await getAdminClient()
       .from("orders")
       .select(
-        "id,reference,total,subtotal,discount_percent,currency,status,demo,created_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,order_items(product_id,name,quantity,unit_price,line_total)",
+        "id,reference,total,subtotal,discount_percent,currency,status,demo,created_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,order_items(product_id,name,quantity,unit_price,line_total),supplier_orders(status),calculus_order_exports(state),calculus_transfer_queue(state)",
       )
       .eq("user_id", user!.id)
       .order("created_at", { ascending: false })
       .limit(50);
     if (error) throw new HttpError(503, "Porudžbine trenutno nisu dostupne.");
     return Response.json(
-      { orders: data ?? [] },
+      { orders: (data ?? []).map(({ supplier_orders, calculus_order_exports, calculus_transfer_queue, ...order }) => {
+        // Internal details stay on the server; mutation repeats these checks under the order lock.
+        return { ...order, can_cancel: orderUnfulfilled({ ...order, supplier_orders }) && orderUnpaidCod(order)
+          && !cancellationDocumentLocked(calculus_order_exports, calculus_transfer_queue) };
+      }) },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
@@ -126,6 +131,17 @@ export async function POST(request: Request) {
     };
     const paymentMail = { method: payment.method, status: payment.status,
       payableTotal: payment.payableTotal, deliveryFee: data.deliveryFeeSnapshot === null ? null : Number(data.deliveryFeeSnapshot) };
+    // Exact checkout retries reuse this capability. Failure to read an optional link must not invalidate an accepted order.
+    const cancelOrderUrl = !user && !online && !data.demo ? await (async () => {
+      try {
+        const { data: row } = await getAdminClient(AbortSignal.timeout(2200)).from("orders")
+          .select("reference,cancellation_key,status,payment_method,payment_status,supplier_orders(status),calculus_order_exports(state),calculus_transfer_queue(state)")
+          .eq("request_key", body.idempotencyKey).is("user_id", null).maybeSingle();
+        if (!row || row.reference !== data.reference || !orderUnfulfilled(row) || !orderUnpaidCod(row)
+          || cancellationDocumentLocked(row.calculus_order_exports, row.calculus_transfer_queue)) return;
+        return guestCancellationPath(row.reference, row.cancellation_key);
+      } catch { return undefined; }
+    })() : undefined;
     // Posle odgovora idu dva mejla: potvrda kupcu i obavestenje prodavnici na
     // kontakt adresu iz podesavanja. Odgovor na potvrdu stize prodavnici, a
     // odgovor na obavestenje kupcu. Cekanje na mejl ne usporava potvrdu
@@ -177,6 +193,7 @@ export async function POST(request: Request) {
               fullName: kupac.fullName,
               items: stavke,
               kontakt,
+              cancelOrderUrl,
               prodavac: {
                 naziv: String(podesavanja?.company_name ?? "").trim() || undefined,
                 adresa: String(podesavanja?.company_address ?? "").trim() || undefined,
@@ -232,6 +249,7 @@ export async function POST(request: Request) {
       discountPercent: data.discountPercent, currency: data.currency, demo: data.demo,
       idempotent: data.idempotent, payment,
       deliveryFeeSnapshot: data.deliveryFeeSnapshot, payableTotal: data.payableTotal,
+      ...(cancelOrderUrl ? { cancelOrderUrl } : {}),
     }, {
       status: data.idempotent ? 200 : 201,
       headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },

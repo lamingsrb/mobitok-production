@@ -996,6 +996,21 @@ function GroupDetail({
           )}
         </p>
       </div>
+      <div className="proc-customer-order">
+        {/* A full navigation restores the target admin tab from the URL. */}
+        <a
+          className="button button-light"
+          href={`/admin?sekcija=porudzbine&porudzbina=${encodeURIComponent(group.order.reference)}`}
+        >
+          <Package size={16} aria-hidden="true" />
+          Otvori porudžbinu
+          <ArrowRight size={16} aria-hidden="true" />
+        </a>
+        <p>
+          Porudžbinu kupca otkažite u Porudžbinama. Ovde menjate samo nabavku kod dobavljača.
+          Otkazane nabavke ostaju u evidenciji pod „Svi statusi“.
+        </p>
+      </div>
       {group.demo && (
         <div className="proc-demo-strip">
           <ShieldCheck size={17} /> Test podaci — ovu listu ne šaljite

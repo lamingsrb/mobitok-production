@@ -25,6 +25,7 @@ import { CustomerRequestDraft } from "@/components/customer-request-draft";
 import { clearCheckoutAttempt, readCheckoutAttempt, safePaymentPagePath, saveCheckoutAttempt, type CheckoutAttempt } from "@/components/payment-return-panel";
 import type { CheckoutPayment, PaymentMethod, PaymentMethodOption } from "@/lib/payment-types";
 import { requestWithDeadline } from "@/lib/request-deadline";
+import { safeGuestOrderCancelUrl } from "@/lib/customer-order-cancel-url";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowUpRight,
@@ -2904,7 +2905,7 @@ function Checkout() {
     [error, setError] = useState(""),
     [result, setResult] = useState<{ reference: string; total: number; subtotal?: number; discountPercent?: number; currency?: string;
       payment?: CheckoutPayment; delivery: { fee: number | null; time: string; courier: string | null };
-      items?: { name: string; quantity: number }[] } | null>(
+      items?: { name: string; quantity: number }[]; cancelOrderUrl?: string | null } | null>(
       null,
     );
   const requestId = useRef({ key: "", signature: "" });
@@ -3050,7 +3051,8 @@ function Checkout() {
       const payableTotal = data.payment?.payableTotal;
       const confirmedDelivery = payableTotal === undefined ? deliveryFee : payableTotal === null
         ? null : Math.max(0, Math.round((payableTotal - data.total) * 100) / 100);
-      setResult({ ...data, items: stavke, delivery: { fee: confirmedDelivery, time: rok, courier: store.prodavnica.courier } });
+      setResult({ ...data, cancelOrderUrl: safeGuestOrderCancelUrl(data.cancelOrderUrl, data.reference), items: stavke,
+        delivery: { fee: confirmedDelivery, time: rok, courier: store.prodavnica.courier } });
       clearCheckoutAttempt(requestId.current.key);
       store.clear();
     } catch (err) {
@@ -3091,6 +3093,11 @@ function Checkout() {
           <br />
           Sačuvaj ga — po njemu proveravamo status i odgovaramo na pitanja.
         </p>
+        {result.cancelOrderUrl && <p>
+          <a href={result.cancelOrderUrl} className="button" rel="noreferrer">
+            {english ? "Cancel order" : "Otkaži porudžbinu"}
+          </a>
+        </p>}
         {result.items?.length ? (
           <section className="success-items" aria-label="Sadržaj porudžbine">
             <span className="eyebrow">SADRŽAJ PORUDŽBINE</span>

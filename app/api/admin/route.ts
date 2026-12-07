@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { apiError, parseBody, rateLimit } from "@/lib/server/http";
-import { mejlPodesen, otkazivanjePorudzbine, posalji } from "@/lib/server/mail";
 import { getAdminClient, HttpError, requireAdmin } from "@/lib/server/supabase";
+import { orderManagementError, orderUnfulfilled, orderUnpaidCod, sendOrderCancellation } from "@/lib/server/order-management";
 import { adminActionSchema } from "@/lib/server/validation";
 import { PODRAZUMEVANA_PODESAVANJA, vazecaTabelaMarze } from "@/lib/server/pricing-defaults";
 import { procurementError } from "@/lib/server/procurement";
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
         admin
           .from("orders")
           .select(
-            "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,order_items(product_id,name,quantity,unit_price,line_total)",
+            "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,order_items(product_id,name,quantity,unit_price,line_total),supplier_orders(status)",
           )
           .order("created_at", { ascending: false })
           .limit(100),
@@ -66,7 +66,7 @@ export async function GET(request: Request) {
           .from("calculus_transfer_queue")
           .select("order_id,state,updated_at,last_error")
           .in("order_id", orderRows.map((order) => order.id))
-          .in("state", ["pending", "processing", "blocked"])
+          .in("state", ["pending", "processing", "blocked", "completed"])
           .abortSignal(transferSignal))
           .catch(() => ({ data: null, error: true }))
         : null,
@@ -78,7 +78,8 @@ export async function GET(request: Request) {
     const calculusEnabled = calculusConfigured && !calculusResult?.error && !queueResult?.error;
     const calculusExports = new Map(calculusResult?.data?.map((record) =>
       [record.order_id, visibleCalculusExport(record)] as const));
-    const queuedExports = new Map(queueResult?.data?.map((record) => [record.order_id, {
+    const queueStates = new Map(queueResult?.data?.map(record => [record.order_id, record.state] as const));
+    const queuedExports = new Map(queueResult?.data?.filter(record => record.state !== "completed").map((record) => [record.order_id, {
       state: record.state === "blocked" ? "blocked" : "queued",
       updated_at: record.updated_at,
       issue: record.last_error,
@@ -94,10 +95,17 @@ export async function GET(request: Request) {
           orders: orderCount.count ?? 0,
           pendingB2b: pendingCount.count ?? 0,
         },
-        orders: orderRows.map((order) => ({
-          ...order,
-          calculus_export: calculusExports.get(order.id) ?? queuedExports.get(order.id) ?? null,
-        })),
+        orders: orderRows.map(({ supplier_orders, ...order }) => {
+          const eligible = !calculusResult?.error && !queueResult?.error && orderUnfulfilled({ ...order, supplier_orders });
+          const hasDocument = calculusExports.has(order.id);
+          const queue = queueStates.get(order.id);
+          const bankBlocks = order.payment_method !== "cod" && ["authorized", "paid", "review_required", "refund_pending"].includes(order.payment_status);
+          return {
+            ...order, calculus_export: calculusExports.get(order.id) ?? queuedExports.get(order.id) ?? null,
+            can_edit: eligible && !hasDocument && !queue && order.status === "received" && orderUnpaidCod(order),
+            can_cancel: eligible && !hasDocument && queue !== "processing" && queue !== "completed" && !bankBlocks,
+          };
+        }),
         calculusEnabled,
         applications: applications.data ?? [],
         settings,
@@ -117,6 +125,15 @@ export async function PATCH(request: Request) {
     const body = await parseBody(request, adminActionSchema);
     await rateLimit(request, "admin-mutations", 120, user.id);
     const admin = getAdminClient();
+    if (body.action === "edit_order") {
+      const { data, error } = await getAdminClient(AbortSignal.timeout(10000)).rpc("admin_edit_order", {
+        p_actor_id: user.id, p_order_id: body.orderId, p_expected_updated_at: body.expectedUpdatedAt,
+        p_customer: body.customer, p_items: body.items,
+      });
+      if (error) return orderManagementError(error.message);
+      if (!data?.updated_at) throw new HttpError(503, "Potvrda izmene nije dostupna. Osvežite porudžbine.");
+      return Response.json({ result: data }, { headers: { "Cache-Control": "no-store" } });
+    }
     if (body.action === "set_preparation_mode") {
       const { data, error } = await admin
         .from("shop_settings")
@@ -216,7 +233,10 @@ export async function PATCH(request: Request) {
           });
     if (error?.message.includes("NOT_FOUND"))
       throw new HttpError(404, "Traženi zapis ne postoji.");
-    if (error) procurementError(error.message);
+    if (error) {
+      if (body.action === "update_order") return orderManagementError(error.message);
+      procurementError(error.message);
+    }
     if (body.action === "update_order" && body.status === "reviewing" &&
       typeof data?.from === "string" && data.from !== "reviewing" && calculusTransferReady()) {
       after(() => processCalculusQueue(1).catch(() => {
@@ -233,38 +253,10 @@ export async function PATCH(request: Request) {
       body.status === "cancelled" &&
       typeof data?.from === "string" &&
       data.from !== "cancelled";
-    if (otkazujeSe && !data?.demo && mejlPodesen()) {
+    if (otkazujeSe && !data?.demo) {
       const orderId = body.orderId;
       const referenca = String(data?.reference ?? "");
-      after(async () => {
-        try {
-          const [{ data: red }, { data: podesavanja }] = await Promise.all([
-            admin.from("orders").select("customer,payment_method,payment_status,payable_total,delivery_fee_snapshot").eq("id", orderId).maybeSingle(),
-            admin.from("shop_settings").select("contact_email").eq("id", true).maybeSingle(),
-          ]);
-          const kupac = (red?.customer ?? {}) as { email?: unknown; fullName?: unknown };
-          const email = String(kupac.email ?? "").trim();
-          if (!email) return;
-          const kontakt = String(podesavanja?.contact_email ?? "").trim() || undefined;
-          const ishod = await posalji({
-            to: email,
-            replyTo: kontakt,
-            ...otkazivanjePorudzbine({
-              reference: referenca,
-              fullName: String(kupac.fullName ?? "").trim(),
-              placanje: { method: red?.payment_method ?? "cod", status: red?.payment_status ?? "unpaid", payableTotal: red?.payable_total, deliveryFee: red?.delivery_fee_snapshot },
-              kontakt,
-            }),
-          });
-          if (!ishod.sent)
-            console.error("Mejl o otkazivanju nije poslat", { referenca, razlog: ishod.reason });
-        } catch (greska) {
-          console.error("Mejl o otkazivanju nije poslat", {
-            referenca,
-            razlog: greska instanceof Error ? greska.name : "greska",
-          });
-        }
-      });
+      after(() => sendOrderCancellation(orderId, referenca));
     }
     return Response.json(
       { result: data },

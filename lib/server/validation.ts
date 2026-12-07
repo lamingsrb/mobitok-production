@@ -107,6 +107,16 @@ export const adminActionSchema = z.discriminatedUnion("action", [
     action: z.literal("set_preparation_mode"),
     enabled: z.boolean(),
   }).strict(),
+  z.object({
+    action: z.literal("edit_order"),
+    orderId: z.uuid(),
+    expectedUpdatedAt: z.iso.datetime({ offset: true }),
+    customer: orderSchema.shape.customer,
+    items: z.array(z.object({ productId: z.string().min(1).max(100), quantity: z.number().int().min(0).max(20) }).strict())
+      .min(1).max(50)
+      .refine(items => items.some(item => item.quantity > 0) && new Set(items.map(item => item.productId)).size === items.length,
+        "Najmanje jedan artikal mora ostati, a svaki artikal može biti naveden samo jednom."),
+  }).strict(),
   z
     .object({
       action: z.literal("review_b2b"),

@@ -537,6 +537,25 @@
 .proc-detail-heading p > span {
   color: #bdc5b3;
 }
+.proc-customer-order {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 0 0 20px;
+}
+.proc-customer-order > .button {
+  max-width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  gap: 8px;
+  border: 1px solid var(--proc-line);
+  color: var(--proc-ink);
+}
+.proc-customer-order > p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--proc-muted);
+}
 .proc-mobile-back {
   display: none;
 }

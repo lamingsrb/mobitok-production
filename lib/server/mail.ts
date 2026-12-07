@@ -192,6 +192,7 @@ export type PodaciPotvrde = {
   // Poslovno ime i sediste iz podesavanja, za obrazac za odustanak. Bez njih
   // obrazac navodi MOBITOK, kao i obrazac na sajtu.
   prodavac?: { naziv?: string; adresa?: string };
+  cancelOrderUrl?: string;
   // Dostava iz podesavanja (cena i prag u RSD). Mejl navodi samo ono sto je
   // vlasnik uneo; bez toga kaze da cenu i rok javljamo pre slanja.
   dostava?: { cena?: number | null; besplatnaOd?: number | null; rok?: string; kurir?: string };
@@ -269,6 +270,8 @@ export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
   const postupak = `${SAJT}/povrat-i-reklamacije`;
   const obrazac = obrazacOdustanka(p);
   const dostava = dostavaRecenice(p);
+  const otkazivanje = p.cancelOrderUrl && /^\/otkazivanje-porudzbine#MT-[A-F0-9]{10}\/[a-f0-9]{64}$/.test(p.cancelOrderUrl)
+    ? `${SAJT}${p.cancelOrderUrl}` : "";
   const placanje = p.placanje && p.placanje.method !== "cod"
     ? placanjeRecenica(p.placanje)
     : "Plaća se pouzećem, kuriru pri preuzimanju.";
@@ -284,6 +287,7 @@ export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
     ...dostava,
     placanje,
     ...(pitanje ? ["", pitanje] : []),
+    ...(otkazivanje ? ["", `Dok porudžbina nije poslata u nabavku, možeš da je otkažeš ovde: ${otkazivanje}`] : []),
     "",
     ...odustanak,
     `Postupak, povrat i reklamacije: ${postupak}`,
@@ -305,6 +309,7 @@ ${sumeHtml(p)}
 </table>
 <p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0">${bez([...dostava, placanje].join(" "))}</p>
 ${pitanje ? `<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:12px 0 0">${pitanje}</p>` : ""}
+${otkazivanje ? `<p style="font-size:14px;line-height:1.6;margin:12px 0 0"><a href="${bez(otkazivanje)}" rel="noreferrer" style="color:#0066cc">Otkaži porudžbinu pre nabavke</a></p>` : ""}
 <p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0">${bez(odustanak.join(" "))} <a href="${bez(postupak)}" style="color:#0066cc">Postupak, povrat i reklamacije</a>.</p>
 <pre style="font-family:inherit;font-size:13px;line-height:1.6;white-space:pre-wrap;background:#ffffff;border:1px solid #e5e5ea;border-radius:12px;padding:16px;margin:16px 0 0;color:#1d1d1f">${bez(obrazac)}</pre>
 </div></body></html>`;
