@@ -163,6 +163,9 @@ export async function publishSupplierCatalog(db:SupabaseClient,supplier:string,o
     if(error)throw error;
     const rows=(data??[]).flatMap(item=>{
       if(!item.image_url)return [];
+      // MOBITOK, 07.12.2026: Fantech iz 3G ostaje. Naziv kategorije DV nije dovoljan:
+      // u zajednickoj kategoriji FANTECH/UBIT postoje i zvucnici drugog brenda.
+      if(supplier==="dv"&&jeFantech(item.name,item.brand))return [];
       // 3G ne salje broj komada, samo da li artikal ima. Da ne bi cela ponuda
       // izgledala rasprodato, potvrdjena dostupnost dobija istu gornju granicu
       // kakvu i BTM salje za "5 ili vise". Tacan lager se i dalje ne tvrdi.

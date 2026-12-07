@@ -1130,8 +1130,13 @@ function MobileNav({ path }: { path: string[] }) {
 function Footer() {
   const prodavnica = useProdavnica();
   const grupe = useGrupeMenija();
-  const language = useStore().language;
-  const uPripremi = useStore().preparationMode !== false;
+  const { language, preparationMode } = useStore();
+  const t = useT();
+  const brzeGrupe = grupe.slice(0, 8);
+  const ostaleGrupe = grupe.slice(8);
+  const categoryLink = (c: typeof grupe[number]) => (
+    <li key={c.id}><Link prefetch={false} href={catalogUrl({ kategorija: c.id })}>{c.name}</Link></li>
+  );
   const companyCity = prodavnica.companyAddress?.match(/\b\d{5}\s+([^,(]+)/)?.[1]?.trim();
   const companyAddress = companyCity
     ? `${prodavnica.companyAddress?.split(",")[0].trim()}, ${companyCity}`
@@ -1141,70 +1146,67 @@ function Footer() {
       <div className="footer-main page-width">
         <div className="footer-brand">
           <Logo />
-          <p>
-            Tehnologija koja se uklapa
-            <br />u tvoj svet.
-          </p>
-          <Link href="/vodic">
-            Pronađimo pravi izbor <ArrowUpRight size={18} />
-          </Link>
-        </div>
-        <div>
-          <h3>Istraži MOBITOK</h3>
-          {grupe.map((c) => (
-            <Link prefetch={false} key={c.id} href={catalogUrl({ kategorija: c.id })}>
-              {c.name}
-            </Link>
-          ))}
-        </div>
-        <div>
-          <h3>Tu smo za tebe</h3>
-          <Link href="/podrska">Pomoć i česta pitanja</Link>
-          <Link href="/dostava">Dostava i plaćanje</Link>
-          <Link href="/povrat-i-reklamacije">Povrat i reklamacije</Link>
-          <Link prefetch={false} href="/nalog">Moj nalog</Link>
-        </div>
-        <div>
-          <h3>Više od prodavnice</h3>
-          <Link href="/o-nama">Naša priča</Link>
-          <Link href="/vodic">Vodič za dobar izbor</Link>
-          <div className="footer-note">
-            <span className="status-dot" /> {uPripremi ? "Sajt je u pripremi. Poručivanje nije dostupno." : "Upoznaj našu ponudu."}
-          </div>
-        </div>
-      </div>
-      {(prodavnica.phone || prodavnica.email || prodavnica.companyName) && (
-        <div className="footer-contact page-width">
-          {prodavnica.companyName && (
-            <div className="footer-company-name">
-              <span>Prodavac</span>
-              <strong>{prodavnica.companyShortName || prodavnica.companyName}</strong>
-            </div>
-          )}
-          {prodavnica.companyName && (companyAddress || prodavnica.companyPib || prodavnica.companyRegistrationNumber) && (
-            <address className="footer-company-facts">
-              {companyAddress && <span>{companyAddress}</span>}
-              {prodavnica.companyPib && <span>PIB {prodavnica.companyPib}</span>}
-              {prodavnica.companyRegistrationNumber && <span>MB {prodavnica.companyRegistrationNumber}</span>}
-              {companyAddress && <span>{ONLINE_PRODAJA}</span>}
-            </address>
-          )}
+          <p>{t("Tehnologija koja se uklapa u tvoj svet.")}</p>
           {(prodavnica.phone || prodavnica.email) && (
             <div className="footer-contact-links">
-              {prodavnica.phone && <a href={telHref(prodavnica.phone)}>{prodavnica.phone}</a>}
-              {prodavnica.email && <a href={"mailto:" + prodavnica.email}>{prodavnica.email}</a>}
+              {prodavnica.phone && <a href={telHref(prodavnica.phone)}><Phone size={15} aria-hidden="true" />{prodavnica.phone}</a>}
+              {prodavnica.email && <a href={"mailto:" + prodavnica.email}><Mail size={15} aria-hidden="true" />{prodavnica.email}</a>}
             </div>
           )}
+          {preparationMode !== false && (
+            <p className="footer-note"><span className="status-dot" aria-hidden="true" />{t("Sajt je u pripremi. Poručivanje nije dostupno.")}</p>
+          )}
         </div>
-      )}
-      <div className="page-width"><PaymentSecurityMarks language={language} compact /></div>
+        <nav className="footer-categories" aria-labelledby="footer-categories-title">
+          <h3 id="footer-categories-title">{t("Istraži MOBITOK")}</h3>
+          <ul className="footer-links">{brzeGrupe.map(categoryLink)}</ul>
+          {ostaleGrupe.length > 0 && (
+            <details className="footer-more">
+              <summary>{t("Još kategorija")} <ChevronDown size={16} aria-hidden="true" /></summary>
+              <ul className="footer-links">{ostaleGrupe.map(categoryLink)}</ul>
+            </details>
+          )}
+        </nav>
+        <nav className="footer-support" aria-labelledby="footer-support-title">
+          <h3 id="footer-support-title">{t("Tu smo za tebe")}</h3>
+          <ul className="footer-links">
+            <li><Link href="/podrska">{t("Pomoć i česta pitanja")}</Link></li>
+            <li><Link href="/dostava">{t("Dostava i plaćanje")}</Link></li>
+            <li><Link href="/povrat-i-reklamacije">{t("Povrat i reklamacije")}</Link></li>
+            <li><Link prefetch={false} href="/nalog">{t("Moj nalog")}</Link></li>
+            <li><Link href="/o-nama">{t("Naša priča")}</Link></li>
+            <li><Link href="/vodic">{t("Vodič za dobar izbor")}</Link></li>
+          </ul>
+        </nav>
+      </div>
+      <div className="footer-trust page-width">
+        {prodavnica.companyName && (
+          <div className="footer-contact">
+            <div className="footer-company-name">
+              <span>{t("Prodavac")}</span>
+              <strong>{prodavnica.companyShortName || prodavnica.companyName}</strong>
+            </div>
+            {(companyAddress || prodavnica.companyPib || prodavnica.companyRegistrationNumber) && (
+              <address className="footer-company-facts">
+                <div>
+                  {companyAddress && <span>{companyAddress}</span>}
+                  {prodavnica.companyPib && <span>PIB {prodavnica.companyPib}</span>}
+                  {prodavnica.companyRegistrationNumber && <span>MB {prodavnica.companyRegistrationNumber}</span>}
+                </div>
+                {companyAddress && <span>{t(ONLINE_PRODAJA)}</span>}
+              </address>
+            )}
+          </div>
+        )}
+        <PaymentSecurityMarks language={language} compact />
+      </div>
       <div className="footer-bottom page-width">
-        <span>© 2026 MOBITOK. Telefoni i oprema.</span>
+        <span>© 2026 MOBITOK</span>
         {/* Link ka administraciji je uklonjen iz podnozja (pregled 18.10.2026);
             /admin i dalje radi za administratore, a zastita je na serveru. */}
         <div>
-          <Link href="/privatnost">Privatnost</Link>
-          <Link href="/uslovi">Uslovi korišćenja</Link>
+          <Link href="/privatnost">{t("Privatnost")}</Link>
+          <Link href="/uslovi">{t("Uslovi korišćenja")}</Link>
         </div>
       </div>
     </footer>

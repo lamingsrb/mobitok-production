@@ -164,17 +164,111 @@
 
 .volt-universe[data-brand="mobitok"] :is(.button-dark, .card-stepper-button.is-add, .add-product):hover { background: var(--brand-blue-hover); }
 
-.volt-universe[data-brand="mobitok"] .site-footer {
+.volt-universe .site-footer {
+  --footer-muted: #c1d9e8;
+  --footer-line: #a5ccde40;
   color: #f2fbff;
-  background: linear-gradient(130deg, #0b203f, #0b3459 68%, #092d53);
-  border-color: #a5ccde40;
+  background: radial-gradient(ellipse at top right, #164b68, transparent 65%), #0b203f;
+  border-top: 1px solid var(--footer-line);
 }
 
-.volt-universe[data-brand="mobitok"] .footer-main h3 { color: #f2fbff; }
-.volt-universe[data-brand="mobitok"] :is(.footer-brand p, .footer-main > div:not(.footer-brand) > a, .footer-note, .footer-bottom) { color: #c1d9e8; }
-.volt-universe[data-brand="mobitok"] :is(.footer-main > div > a, .footer-bottom a):hover { color: var(--lime); }
-.volt-universe[data-brand="mobitok"] :is(.footer-bottom, .footer-brand) { border-color: #a5ccde40; }
-.volt-universe[data-brand="mobitok"] .footer-note .status-dot { background: var(--lime); }
+.footer-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.9fr) minmax(0, 1.55fr);
+  gap: clamp(20px, 4vw, 64px);
+  align-items: start;
+  padding-block: 30px 22px;
+}
+.footer-main h3 {
+  margin: 0 0 6px;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 750;
+}
+.footer-brand { display: grid; justify-items: start; gap: 8px; min-width: 0; }
+.footer-brand p { margin: 0; color: var(--footer-muted); font-size: 13px; line-height: 1.5; }
+.footer-note { display: flex; align-items: baseline; gap: 8px; }
+.footer-note .status-dot { flex: 0 0 auto; background: var(--lime); margin: 0; }
+.footer-contact-links { display: flex; flex-wrap: wrap; gap: 0 14px; min-width: 0; }
+.footer-contact-links a, .footer-links a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 31px;
+  color: var(--footer-muted);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.footer-contact-links svg { flex: none; }
+.footer-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: clamp(10px, 2vw, 24px);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.footer-more { margin-top: 2px; }
+.footer-more summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 32px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 700;
+}
+.footer-more summary::-webkit-details-marker { display: none; }
+.footer-more[open] summary svg { transform: rotate(180deg); }
+.footer-more[open] .footer-links { border-top: 1px solid var(--footer-line); }
+.site-footer :is(.footer-links a, .footer-contact-links a, .footer-more summary, .footer-bottom a):hover { color: #fff; text-decoration: underline; }
+.site-footer .footer-more summary:focus-visible { outline: 2px solid #b9e9f5; outline-offset: 3px; }
+
+.footer-trust {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  border-block: 1px solid var(--footer-line);
+  padding-block: 13px;
+}
+.footer-contact { display: grid; gap: 4px; min-width: 0; font-size: 12px; line-height: 1.4; }
+.footer-company-name { display: grid; gap: 2px; }
+.footer-company-name > span { color: var(--footer-muted); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.footer-company-facts { display: grid; gap: 2px; margin: 0; color: var(--footer-muted); font-style: normal; overflow-wrap: anywhere; }
+.footer-company-facts > div { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 20px;
+  padding-block: 8px;
+  color: var(--footer-muted);
+  font-size: 12px;
+}
+.footer-bottom > div { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.footer-bottom a { display: inline-flex; align-items: center; min-height: 32px; }
+
+@media (max-width: 960px) {
+  .footer-main { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 22px; padding-block: 20px 14px; }
+  .footer-brand { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 14px; }
+  .footer-brand :is(.footer-contact-links, .footer-note) { grid-column: 1 / -1; }
+  .footer-trust { display: grid; }
+}
+@media (max-width: 540px) {
+  .footer-main { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .footer-main h3 { margin-bottom: 0; }
+  .footer-main nav { padding-top: 10px; border-top: 1px solid var(--footer-line); }
+  .footer-main :is(.footer-links a, .footer-contact-links a, .footer-more summary), .footer-bottom a { min-height: 40px; }
+  .footer-bottom { padding-block: 10px 4px; }
+}
 
 .volt-universe[data-brand="mobitok"] :is(button, a, input, select, textarea, summary):focus-visible { outline-color: var(--brand-focus); }
 .volt-universe[data-brand="mobitok"] :is(.nav-strip-links, .site-footer, .mobile-nav) :is(a, button):focus-visible { outline-color: var(--lime); }

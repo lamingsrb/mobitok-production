@@ -723,33 +723,6 @@ body {
 .volt-universe .page-loading {
   color: #7799b2;
 }
-.volt-universe .site-footer {
-  color: #d8e9f5;
-  background: radial-gradient(ellipse at 96% 0%, #22435b 0%, transparent 60%), linear-gradient(135deg, #12232f, #162632 55%, #162f2b);
-  border-top-color: #b0cadc29;
-}
-.volt-universe .footer-main h3 {
-  color: #dfecf5;
-}
-.volt-universe .footer-brand p,
-.volt-universe .footer-main > div:not(.footer-brand) > a,
-.volt-universe .footer-note {
-  color: #a0b7c7;
-}
-.volt-universe .footer-main > div > a:hover,
-.volt-universe .footer-bottom a:hover {
-  color: #c6eace;
-}
-.volt-universe .footer-bottom,
-.volt-universe .footer-brand {
-  border-color: #99b6ca23;
-}
-.volt-universe .footer-bottom {
-  color: #92adc0;
-}
-.volt-universe .footer-note .status-dot {
-  background: #a3d9b6;
-}
 .volt-universe .toast {
   color: #e2f0fa;
   background: #223f53;

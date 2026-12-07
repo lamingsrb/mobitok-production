@@ -1793,82 +1793,6 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
   margin-left: 50px;
   border: 1px solid var(--line);
 }
-.site-footer {
-  background: #f4f6ef;
-  border-top: 1px solid #e8ecdf;
-  padding-top: 48px;
-}
-.footer-main {
-  display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr 1fr;
-  gap: 40px;
-  padding-bottom: 40px;
-}
-.footer-brand .logo {
-  font-size: 34px;
-  margin-bottom: 22px;
-}
-.footer-brand .logo-o:after {
-  left: 9px;
-  top: 15px;
-  width: 5px;
-  height: 5px;
-}
-.footer-brand p {
-  font-size: 12px;
-  color: #727d62;
-  line-height: 1.7;
-}
-.footer-brand > a:last-child {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  font-size: 10px;
-  font-weight: 600;
-  margin-top: 23px;
-}
-.footer-main h3 {
-  font-size: 12px;
-  letter-spacing: 0;
-  margin: 9px 0 22px;
-}
-.footer-main > div:not(.footer-brand) > a {
-  display: block;
-  color: #7a856c;
-  font-size: 11px;
-  margin-bottom: 15px;
-}
-.footer-main > div > a:hover {
-  color: #283321;
-}
-.footer-note {
-  font-size: 9px;
-  display: flex;
-  align-items: center;
-  margin-top: 25px;
-  color: #73815f;
-}
-.footer-note .status-dot {
-  background: #92a856;
-}
-.footer-bottom {
-  border-top: 1px solid #dfe5d5;
-  padding-block: 21px;
-  display: flex;
-  justify-content: space-between;
-  font-size: 9px;
-  color: #8d9782;
-}
-.footer-bottom > div {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-}
-.footer-bottom a:last-child {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-}
 .inner-page {
   padding-top: 23px;
   padding-bottom: 70px;
@@ -3447,9 +3371,6 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
     right: -20px;
     opacity: 0.6;
   }
-  .footer-main {
-    gap: 25px;
-  }
 }
 @media (max-width: 950px) {
   .header-main {
@@ -3740,19 +3661,6 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
   }
   .closing-line .round-arrow {
     margin-left: 25px;
-  }
-  .footer-main {
-    grid-template-columns: 1.1fr 1fr 1fr;
-    gap: 35px;
-  }
-  .footer-main > div:last-child {
-    display: none;
-  }
-  .footer-bottom > div {
-    gap: 14px;
-  }
-  .footer-bottom {
-    font-size: 8px;
   }
   .catalog-layout {
     grid-template-columns: 160px 1fr;
@@ -4532,56 +4440,6 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
   .closing-line .round-arrow svg {
     width: 21px;
     height: 21px;
-  }
-  .site-footer {
-    padding-top: 33px;
-  }
-  .footer-main {
-    grid-template-columns: 1fr 1fr;
-    gap: 30px 22px;
-    padding-bottom: 28px;
-  }
-  .footer-brand {
-    grid-column: 1/-1;
-    border-bottom: 1px solid #e0e8d3;
-    padding-bottom: 24px;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px 22px;
-  }
-  .footer-brand .logo {
-    font-size: 33px;
-    margin-bottom: 0;
-    align-self: start;
-  }
-  .footer-brand p {
-    font-size: 10px;
-    margin: 0;
-    line-height: 1.7;
-  }
-  .footer-brand > a:last-child {
-    font-size: 9px;
-    margin-top: 9px;
-    grid-column: 1/-1;
-  }
-  .footer-main h3 {
-    font-size: 11px;
-    margin: 0 0 17px;
-  }
-  .footer-main > div:not(.footer-brand) > a {
-    font-size: 10px;
-    margin-bottom: 14px;
-  }
-  .footer-bottom {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 16px;
-    padding-block: 18px 22px;
-    font-size: 8px;
-  }
-  .footer-bottom > div {
-    gap: 19px;
   }
   .mobile-nav {
     display: flex;
@@ -5756,68 +5614,6 @@ html[data-zaglavlje="skriveno"] :is(.cart-page-grid, .checkout-grid) > .order-su
   .receipt-summary { padding:22px; }
 }
 
-/* Sažeti poslovni podaci u podnožju; pun zapis je na informativnim stranicama. */
-.footer-contact {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px 28px;
-  padding-block: 16px;
-  border-top: 1px solid rgba(205, 224, 237, .14);
-  font-size: 11px;
-  line-height: 1.45;
-}
-.footer-company-name {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-.footer-company-name > span {
-  color: #a0b7c7;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-}
-.footer-company-name strong {
-  font-size: 11px;
-  font-weight: 650;
-}
-.footer-company-facts {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px 16px;
-  min-width: 0;
-  margin: 0;
-  color: #b5c7d4;
-  font-style: normal;
-}
-.footer-company-facts > span + span::before {
-  content: "·";
-  margin-right: 16px;
-  color: #7d95a6;
-}
-.footer-contact-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 16px;
-}
-.footer-contact-links a {
-  color: #c3d5e2;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-.footer-contact-links a:hover {
-  color: #c6eace;
-}
-@media (max-width: 700px) {
-  .footer-contact { align-items: flex-start; flex-direction: column; gap: 9px; padding-block: 16px; }
-  .footer-company-facts { gap: 4px 12px; }
-  .footer-company-facts > span + span::before { margin-right: 12px; }
-}
-
 /* Kosturi kartica: drze tacno prostor prave kartice, pa prikaz ne poskoci kad
    stignu artikli. Puls je diskretan i staje kad korisnik trazi manje pokreta. */
 .product-skeleton { min-width: 0; }
@@ -6061,8 +5857,6 @@ html[data-zaglavlje="skriveno"] :is(.cart-page-grid, .checkout-grid) > .order-su
 .cart-line-copy .product-brand { font-size: 10px; }
 .catalog-disclaimer { font-size: 12px; }
 .volt-universe .catalog-disclaimer { color: var(--muted); }
-.footer-note,
-.footer-bottom { font-size: 11px; }
 .notice { font-size: 12px; }
 .checkout-success > p { font-size: 14px; }
 .checkout-success .notice { font-size: 12px; text-align: left; width: min(100%, 440px); max-width: none; }
