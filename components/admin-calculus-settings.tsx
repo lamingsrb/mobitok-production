@@ -3,6 +3,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { ArrowRight, CircleCheck, Clock3, Download, FileCheck2, Info, LoaderCircle, Search, TriangleAlert } from "lucide-react";
 import { requestWithDeadline } from "@/lib/request-deadline";
+import { SUPPLIER_CATALOGS, type SupplierCatalog } from "@/lib/supplier-source-types";
 import { getClient } from "@/lib/supabase-browser";
 import "./admin-calculus-settings.css";
 
@@ -81,15 +82,11 @@ function TransferModeForm({ enabled, settings, saving, onSave }: Pick<Props, "en
 }
 
 const exportPath = "/api/admin/calculus/articles";
-type ExportMode = "all" | "new";
+type ExportSupplier = "all" | SupplierCatalog;
 type ExportFormat = "xls" | "xlsx";
-type ExportResult = { rows: number; newCodes: number; file: Blob | null; name: string };
+type ExportResult = { rows: number; skipped: number; file: Blob | null; name: string };
 
-class ExportFailure extends Error {
-  constructor(message: string, readonly status = 0) {
-    super(message);
-  }
-}
+class ExportFailure extends Error {}
 
 function pluralSr(count: number, one: string, few: string, many: string) {
   const ones = count % 10;
@@ -99,9 +96,11 @@ function pluralSr(count: number, one: string, few: string, many: string) {
   return many;
 }
 
-function exportSummary(rows: number, newCodes: number) {
-  return `${pluralSr(rows, "Preuzet", "Preuzeta", "Preuzeto")} ${countFormat.format(rows)} ` +
-    `${pluralSr(rows, "artikal", "artikla", "artikala")}, novih šifara: ${countFormat.format(newCodes)}.`;
+function exportSummary({ rows, skipped }: ExportResult) {
+  const preuzeto = rows ? `${pluralSr(rows, "Preuzet", "Preuzeta", "Preuzeto")} ${countFormat.format(rows)} ` +
+    `${pluralSr(rows, "artikal", "artikla", "artikala")}.` : "Nema artikala za izvoz.";
+  return preuzeto + (skipped ? ` ${pluralSr(skipped, "Izostavljen", "Izostavljena", "Izostavljeno")} ` +
+    `${countFormat.format(skipped)} ${pluralSr(skipped, "sporan red", "sporna reda", "spornih redova")}.` : "");
 }
 
 function exportFileName(disposition: string | null, format: ExportFormat) {
@@ -112,7 +111,7 @@ function exportFileName(disposition: string | null, format: ExportFormat) {
 }
 
 // Isti tok prijave kao admin API pomoćnik (Bearer token sesije), ali odgovor je fajl, ne JSON.
-function requestArticleList(mode: ExportMode, format: ExportFormat) {
+function requestArticleList(supplier: ExportSupplier, format: ExportFormat, uniqueOnly: boolean) {
   return requestWithDeadline<ExportResult>(async (signal) => {
     const current = await getClient()?.auth.getSession();
     if (current?.error) throw new ExportFailure("Prijava trenutno nije dostupna. Pokušaj ponovo.");
@@ -124,20 +123,19 @@ function requestArticleList(mode: ExportMode, format: ExportFormat) {
       signal,
       cache: "no-store",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ mode, format }),
+      body: JSON.stringify({ supplier, format, uniqueOnly }),
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
       throw new ExportFailure(
         typeof payload.error === "string" ? payload.error : "Šifarnik trenutno nije preuzet. Pokušaj ponovo.",
-        response.status,
       );
     }
     const rows = Number(response.headers.get("X-Export-Rows")) || 0;
-    const newCodes = Number(response.headers.get("X-Export-New-Codes")) || 0;
-    if (response.status === 204) return { rows, newCodes, file: null, name: "" };
+    const skipped = Number(response.headers.get("X-Export-Skipped-Rows")) || 0;
+    if (response.status === 204) return { rows, skipped, file: null, name: "" };
     const file = await response.blob();
-    return { rows, newCodes, file, name: exportFileName(response.headers.get("Content-Disposition"), format) };
+    return { rows, skipped, file, name: exportFileName(response.headers.get("Content-Disposition"), format) };
   }, { timeoutMs: 310_000 });
 }
 
@@ -156,8 +154,9 @@ function saveFile(file: Blob, name: string) {
 function ArticleExport() {
   const titleId = useId();
   const groupId = useId();
-  const [mode, setMode] = useState<ExportMode>("all");
+  const [supplier, setSupplier] = useState<ExportSupplier>("all");
   const [format, setFormat] = useState<ExportFormat>("xls");
+  const [uniqueOnly, setUniqueOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error?: boolean; text: string } | null>(null);
 
@@ -167,23 +166,13 @@ function ArticleExport() {
     setBusy(true);
     setFeedback(null);
     try {
-      const result = await requestArticleList(mode, format);
+      const result = await requestArticleList(supplier, format, uniqueOnly);
       if (result.file) saveFile(result.file, result.name);
-      setFeedback({
-        text: result.file
-          ? exportSummary(result.rows, result.newCodes)
-          : mode === "new"
-            ? "Nema novih artikala: svi artikli već imaju šifru."
-            : "Katalog trenutno nema artikala za izvoz.",
-      });
+      setFeedback({ text: exportSummary(result) });
     } catch (error) {
-      const failure = error instanceof ExportFailure ? error : null;
-      // Posle prekida nove šifre mogu biti sačuvane, a sledeći dopunski izvoz ih više ne vidi kao nove.
-      const maybeSaved = mode === "new" && (!failure || failure.status >= 500 || failure.status === 409);
       setFeedback({
         error: true,
-        text: (failure?.message ?? "Veza trenutno nije dostupna. Proveri internet i pokušaj ponovo.") +
-          (maybeSaved ? " Nove šifre koje su možda već dodeljene nalaze se u izvozu „Svi artikli“." : ""),
+        text: error instanceof ExportFailure ? error.message : "Veza trenutno nije dostupna. Proveri internet i pokušaj ponovo.",
       });
     } finally {
       setBusy(false);
@@ -194,19 +183,22 @@ function ArticleExport() {
     <section className="admin-calculus-export" aria-labelledby={titleId}>
       <header>
         <h3 id={titleId}>Šifarnik artikala za Calculus</h3>
-        <p>Šifre ostaju iste pri svakom sledećem izvozu, a novi artikli dobijaju sledeće slobodne brojeve.</p>
+        <p>Fajl sadrži šifru dobavljača i naziv artikla. Ako u isti Calculus šifarnik uvozite više fajlova, proverite ponovljene šifre između fajlova.</p>
       </header>
       <form onSubmit={download} aria-busy={busy}>
         <div className="admin-calculus-export-options">
           <fieldset disabled={busy}>
             <legend>Artikli</legend>
-            <label className="admin-calculus-choice">
-              <input type="radio" name={`${groupId}-mode`} value="all" checked={mode === "all"} onChange={() => setMode("all")} />
-              <span>Svi artikli</span>
+            <label className="admin-calculus-export-supplier">
+              <span>Dobavljač</span>
+              <select value={supplier} onChange={(event) => setSupplier(event.target.value as ExportSupplier)}>
+                <option value="all">Svi dobavljači</option>
+                {SUPPLIER_CATALOGS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              </select>
             </label>
             <label className="admin-calculus-choice">
-              <input type="radio" name={`${groupId}-mode`} value="new" checked={mode === "new"} onChange={() => setMode("new")} />
-              <span>Samo novi artikli<small>Artikli koji u ovom izvozu dobiju šifru.</small></span>
+              <input type="checkbox" checked={uniqueOnly} onChange={(event) => setUniqueOnly(event.target.checked)} />
+              <span>Izvezi samo artikle sa ispravnom, jedinstvenom šifrom</span>
             </label>
           </fieldset>
           <fieldset disabled={busy}>

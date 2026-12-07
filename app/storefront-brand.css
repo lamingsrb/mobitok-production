@@ -1,0 +1,173 @@
+/* The supplied artwork has a stacked layout. The header uses two crops of the
+   same image to fit the existing horizontal space at phone widths. */
+.logo .mobitok-lockup {
+  display: grid;
+  grid-template-columns: 1fr 2.55fr;
+  align-items: center;
+  gap: 2px;
+  width: clamp(116px, 33vw, 155px);
+  height: auto;
+}
+
+.mobitok-logo-symbol,
+.mobitok-logo-wordmark {
+  display: block;
+  min-width: 0;
+  background-image: url('/images/mobitok-brand.jpg');
+  background-repeat: no-repeat;
+}
+
+.mobitok-logo-symbol {
+  aspect-ratio: 868 / 714;
+  background-size: 147.47% 166.53%;
+  background-position: 54.37% 19.37%;
+}
+
+.mobitok-logo-wordmark {
+  aspect-ratio: 1110 / 174;
+  background-size: 115.32% 683.33%;
+  background-position: 55.29% 81.87%;
+}
+
+.site-footer .footer-brand .logo {
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 9px;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.footer-brand .logo .mobitok-lockup { height: auto; }
+
+.volt-universe[data-brand="mobitok"] {
+  --ink: #0b203f;
+  --muted: #425d71;
+  --paper: #edf8fc;
+  --line: #c7dfea;
+  --lime: #afe8fa;
+  --volt-violet: #0c3a62;
+  --volt-mint: #d3f3ff;
+  --brand-blue: #0a4e7f;
+  --brand-blue-hover: #0d5b91;
+  --brand-navy: #0b2b50;
+  --brand-soft: #d5f2fc;
+  --brand-focus: #0b6794;
+  --brand-nav: linear-gradient(113deg, #0c5686, #0c3a66 64%, #092d53);
+  --nav-strip: var(--brand-blue);
+  --nav-strip-deep: var(--brand-navy);
+}
+
+.volt-universe[data-brand="mobitok"] :is(.site-header, .header-main, .header-contact-item, .header-search input, .contact-bar-item strong) {
+  color: var(--ink);
+}
+
+.volt-universe[data-brand="mobitok"] .site-header .icon-button:hover,
+.volt-universe[data-brand="mobitok"] .header-search,
+.volt-universe[data-brand="mobitok"] .contact-bar {
+  color: var(--brand-blue);
+  background: var(--paper);
+  border-color: var(--line);
+}
+
+.volt-universe[data-brand="mobitok"] .header-search:focus-within {
+  border-color: var(--brand-focus);
+  box-shadow: 0 0 0 3px #0b679424;
+}
+
+.volt-universe[data-brand="mobitok"] .header-search input { caret-color: var(--brand-focus); }
+.volt-universe[data-brand="mobitok"] .header-search input::placeholder { color: var(--muted); }
+.volt-universe[data-brand="mobitok"] .header-search kbd { color: var(--muted); border-color: var(--line); }
+.volt-universe[data-brand="mobitok"] :is(.header-contact-item svg, .contact-bar-label) { color: var(--brand-blue); }
+.volt-universe[data-brand="mobitok"] :is(.header-contact-item, .contact-bar-item):is(:hover, :focus-visible) strong { color: var(--brand-focus); }
+
+.volt-universe[data-brand="mobitok"] .contact-bar-icon,
+.volt-universe[data-brand="mobitok"] :is(.header-cart-icon, .header-cart b) {
+  color: var(--brand-navy);
+  background: var(--brand-soft);
+}
+
+.volt-universe[data-brand="mobitok"] .header-cart {
+  background: var(--brand-nav);
+  box-shadow: 0 6px 16px #092d5326;
+}
+
+.volt-universe[data-brand="mobitok"] :is(.header-cart, .header-search-submit):hover { background: var(--brand-blue-hover); }
+
+@media (min-width: 701px) {
+  .volt-universe[data-brand="mobitok"] .nav-wrap:not(.nav-without-strip) { background: var(--brand-nav); }
+  .volt-universe[data-brand="mobitok"] .all-categories { color: var(--brand-navy); background: var(--brand-soft); }
+  .volt-universe[data-brand="mobitok"] .all-categories:is(:hover, .active) { background: var(--lime); }
+  .volt-universe[data-brand="mobitok"] .nav-strip-links a:hover { color: var(--lime); }
+}
+
+.volt-universe[data-brand="mobitok"] .preparation-banner {
+  color: var(--ink);
+  background: linear-gradient(110deg, var(--paper), var(--brand-soft) 72%, var(--lime));
+  border-color: var(--line);
+}
+
+.volt-universe[data-brand="mobitok"] .preparation-banner-mark {
+  color: #fff;
+  background: var(--brand-nav);
+}
+
+.volt-universe[data-brand="mobitok"] :is(.breadcrumb, .catalog-toolbar, .catalog-range, .product-brand, .price-caption, .home-signoff > span) {
+  color: var(--muted);
+}
+
+.volt-universe[data-brand="mobitok"] :is(.page-title h1, .guide-page-intro h1, .legal-page > h1, .product-card, .product-bottom strong) {
+  color: var(--ink);
+}
+.volt-universe[data-brand="mobitok"] .preparation-price { color: var(--brand-blue); }
+
+.volt-universe[data-brand="mobitok"] :is(.filter-mobile-button, .active-filters button, .product-tag, .favorite-button, .catalog-toolbar select) {
+  color: var(--brand-navy);
+  background: var(--brand-soft);
+  border-color: var(--line);
+}
+
+.volt-universe[data-brand="mobitok"] .favorite-button:is(:hover, .is-favorite) { background: var(--lime); }
+.volt-universe[data-brand="mobitok"] :is(.product-visual, .catalog-filters, .filter-title, .filter-group, .catalog-toolbar, .catalog-pagination button, .catalog-page-size, .catalog-layout-switch) { border-color: var(--line); }
+.volt-universe[data-brand="mobitok"] :is(.filter-group > button, .filter-group > button > span, .filter-group .checkbox-label) { color: var(--muted); }
+.volt-universe[data-brand="mobitok"] :is(.filter-group > button.filter-selected, .breadcrumb a:hover) { color: var(--brand-blue); }
+.volt-universe[data-brand="mobitok"] .price-range-fill { background: var(--brand-blue); }
+.volt-universe[data-brand="mobitok"] :is(input[type="checkbox"], input[type="range"]) { accent-color: var(--brand-blue); }
+
+.volt-universe[data-brand="mobitok"] :is(.catalog-pagination button[aria-current="page"], :is(.catalog-page-size, .catalog-layout-switch) button[aria-pressed="true"], .button-dark, .card-stepper-button.is-add, .add-product) {
+  color: #fff;
+  background: var(--brand-blue);
+  border-color: var(--brand-blue);
+}
+
+.volt-universe[data-brand="mobitok"] :is(.button-dark, .card-stepper-button.is-add, .add-product):hover { background: var(--brand-blue-hover); }
+
+.volt-universe[data-brand="mobitok"] .site-footer {
+  color: #f2fbff;
+  background: linear-gradient(130deg, #0b203f, #0b3459 68%, #092d53);
+  border-color: #a5ccde40;
+}
+
+.volt-universe[data-brand="mobitok"] .footer-main h3 { color: #f2fbff; }
+.volt-universe[data-brand="mobitok"] :is(.footer-brand p, .footer-main > div:not(.footer-brand) > a, .footer-note, .footer-bottom) { color: #c1d9e8; }
+.volt-universe[data-brand="mobitok"] :is(.footer-main > div > a, .footer-bottom a):hover { color: var(--lime); }
+.volt-universe[data-brand="mobitok"] :is(.footer-bottom, .footer-brand) { border-color: #a5ccde40; }
+.volt-universe[data-brand="mobitok"] .footer-note .status-dot { background: var(--lime); }
+
+.volt-universe[data-brand="mobitok"] :is(button, a, input, select, textarea, summary):focus-visible { outline-color: var(--brand-focus); }
+.volt-universe[data-brand="mobitok"] :is(.nav-strip-links, .site-footer, .mobile-nav) :is(a, button):focus-visible { outline-color: var(--lime); }
+.volt-universe[data-brand="mobitok"] .home-signoff-logo { width: min(296px, 62vw); }
+
+@media (max-width: 700px) {
+  .volt-universe[data-brand="mobitok"] .mobile-nav {
+    color: #fff;
+    background: var(--brand-nav);
+    border-color: #a5ccde40;
+    box-shadow: 0 -8px 26px #092d5326;
+  }
+
+  .volt-universe[data-brand="mobitok"] .mobile-nav > :is(a, button) { color: #fff; }
+  .volt-universe[data-brand="mobitok"] .mobile-nav .active { color: var(--lime); }
+  .volt-universe[data-brand="mobitok"] .mobile-nav .active::before { background: #afe8fa26; }
+  .volt-universe[data-brand="mobitok"] .mobile-nav i { color: var(--brand-navy); background: var(--lime); }
+  .volt-universe[data-brand="mobitok"] .catalog-filters.filters-open { color: var(--ink); background: var(--paper); }
+}

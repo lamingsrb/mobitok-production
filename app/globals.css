@@ -3215,6 +3215,14 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 .toast svg {
   color: var(--lime);
 }
+.toast > div {
+  display: grid;
+  gap: 3px;
+}
+.toast small {
+  font-size: 0.85em;
+  font-weight: 500;
+}
 .page-loading {
   display: flex;
   align-items: center;
@@ -5632,6 +5640,7 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 .availability small { display:block; color:var(--muted); font-size:11px; margin-top:5px; }
 .product-availability-panel { border:1px solid var(--line); border-radius:14px; background:#ffffff50; padding:17px 19px; margin:0 0 23px; }
 .product-availability-panel .availability { font-size:13px; font-weight:650; margin:0; }
+.product-availability-panel .availability-available .availability-dot { width:9px; height:9px; }
 .product-availability-panel p { font-size:12px; line-height:1.7; color:var(--muted); margin:10px 0 0; }
 .catalog-status { display:flex; align-items:center; gap:12px; padding:14px 18px; border:1px solid #dbc7a2; border-radius:12px; background:#fff8ed; color:#765423; margin:0 0 24px; font-size:12px; }
 .catalog-status > svg { flex-shrink:0; }

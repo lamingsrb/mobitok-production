@@ -293,7 +293,7 @@ export default function HomeShowcase({
           {siteText(slogan.second, language)}
         </span>
         <Link prefetch={false} href="/katalog" className="home-signoff-logo" aria-label={t("Pogledaj MOBITOK katalog")}>
-          <Image src="/images/mobitok-logo-dark.webp" alt="MOBITOK" width={720} height={197} sizes="(max-width: 760px) 86vw, 640px" />
+          <Image src="/images/mobitok-brand.jpg" alt="MOBITOK" width={1280} height={1189} sizes="(max-width: 460px) 62vw, 296px" />
         </Link>
       </div>
     </div>

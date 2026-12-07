@@ -154,18 +154,13 @@ function useGrupeMenija() {
     return taxonomy.groups.filter((g) => g.builtin || saArtiklima.has(g.id));
   }, [taxonomy, meta]);
 }
-// Zaglavlje je od 02.12.2026. belo, pa koristi tamnu verziju znaka; podnozje ostaje tamno.
-function Logo({ tamna = false }: { tamna?: boolean }) {
+function Logo() {
   return (
     <Link prefetch={false} href="/" className="logo" aria-label="MOBITOK početna">
-      <Image
-        src={tamna ? "/images/mobitok-logo-dark.webp" : "/images/mobitok-logo.webp"}
-        alt="MOBITOK"
-        width={720}
-        height={197}
-        priority
-        className="logo-mark"
-      />
+      <span className="logo-mark mobitok-lockup" aria-hidden="true">
+        <span className="mobitok-logo-symbol" />
+        <span className="mobitok-logo-wordmark" />
+      </span>
     </Link>
   );
 }
@@ -190,19 +185,18 @@ function ProductImage({
     />
   );
 }
-function Availability({ product }: { product: Product; detailed?: boolean }) {
+function Availability({ product, detailed = false }: { product: Product; detailed?: boolean }) {
   const t = useT();
   const status = product.availability || "check";
-  // Artikal koji je na stanju ne trazi nikakvu oznaku — tisina je najcistiji
-  // signal. Oznaka se pojavljuje samo kad kupac treba nesto da zna.
-  if (status === "available") return null;
+  const naStanju = status === "available";
+  if (naStanju && !detailed) return null;
   // Nepotvrdjena dostupnost (npr. noc kada preuzimanje dobavljaca nije uspelo) kupcu se
   // prikazuje kao obicna nedostupnost: poruka "Dostupnost se proverava" ne sme da se vidi
   // (feedback 02.12.2026 uvece, video 4). Status ostaje u data-status za proveru.
   return (
-    <div className="availability availability-unavailable" data-testid="availability" data-status={status}>
+    <div className={naStanju ? "availability availability-available" : "availability availability-unavailable"} data-testid="availability" data-status={status}>
       <span className="availability-dot" aria-hidden="true" />
-      <span>{t("Trenutno nedostupno")}</span>
+      <span>{t(naStanju ? "Na stanju" : "Trenutno nedostupno")}</span>
     </div>
   );
 }
@@ -340,11 +334,7 @@ export function ProductCard({ product }: { product: Product }) {
                   : "Povećaj količinu: " + product.name
               }
               disabled={quantity >= limit}
-              onClick={() =>
-                quantity === 0
-                  ? add(product.id)
-                  : setQuantity(product.id, quantity + 1)
-              }
+              onClick={() => add(product.id)}
             >
               <Plus size={15} />
             </button>
@@ -966,7 +956,7 @@ function Header() {
           >
             {menu ? <X /> : <Menu />}
           </button>
-          <Logo tamna />
+          <Logo />
           <form
             className="header-search"
             action="/katalog"
@@ -1453,7 +1443,9 @@ function PretragaGrupe({ category, subcategory, query }: { category: string; sub
     }, 350);
     return () => window.clearTimeout(tajmer);
   }, [tekst, router]);
-  const naziv = t(subcategory ? taxonomy.subcategoryName(category, subcategory) : taxonomy.categoryName(category));
+  const naziv = t(subcategory
+    ? taxonomy.subcategoryName(category, subcategory)
+    : category ? taxonomy.categoryName(category) : "Novo u ponudi");
   return (
     <label className="catalog-group-search" role="search">
       <Search size={16} aria-hidden="true" />
@@ -1900,7 +1892,9 @@ function Catalog() {
         </aside>
         <div className="catalog-results" ref={resultsRef}>
           {plociceUzRezultate && deviceTiles}
-          {category && <PretragaGrupe key={category + "/" + subcategory} category={category} subcategory={subcategory} query={query} />}
+          {(category || params.get("sort") === "newest") && (
+            <PretragaGrupe key={category + "/" + subcategory} category={category} subcategory={subcategory} query={query} />
+          )}
           <div className="catalog-toolbar">
             <button
               className="filter-mobile-button"
@@ -4230,11 +4224,15 @@ function Content({ path, children }: StorefrontProps) {
   return <InfoPage kind={path[0]} />;
 }
 function Site({ path, children }: StorefrontProps) {
-  const { language, t, toast, preparationMode } = useStore();
+  const store = useStore();
+  const { language, t, toast, preparationMode } = store;
+  const toastTotal = toast?.kind === "added" && store.catalogComplete
+    ? store.formatPrice(iznosArtikala(resolveCart(store.cart, store.products), store.popust))
+    : null;
   const { preparationText } = useSiteContent();
   const preparationBody = preparationText && siteText(preparationText, language);
   return (
-    <div className="volt-universe" data-page={path.length ? "store" : "home"}>
+    <div className="volt-universe" data-page={path.length ? "store" : "home"} data-brand={path[0] === "admin" ? undefined : "mobitok"}>
       <div className="site-atmosphere" aria-hidden="true" />
       <a className="skip-link" href="#main-content">
         {t("Pređi na sadržaj")}
@@ -4261,10 +4259,13 @@ function Site({ path, children }: StorefrontProps) {
       <Footer />
       <MobileNav path={path} />
       <CartDrawer />
-      {toast && (
+      {toast && preparationMode === false && (
         <div className="toast" role="status">
-          <CheckCircle2 size={19} />
-          {toast}
+          {toast.kind === "added" ? <CheckCircle2 size={19} aria-hidden="true" /> : <Info size={19} aria-hidden="true" />}
+          <div>
+            <span>{t(toast.kind === "added" ? "Dodato u tvoju korpu" : "Trenutno nije moguće dodati ovaj artikal. Proveri dostupnost.")}</span>
+            {toastTotal && <small>{t("Vrednost artikala u korpi {iznos}").replace("{iznos}", () => toastTotal)}</small>}
+          </div>
         </div>
       )}
     </div>

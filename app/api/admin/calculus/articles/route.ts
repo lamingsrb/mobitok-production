@@ -2,14 +2,17 @@ import { z } from "zod";
 import { exportCalculusArticles } from "@/lib/server/calculus-articles";
 import { apiError, parseBody, rateLimit } from "@/lib/server/http";
 import { requireAdmin } from "@/lib/server/supabase";
+import { SUPPLIER_CATALOGS } from "@/lib/supplier-source-types";
 
 export const runtime = "nodejs";
-// Ceo katalog (~40.000 artikala): čitanje po stranicama, upis novih šifara i pravljenje fajla.
+// Ceo katalog (~40.000 artikala): čitanje po stranicama i pravljenje fajla.
 export const maxDuration = 300;
 
 const exportSchema = z.object({
-  mode: z.enum(["all", "new"], "Izaberite da li preuzimate sve artikle ili samo nove."),
+  mode: z.literal("all", "Osvežite stranicu da biste izabrali dobavljača.").optional(),
+  supplier: z.enum(["all", ...SUPPLIER_CATALOGS.map(({ id }) => id)], "Izaberite dobavljača.").default("all"),
   format: z.enum(["xls", "xlsx"], "Izaberite format fajla: .xls ili .xlsx."),
+  uniqueOnly: z.boolean().default(false),
 });
 const STREAM_CHUNK = 256 * 1024;
 
@@ -32,14 +35,14 @@ function streamFile(file: Uint8Array<ArrayBuffer>) {
 export async function POST(request: Request) {
   try {
     const actor = await requireAdmin(request);
-    const { mode, format } = await parseBody(request, exportSchema, 256);
+    const { supplier, format, uniqueOnly } = await parseBody(request, exportSchema, 256);
     await rateLimit(request, "calculus-article-export", 30, actor.id);
-    const result = await exportCalculusArticles({ mode, format, actorId: actor.id, signal: request.signal });
+    const result = await exportCalculusArticles({ supplier, format, uniqueOnly, signal: request.signal });
     const headers = new Headers({
       "Cache-Control": "no-store",
       "X-Export-Rows": String(result.rows),
-      "X-Export-New-Codes": String(result.newCodes),
-      "Access-Control-Expose-Headers": "Content-Disposition, X-Export-Rows, X-Export-New-Codes",
+      "X-Export-Skipped-Rows": String(result.skipped),
+      "Access-Control-Expose-Headers": "Content-Disposition, X-Export-Rows, X-Export-Skipped-Rows",
     });
     if (!result.file) return new Response(null, { status: 204, headers });
     headers.set("Content-Type", result.contentType);

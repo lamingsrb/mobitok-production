@@ -33,7 +33,7 @@ type Store = {
   // Dovuci tacno ove artikle (po id-u ili slug-u) ako ih jos nemamo.
   ensureProducts: (kljucevi: string[], osvezi?: boolean) => Promise<boolean>;
   // Upisi u kes ono sto je stranica vec dobila sa servera.
-  mergeProducts: (lista: Product[]) => void;
+  mergeProducts: (lista: Product[], samoNepoznati?: boolean) => void;
   catalogLoading: boolean;
   // Artikli iz korpe su provereni na serveru. Dok nisu, placanje je zakljucano.
   catalogComplete: boolean;
@@ -50,10 +50,9 @@ type Store = {
   toggleFavorite: (id: string) => void;
   view: (id: string) => void;
   clear: () => void;
-  toast: string;
+  toast: { kind: "added" | "unavailable" } | null;
   cartOpen: boolean;
   setCartOpen: (v: boolean) => void;
-  notify: (v: string) => void;
   hydrated: boolean;
   // null dok se sesija ne proveri, da zaglavlje ne trepne pogresnim tekstom
   signedIn: boolean | null;
@@ -182,12 +181,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const uToku = useRef<Map<string, Promise<boolean>>>(new Map());
   const itemQueue = useRef(new CatalogRequestQueue(4));
   const cuvaj = useRef<Set<string>>(new Set());
-  const mergeProducts = useCallback((lista: Product[]) => {
+  const mergeProducts = useCallback((lista: Product[], samoNepoznati = false) => {
     if (!lista.length) return;
     let promena = false;
     for (const stigao of lista) {
       if (!stigao.id) continue;
       const stari = poznati.current.get(stigao.id);
+      if (samoNepoznati && stari) continue;
       // Zapis sa opisom i specifikacijom se ne gazi listom, koja ih nema.
       const novi = mergeCatalogProduct(stari, stigao);
       if (!stari || JSON.stringify(stari) !== JSON.stringify(novi)) promena = true;
@@ -305,7 +305,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [favorites, setFavorites] = useState<string[]>([]),
     [recent, setRecent] = useState<string[]>([]),
     [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>([]),
-    [toast, setToast] = useState(""),
+    [toast, setToast] = useState<Store["toast"]>(null),
     [cartOpen, setCartOpen] = useState(false),
     [hydrated, setHydrated] = useState(false),
     [signedIn, setSignedIn] = useState<boolean | null>(null),
@@ -579,15 +579,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [cart, favorites, recent, dismissedSuggestions, hydrated]);
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(""), 2800);
+    const timer = setTimeout(() => setToast(null), 2800);
     return () => clearTimeout(timer);
   }, [toast]);
   const add = useCallback((id: string, quantity = 1) => {
     if (preparationMode !== false) return;
     const product = poznati.current.get(id);
-    if (!product || !Number.isFinite(quantity)) return;
-    const limit = productLimit(product);
-    if (!limit) { setToast("Trenutno nije moguće dodati ovaj artikal. Proveri dostupnost."); return; }
+    if (!Number.isFinite(quantity)) return;
+    const limit = product ? productLimit(product) : 0;
+    if (!limit) { setToast({ kind: "unavailable" }); return; }
     const requested = Math.max(1, Math.floor(quantity));
     setCart((c) =>
       c.some((l) => l.productId === id)
@@ -601,7 +601,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             { productId: id, quantity: Math.min(limit, requested) },
           ],
     );
-    setToast("Dodato u tvoju korpu");
+    setToast({ kind: "added" });
   }, [preparationMode]);
   const setQuantity = useCallback((id: string, q: number) => {
     if (!Number.isFinite(q)) return;
@@ -662,7 +662,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       toast,
       cartOpen,
       setCartOpen,
-      notify: setToast,
       hydrated,
       signedIn,
       currency,
@@ -859,6 +858,9 @@ export function useCatalog(upit: CatalogUpit) {
     if (generation !== KES_PRIKAZA.generation) return;
     const izKesa = KES_PRIKAZA.get(poslata);
     if (izKesa) {
+      // Katalog pamti listu i kada navigacija otvori novi StoreProvider.
+      // Korpi treba isti artikal, ali detalji koje je već sveže proverila imaju prednost.
+      mergeProducts(izKesa.items, true);
       podaciBaza.current = bazaIzbora(poslata);
       podaciEpoch.current = generation;
       setPodaci(izKesa);

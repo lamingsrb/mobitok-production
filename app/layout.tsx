@@ -5,6 +5,7 @@ import { loadPublicSiteContent } from "@/lib/server/site-content";
 import "./globals.css";
 import "./cinematic-theme.css";
 import "./storefront-header.css";
+import "./storefront-brand.css";
 const geist = Geist({
   subsets: ["latin"],
   display: "swap",

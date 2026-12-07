@@ -10,3 +10,12 @@ export type SupplierSourceSettings = {
   authConfigured: boolean;
   authManaged: boolean;
 };
+
+export const SUPPLIER_CATALOGS = [
+  { id: "btm", label: "BTM" },
+  { id: "dv", label: "Digital Vision" },
+  { id: "msmobile", label: "MS Mobile" },
+  { id: "trig", label: "3G" },
+] as const;
+
+export type SupplierCatalog = typeof SUPPLIER_CATALOGS[number]["id"];
