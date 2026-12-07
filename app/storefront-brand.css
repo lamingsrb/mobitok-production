@@ -118,7 +118,29 @@
 .volt-universe[data-brand="mobitok"] :is(.page-title h1, .guide-page-intro h1, .legal-page > h1, .product-card, .product-bottom strong) {
   color: var(--ink);
 }
-.volt-universe[data-brand="mobitok"] .preparation-price { color: var(--brand-blue); }
+.volt-universe[data-brand="mobitok"] :is(.preparation-price, .detail-price > strong) { color: var(--brand-blue); }
+
+.volt-universe[data-brand="mobitok"] .catalog-group-search {
+  color: var(--brand-blue);
+  border-color: var(--line);
+}
+
+.volt-universe[data-brand="mobitok"] .catalog-group-search:focus-within { outline-color: var(--brand-focus); }
+.volt-universe[data-brand="mobitok"] .catalog-group-search input { color: var(--ink); }
+.volt-universe[data-brand="mobitok"] .catalog-group-search input::placeholder { color: var(--muted); }
+
+.volt-universe[data-brand="mobitok"] .main-product-photo {
+  background: linear-gradient(140deg, var(--paper), var(--brand-soft));
+  border-color: var(--line);
+  box-shadow: inset 0 1px 0 #ffffff80, 0 22px 50px #092d530c;
+}
+
+.volt-universe[data-brand="mobitok"] .main-product-photo:focus-visible { outline-color: var(--brand-focus); }
+.volt-universe[data-brand="mobitok"] :is(.detail-price, .business-nudge, .detail-tabs) { border-color: var(--line); }
+.volt-universe[data-brand="mobitok"] :is(.detail-sku, .detail-tag, .detail-price > span, .detail-tabs button, .business-nudge small) { color: var(--muted); }
+.volt-universe[data-brand="mobitok"] .detail-tabs button.active { color: var(--brand-blue); border-color: var(--brand-blue); }
+.volt-universe[data-brand="mobitok"] :is(.quick-view, .product-thumbs button) { color: var(--brand-blue); background: var(--paper); border-color: var(--line); }
+.volt-universe[data-brand="mobitok"] .product-thumbs button.active { background: var(--brand-soft); border-color: var(--brand-blue); }
 
 .volt-universe[data-brand="mobitok"] :is(.filter-mobile-button, .active-filters button, .product-tag, .favorite-button, .catalog-toolbar select) {
   color: var(--brand-navy);
