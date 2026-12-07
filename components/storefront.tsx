@@ -1815,11 +1815,7 @@ function Catalog() {
               <X />
             </button>
           </div>
-          {/* Filteri su na vrhu bocne trake, iznad stabla kategorija: svojstva punjaca i cena
-              odmah ispod naslova (feedback 02.12.2026 uvece, video 6), pa uredjaj i brend. */}
-          {imaSvojstvaPunjaca && (
-            <SpecFilterGroups variant="sidebar" specs={facetSpecs(faseti?.specs)} selected={specSelected} onToggle={toggleSpec} />
-          )}
+          {/* Cena uvek ide odmah ispod naslova, ispred svojstava koja se menjaju kada se suzi izbor. */}
           {!uPripremi && opseg && opseg.max > opseg.min && (
             <PriceRangeFilter
               key={kljucCene}
@@ -1830,6 +1826,9 @@ function Catalog() {
                 if (params.has("stranica")) update("stranica", "");
               }}
             />
+          )}
+          {imaSvojstvaPunjaca && (
+            <SpecFilterGroups variant="sidebar" specs={facetSpecs(faseti?.specs)} selected={specSelected} onToggle={toggleSpec} />
           )}
           {/* Tableti su od 01.11.2026. posebna kategorija (video 62); filter uredjaja se nudi kad ima brendova tableta. */}
           {(category === "mobilni" || (category === "tableti" && (brendoviUredjaja.length > 0 || deviceBrand))) && !vrstaPlocica && (
@@ -2831,8 +2830,8 @@ function CartPage() {
               <ArrowLeft size={17} /> Nastavi istraživanje
             </Link>
           </div>
-          <aside className="order-summary">
-            <h2>Tvoj izbor, ukratko.</h2>
+          <aside className="order-summary" aria-labelledby="cart-summary-heading">
+            <h2 id="cart-summary-heading">{t("Korpa ukupno")}</h2>
             <div>
               <span>{t("Proizvodi")}</span>
               <strong>{store.catalogComplete ? formatPrice(total) : t("Proveravamo…")}</strong>
@@ -2868,7 +2867,7 @@ function CartPage() {
             </Link>
             {store.signedIn === false && <p className="cart-sign-in">{t("Već imaš nalog?")} <Link href="/nalog?nastaviKupovinu=1" prefetch={false}>{t("Prijavi se")}</Link></p>}
             <span className="summary-safe">
-              <ShieldCheck size={15} /> Pregled i potvrda pre poručivanja
+              <ShieldCheck size={15} aria-hidden="true" /> {t("Pregled i potvrda pre poručivanja")}
             </span>
           </aside>
         </div>

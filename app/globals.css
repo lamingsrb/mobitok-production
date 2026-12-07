@@ -5537,6 +5537,12 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 .quantity button:disabled { opacity:.35; cursor:not-allowed; }
 .volt-universe .cart-page-grid, .volt-universe .checkout-grid { grid-template-columns:minmax(0,1.4fr) minmax(320px,1fr); gap:clamp(28px,5vw,75px); }
 .cart-page-grid > .order-summary, .checkout-grid > .order-summary { position:sticky; top:203px; transition:top .22s ease; }
+.cart-page-grid > .order-summary > div:not(.form-error),
+.cart-page-grid > .order-summary > .button { font-size:1rem; line-height:1.4; }
+.cart-page-grid > .order-summary > .button { min-height:52px; }
+.cart-page-grid > .order-summary > p,
+.cart-page-grid > .order-summary > .summary-safe { font-size:.9rem; line-height:1.5; }
+.cart-page-grid > .order-summary > .summary-total > span { font-weight:650; }
 /* Kad se zaglavlje skloni (feedback 02.11.2026), pregled porudzbine se penje uz vrh. */
 html[data-zaglavlje="skriveno"] :is(.cart-page-grid, .checkout-grid) > .order-summary { top:24px; }
 @media (prefers-reduced-motion: reduce) {
@@ -5634,7 +5640,7 @@ html[data-zaglavlje="skriveno"] :is(.cart-page-grid, .checkout-grid) > .order-su
   .checkout-summary > .summary-total { margin-top:0 !important; padding-top:0 !important; border-top:0; }
   .checkout-grid .checkout-form .field, .checkout-grid .consent-label { font-size:12px; }
   .checkout-grid .demo-payment p { font-size:11px; }
-  .volt-universe .checkout-summary > .button, .volt-universe .cart-page-grid .order-summary > .button { font-size:13px; min-height:52px; }
+  .volt-universe .checkout-summary > .button { font-size:13px; min-height:52px; }
   .checkout-summary .summary-safe { font-size:10px; }
   .receipt-summary { padding:22px; }
 }
