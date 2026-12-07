@@ -65,6 +65,20 @@ const navItemSchema = object({ id, enabled: z.boolean(), label: localized(48), l
 const brandKey = z.string().min(1).max(48).refine((brand) => brand === normalizeSiteBrand(brand) &&
   !["constructor", "prototype"].includes(brand), "Oznaka brenda je neispravna.");
 
+const color = z.string().regex(/^#[0-9a-f]{6}$/i, "Izaberite ispravnu boju.");
+function brightness(value: string) {
+  const parts = [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16) / 255)
+    .map((c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2];
+}
+const theme = object({ primary: color, soft: color }).superRefine((value, context) => {
+  if (!/^#[0-9a-f]{6}$/i.test(value.primary) || !/^#[0-9a-f]{6}$/i.test(value.soft)) return;
+  if (1.05 / (brightness(value.primary) + 0.05) < 4.5)
+    context.addIssue({ code: "custom", path: ["primary"], message: "Izaberite tamniju glavnu boju radi čitljivosti belog teksta." });
+  if ((brightness(value.soft) + 0.05) / (brightness("#0b203f") + 0.05) < 4.5)
+    context.addIssue({ code: "custom", path: ["soft"], message: "Izaberite svetliju boju pozadine radi čitljivosti teksta." });
+});
+
 export const siteContentSchema = object({
   slides: z.array(bannerSchema).max(SITE_SLIDE_MAX, `Dodajte najviše ${SITE_SLIDE_MAX} slajdova.`),
   sideBanners: object({ left: bannerSchema, right: bannerSchema }),
@@ -76,6 +90,7 @@ export const siteContentSchema = object({
   homeSeo: object({ title: localized(95), description: localized(220) }).optional(),
   brandLogos: z.record(brandKey, mediaName)
     .refine((logos) => Object.keys(logos).length <= SITE_BRAND_LOGO_MAX, `Dodajte najviše ${SITE_BRAND_LOGO_MAX} znakova brenda.`).optional(),
+  theme: theme.optional(),
 }).superRefine((content, context) => {
   const banners = [...content.slides, content.sideBanners.left, content.sideBanners.right];
   if (new Set(banners.map((item) => item.id)).size !== banners.length) {

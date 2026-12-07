@@ -10,7 +10,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "lucide-react";
 import type { Product } from "@/lib/catalog";
-import { siteLinkHref, siteMediaUrl, siteText, type SiteBanner, type SiteContent } from "@/lib/site-content";
+import { siteLinkHref, siteMediaUrl, siteText, SITE_LOGO_KEY, type SiteBanner, type SiteContent } from "@/lib/site-content";
 import { useSiteContent } from "./site-content-context";
 import { useCatalog, useStore } from "./store-context";
 import ProductCardImage from "./product-card-image";
@@ -271,7 +271,7 @@ export default function HomeShowcase({
   renderProduct: (product: Product) => ReactNode;
 }) {
   const { language, t } = useStore();
-  const { slides, sideBanners, newest, slogan } = useSiteContent();
+  const { slides, sideBanners, newest, slogan, brandLogos } = useSiteContent();
   const activeSlides = slides.filter((slide) => slide.enabled);
   return (
     <div className="home-showcase">
@@ -293,7 +293,10 @@ export default function HomeShowcase({
           {siteText(slogan.second, language)}
         </span>
         <Link prefetch={false} href="/katalog" className="home-signoff-logo" aria-label={t("Pogledaj MOBITOK katalog")}>
-          <Image src="/images/mobitok-brand.jpg" alt="MOBITOK" width={1280} height={1189} sizes="(max-width: 460px) 62vw, 296px" />
+          {siteMediaUrl(brandLogos?.[SITE_LOGO_KEY]) ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={siteMediaUrl(brandLogos?.[SITE_LOGO_KEY])} alt="MOBITOK" />
+          ) : <Image src="/images/mobitok-brand.jpg" alt="MOBITOK" width={1280} height={1189} sizes="(max-width: 460px) 62vw, 296px" />}
         </Link>
       </div>
     </div>

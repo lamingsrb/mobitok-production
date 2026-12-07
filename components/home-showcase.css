@@ -19,12 +19,12 @@
 }
 
 /* Boje banera. Tekst i dugme imaju kontrast od najmanje 4.5:1 prema podlozi. */
-.home-showcase .ton-ljubicasta { --ton-bg: linear-gradient(120deg, #f1e7fb, #dcc8f2); --ton-ink: #2f1846; --ton-accent: #643a8c; --ton-btn-ink: #ffffff; }
+.home-showcase .ton-ljubicasta { --ton-bg: linear-gradient(120deg, #e7f3fb, #c8e0f2); --ton-ink: #183346; --ton-accent: #3a6a8c; --ton-btn-ink: #ffffff; }
 .home-showcase .ton-plava { --ton-bg: linear-gradient(120deg, #e8f1ff, #cbdcfb); --ton-ink: #14284a; --ton-accent: #28539e; --ton-btn-ink: #ffffff; }
 .home-showcase .ton-breskva { --ton-bg: linear-gradient(120deg, #fff2e9, #ffdac6); --ton-ink: #4a2412; --ton-accent: #9c3d14; --ton-btn-ink: #ffffff; }
 .home-showcase .ton-mint { --ton-bg: linear-gradient(120deg, #e8f9f0, #c6ecda); --ton-ink: #103b2a; --ton-accent: #176a45; --ton-btn-ink: #ffffff; }
 .home-showcase .ton-limeta { --ton-bg: linear-gradient(120deg, #f4fbe6, #dbf2bb); --ton-ink: #26360d; --ton-accent: #3d620f; --ton-btn-ink: #ffffff; }
-.home-showcase .ton-tamna { --ton-bg: linear-gradient(120deg, #2b1b3e, #4b3163); --ton-ink: #ffffff; --ton-accent: #c4efc8; --ton-btn-ink: #2b1b3e; }
+.home-showcase .ton-tamna { --ton-bg: linear-gradient(120deg, #1b2f3e, #314e63); --ton-ink: #ffffff; --ton-accent: #c4efc8; --ton-btn-ink: #1b2f3e; }
 .home-showcase .ton-roze { --ton-bg: linear-gradient(120deg, #fdedf5, #f5d0e3); --ton-ink: #4a1631; --ton-accent: #9d2a62; --ton-btn-ink: #ffffff; }
 
 /* Stalno otvoren spisak kategorija (CategoryPanel docked u storefront.tsx). Podkategorije se
@@ -46,11 +46,11 @@
   max-height: none;
   padding: 8px;
   overflow: visible;
-  color: #342547;
+  color: #253947;
   background: #ffffff;
-  border: 1px solid #e2d6ec;
+  border: 1px solid #d6e3ec;
   border-radius: 14px;
-  box-shadow: 0 6px 20px #2b163f0d;
+  box-shadow: 0 6px 20px #162e3f0d;
 }
 .home-showcase .category-panel.is-docked .category-list {
   overflow: visible;
@@ -62,7 +62,7 @@
 }
 .category-panel-title {
   margin: 4px 10px 8px;
-  color: #48305f;
+  color: #304b5f;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -71,9 +71,9 @@
 .volt-universe .home-showcase .category-panel.is-docked .category-flyout {
   top: -1px;
   background: #ffffff;
-  border: 1px solid #e2d6ec;
+  border: 1px solid #d6e3ec;
   border-radius: 0 14px 14px 0;
-  box-shadow: 0 18px 40px #2b163f24;
+  box-shadow: 0 18px 40px #162e3f24;
 }
 
 /* Setajuci baner sa udarnim podgrupama. */
@@ -81,7 +81,7 @@
   position: relative;
   overflow: hidden;
   border-radius: 18px;
-  background: #f3edf8;
+  background: #edf3f8;
 }
 .home-hero-track {
   position: relative;
@@ -182,7 +182,7 @@
 }
 .home-slide-button:hover {
   transform: translateY(-1px);
-  box-shadow: 0 8px 18px #2b163f2e;
+  box-shadow: 0 8px 18px #162e3f2e;
 }
 .home-slide-button:focus-visible {
   outline: 2px solid var(--ton-ink);
@@ -203,7 +203,7 @@
   overflow: hidden;
   border-radius: 20px;
   background: #ffffff;
-  box-shadow: 0 14px 30px #2b163f26;
+  box-shadow: 0 14px 30px #162e3f26;
 }
 .home-slide-shot:nth-child(1) { left: 0; top: 16%; z-index: 1; transform: rotate(-6deg); }
 .home-slide-shot:nth-child(2) { left: 28%; top: 0; z-index: 3; width: 50%; }
@@ -245,9 +245,9 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  color: #2b203d;
+  color: #20313d;
   background: #ffffffe6;
-  box-shadow: 0 2px 8px #2b163f1f;
+  box-shadow: 0 2px 8px #162e3f1f;
   cursor: pointer;
 }
 .home-hero-arrow:hover,
@@ -276,12 +276,12 @@
   width: 9px;
   height: 9px;
   border-radius: 999px;
-  background: #2b163f4d;
+  background: #162e3f4d;
   transition: width 0.2s ease, background-color 0.2s ease;
 }
 .home-hero-dots button[aria-current="true"]::before {
   width: 22px;
-  background: #2b163f;
+  background: #162e3f;
 }
 .home-hero:has(.home-slide.ton-tamna.is-active:not(.mode-image-only)) .home-hero-dots button::before {
   background: #ffffff66;
@@ -290,7 +290,7 @@
   background: #ffffff;
 }
 .home-hero :is(button, a):focus-visible {
-  outline: 2px solid #7d55a0;
+  outline: 2px solid #5581a0;
   outline-offset: 2px;
 }
 .home-hero .home-banner-image-link:focus-visible {
@@ -311,11 +311,11 @@
   gap: 16px;
   margin-bottom: 16px;
   padding-bottom: 10px;
-  border-bottom: 2px solid #efe7f5;
+  border-bottom: 2px solid #e7eff5;
 }
 .home-section-head h2 {
   margin: 0;
-  color: #2b203d;
+  color: #20313d;
   font-size: 20px;
   letter-spacing: -0.01em;
 }
@@ -323,7 +323,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #64388d;
+  color: #386a8d;
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
@@ -352,10 +352,10 @@
   gap: 6px;
   min-height: 40px;
   padding: 0 16px;
-  border: 1px solid #cdb9db;
+  border: 1px solid #b9cddb;
   border-radius: 999px;
   background: #ffffff;
-  color: #48305f;
+  color: #304b5f;
   font-weight: 700;
   cursor: pointer;
 }
@@ -400,7 +400,7 @@
   text-decoration: none;
 }
 .home-side-banner > a:focus-visible {
-  outline: 2px solid #7d55a0;
+  outline: 2px solid #5581a0;
   outline-offset: -4px;
   border-radius: 16px;
 }
@@ -434,7 +434,7 @@
   padding: 8px;
   border-radius: 14px;
   background: #ffffff;
-  box-shadow: 0 8px 18px #2b163f1f;
+  box-shadow: 0 8px 18px #162e3f1f;
 }
 .home-side-button {
   display: inline-flex;
@@ -455,7 +455,7 @@
   text-align: center;
 }
 .home-signoff > span {
-  color: #6d5a7c;
+  color: #5a6e7c;
   font-size: 11px;
   letter-spacing: 0.2em;
   line-height: 1.9;

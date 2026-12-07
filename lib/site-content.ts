@@ -30,6 +30,7 @@ export type SiteContent = {
   preparationText?: SiteText;
   homeSeo?: { title: SiteText; description: SiteText };
   brandLogos?: Record<string, string>;
+  theme?: { primary: string; soft: string };
 };
 export type SiteMediaUsage = {
   files: number;
@@ -57,6 +58,8 @@ export const SITE_SLIDE_MAX = 10;
 export const SITE_NAV_ITEM_MAX = 12;
 export const SITE_BRAND_LOGO_MAX = 20;
 export const SITE_LANGUAGE_COOKIE = "mobitok-language";
+// Logo koristi isti mehanizam cuvanja i istorije kao slike brendova.
+export const SITE_LOGO_KEY = "mobitok-site-logo";
 
 const mediaNamePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.webp$/;
 

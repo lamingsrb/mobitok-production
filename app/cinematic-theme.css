@@ -10,14 +10,14 @@ body {
   background: #ffffff;
 }
 .volt-universe {
-  --ink: #2b203d;
-  --muted: #5d466c;
-  --paper: #eae0f5;
-  --line: #d9cbe7;
+  --ink: #20313d;
+  --muted: #465c6c;
+  --paper: #e0ecf5;
+  --line: #cbdbe7;
   --lime: #c5f4b5;
-  --volt-violet: #382052;
+  --volt-violet: #203d52;
   --volt-mint: #c5f4dc;
-  --volt-pink: #f4d8ed;
+  --volt-pink: #d8e8f4;
   /* Visina kontakt trake i zaglavlja zajedno, odmak scene ispod njih. Pri skrolu nadole
      se sklanjaju, a vracaju se pri skrolu nagore (feedback 02.11.2026,
      useZaglavljeSeSklanja u storefront.tsx). */
@@ -42,9 +42,9 @@ body {
   background: transparent;
 }
 .volt-universe .contact-bar {
-  color: #dccfea;
-  background: linear-gradient(100deg, #2b163f, #251535 56%, #3b2047);
-  border-bottom: 1px solid #c9a9e01a;
+  color: #cfdfea;
+  background: linear-gradient(100deg, #162e3f, #152835 56%, #203747);
+  border-bottom: 1px solid #a9c9e01a;
 }
 .volt-universe .contact-bar-icon {
   color: #c5f4b5;
@@ -52,7 +52,7 @@ body {
   box-shadow: inset 0 0 0 1px #c5f4b52e;
 }
 .volt-universe .contact-bar-label {
-  color: #b7a3cd;
+  color: #a3bbcd;
 }
 .volt-universe .contact-bar-item strong {
   color: #ffffff;
@@ -67,19 +67,19 @@ body {
   box-shadow: 0 0 0 3px #b5eebf12;
 }
 .volt-universe .site-header {
-  color: #f2eafa;
-  background: rgba(43, 27, 62, 0.97);
-  border-bottom-color: #ad8dc335;
-  box-shadow: 0 8px 32px #301a3e0b;
+  color: #eaf3fa;
+  background: rgba(27, 47, 62, 0.97);
+  border-bottom-color: #8dacc335;
+  box-shadow: 0 8px 32px #1a2f3e0b;
 }
 .volt-universe[data-page="home"] .site-header {
-  background: rgba(23, 14, 39, 0.97);
-  border-bottom-color: #b89cdb27;
+  background: rgba(14, 29, 39, 0.97);
+  border-bottom-color: #9cc1db27;
   box-shadow: none;
 }
 .volt-universe .header-main,
 .volt-universe .desktop-nav {
-  color: #f2eafa;
+  color: #eaf3fa;
 }
 .volt-universe .logo-o::after {
   background: currentColor;
@@ -88,90 +88,90 @@ body {
   color: #b9efc6;
 }
 .volt-universe .header-search {
-  color: #c8b6df;
-  background: #cbb3e312;
-  border-color: #d6bced28;
+  color: #b6cedf;
+  background: #b3cfe312;
+  border-color: #bcd9ed28;
 }
 .volt-universe .header-search:focus-within {
-  border-color: #b89bd073;
-  box-shadow: 0 0 0 3px #bb95e50a;
+  border-color: #9bbad073;
+  box-shadow: 0 0 0 3px #95c4e50a;
 }
 .volt-universe .header-search input {
-  color: #f6effe;
+  color: #eff8fe;
   caret-color: #c5f4dc;
 }
 .volt-universe .header-search input::placeholder {
-  color: #c4b5d4;
+  color: #b5c7d4;
 }
 .volt-universe .header-search kbd {
-  color: #c8b7dc;
-  background: #e4cff20d;
-  border-color: #dcc4ec24;
+  color: #b7cddc;
+  background: #cfe3f20d;
+  border-color: #c4dbec24;
 }
 .volt-universe .all-categories {
-  border-color: #d8bce32c;
+  border-color: #bcd3e32c;
 }
 .volt-universe .count-dot {
   color: #263925;
   background: #c4efc8;
 }
 .volt-universe .header-cart {
-  color: #2b203d;
+  color: #20313d;
   background: #c4efc8;
-  box-shadow: 0 6px 18px #0d051726;
+  box-shadow: 0 6px 18px #050f1726;
 }
 .volt-universe .header-cart:hover {
   background: #d4f6d6;
-  box-shadow: 0 8px 22px #0d051738;
+  box-shadow: 0 8px 22px #050f1738;
 }
 .volt-universe .header-cart:focus-visible {
   outline-color: #c4efc8;
 }
 .volt-universe .header-cart-icon {
   color: #c4efc8;
-  background: #2b1b3e;
+  background: #1b2f3e;
 }
 .volt-universe .header-cart b {
-  color: #2b203d;
+  color: #20313d;
   background: #ffffff;
-  box-shadow: 0 0 0 2px #2b1b3e;
+  box-shadow: 0 0 0 2px #1b2f3e;
 }
 .volt-universe .nav-wrap {
-  border-color: #d4b5e619;
+  border-color: #b5d2e619;
 }
 .volt-universe .desktop-nav > a::after {
-  background: linear-gradient(90deg, #bca0f5, #b9eccf);
+  background: linear-gradient(90deg, #a0d2f5, #b9eccf);
 }
 .volt-universe .nav-b2b {
   color: #c4edcf;
 }
 .volt-universe .site-header .icon-button:hover,
 .volt-universe .all-categories.active {
-  color: #e8d8f6;
-  background: #d5b8ee12;
+  color: #d8eaf6;
+  background: #b8d7ee12;
 }
 .volt-universe .category-panel,
 .volt-universe .category-flyout,
 .volt-universe .search-dropdown {
-  color: #342547;
-  background: linear-gradient(135deg, #eee5fa, #ebdfef 65%, #e0eee8);
-  border-color: #d3c1e4;
-  box-shadow: 0 24px 56px #24123735;
+  color: #253947;
+  background: linear-gradient(135deg, #e5f1fa, #dfe8ef 65%, #e0eee8);
+  border-color: #c1d5e4;
+  box-shadow: 0 24px 56px #12283735;
 }
 .volt-universe .category-panel-footer,
 .volt-universe .category-flyout-head,
 .volt-universe .menu-switches,
 .volt-universe .search-dropdown > a {
-  border-color: #d8c9e3;
+  border-color: #c9d8e3;
 }
 .volt-universe .category-row:hover,
 .volt-universe .category-item.is-active .category-row,
 .volt-universe .category-item.is-active > .category-toggle {
-  color: #5b2f86;
-  background: #dccbeecc;
+  color: #2f6286;
+  background: #cbdfeecc;
 }
 .volt-universe .site-header .category-panel :is(a, button):focus-visible {
-  outline-color: #7940a7;
+  outline-color: #407ca7;
 }
 /* U harmonici podkategorije stoje u istom okviru kao kategorije. Upit mora da
    ostane isti kao u globals.css i storefront.tsx. */
@@ -184,7 +184,7 @@ body {
 }
 .volt-universe .search-dropdown small,
 .volt-universe .search-dropdown p {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .search-dropdown .product-image {
   mix-blend-mode: multiply;
@@ -192,82 +192,82 @@ body {
 .volt-universe .breadcrumb,
 .volt-universe .catalog-toolbar,
 .volt-universe .photo-caption {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .breadcrumb a:hover {
-  color: #6e3b95;
+  color: #3b7095;
 }
 .volt-universe .page-title h1,
 .volt-universe .guide-page-intro h1,
 .volt-universe .legal-page > h1 {
-  color: #382348;
+  color: #233948;
 }
 .volt-universe .page-title .eyebrow,
 .volt-universe .section-heading .eyebrow {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .device-finder {
-  background: linear-gradient(115deg, #e5d9f4 0%, #e8def2 48%, #d9eee5 100%);
-  border-color: #d2c1e2;
-  box-shadow: 0 12px 38px #5d36670b;
+  background: linear-gradient(115deg, #d9e9f4 0%, #deeaf2 48%, #d9eee5 100%);
+  border-color: #c1d4e2;
+  box-shadow: 0 12px 38px #3653670b;
 }
 .volt-universe .finder-icon {
-  color: #6a488a;
-  background: #d6c8ea;
+  color: #486e8a;
+  background: #c8dcea;
 }
 .volt-universe .finder-icon > span {
   color: #305747;
-  border-color: #e1d8ed;
+  border-color: #d8e4ed;
   background: #bfeeda;
 }
 .volt-universe .finder-intro .eyebrow,
 .volt-universe .finder-form label > span {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .finder-form b {
-  color: #675174;
+  color: #516574;
 }
 .volt-universe .filter-mobile-button {
-  color: #654779;
-  background: #e7dbf4b3;
-  border-color: #d1bde0;
+  color: #476479;
+  background: #dbeaf4b3;
+  border-color: #bdd1e0;
 }
 .volt-universe .catalog-filters {
-  border-color: #d4c4df;
+  border-color: #c4d4df;
 }
 .volt-universe .filter-title,
 .volt-universe .filter-group,
 .volt-universe .catalog-toolbar {
-  border-color: #d4c3df;
+  border-color: #c3d3df;
 }
 .volt-universe .filter-group > button,
 .volt-universe .filter-group .checkbox-label {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .filter-group > button.filter-selected {
-  color: #64388d;
+  color: #386a8d;
 }
 .volt-universe .filter-group > button > span {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .active-filters button {
-  color: #65477c;
-  background: #dcccec;
-  border-color: #cdb8df;
+  color: #47667c;
+  background: #ccdfec;
+  border-color: #b8cfdf;
 }
 .volt-universe input[type="checkbox"],
 .volt-universe input[type="range"] {
-  accent-color: #79559f;
+  accent-color: #55809f;
 }
 .volt-universe .product-card {
-  color: #32253f;
+  color: #25343f;
 }
 .volt-universe .product-visual {
   /* Klijent trazi bele kocke oko fotografija; prelivi ostaju na pozadini
      sajta i na samoj kartici, ne iza artikla. */
   background: #ffffff;
-  border-color: #e4dced;
-  box-shadow: inset 0 1px 0 #ffffff, 0 10px 25px #563f720b;
+  border-color: #dce6ed;
+  box-shadow: inset 0 1px 0 #ffffff, 0 10px 25px #3f5d720b;
 }
 .volt-universe .product-image-link .product-image,
 .volt-universe .main-product-photo > img,
@@ -278,19 +278,19 @@ body {
 }
 .volt-universe .product-brand,
 .volt-universe .price-caption {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .product-bottom strong {
-  color: #432a58;
+  color: #2a4558;
 }
 .volt-universe .product-tag {
-  color: #6d4b86;
-  background: #f0e6facf;
+  color: #4b6d86;
+  background: #e6f2facf;
   border: 0;
 }
 .volt-universe .favorite-button {
-  color: #876091;
-  background: #f2e5f4ed;
+  color: #607d91;
+  background: #e5eef4ed;
 }
 .volt-universe .favorite-button:hover,
 .volt-universe .favorite-button.is-favorite {
@@ -298,9 +298,9 @@ body {
   background: #beeacf;
 }
 .volt-universe .add-product {
-  color: #dfc5f1;
-  background: #49305e;
-  border-color: #49305e;
+  color: #c5dff1;
+  background: #304b5e;
+  border-color: #304b5e;
 }
 .volt-universe .add-product:hover {
   color: #244a3b;
@@ -308,38 +308,38 @@ body {
   border-color: #a5d4bf;
 }
 .volt-universe .quick-view {
-  color: #5e3d77;
-  background: #eee2f8f5;
-  border-color: #d5c1e7;
+  color: #3d5f77;
+  background: #e2eff8f5;
+  border-color: #c1d7e7;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 .volt-universe .main-product-photo {
-  background: radial-gradient(ellipse at 75% 22%, #e5cef0 0%, transparent 64%), linear-gradient(140deg, #dcd0ed, #e5def1 55%, #d1e9df);
-  border-color: #cbb9df;
-  box-shadow: inset 0 1px 0 #faedff80, 0 22px 50px #62477c0c;
+  background: radial-gradient(ellipse at 75% 22%, #cee2f0 0%, transparent 64%), linear-gradient(140deg, #d0e1ed, #dee9f1 55%, #d1e9df);
+  border-color: #b9cfdf;
+  box-shadow: inset 0 1px 0 #edf8ff80, 0 22px 50px #47667c0c;
 }
 .volt-universe .product-thumbs button {
-  background: #dfd3ee;
-  border-color: #c8b6d9;
+  background: #d3e3ee;
+  border-color: #b6cad9;
 }
 .volt-universe .product-thumbs button.active {
   background: #d1e7dd;
-  border-color: #9880b4;
+  border-color: #809eb4;
 }
 .volt-universe .detail-tag,
 .volt-universe .detail-price > span,
 .volt-universe .detail-notes,
 .volt-universe .business-nudge small {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .detail-price,
 .volt-universe .business-nudge,
 .volt-universe .detail-tabs {
-  border-color: #d3c1df;
+  border-color: #c1d2df;
 }
 .volt-universe .detail-price > strong {
-  color: #4b3063;
+  color: #304e63;
 }
 .volt-universe .compatible-box {
   color: #46695b;
@@ -350,59 +350,59 @@ body {
   color: #3f6050;
 }
 .volt-universe .quantity {
-  background: #e5d9f1;
-  border-color: #cdb9dd;
+  background: #d9e7f1;
+  border-color: #b9cedd;
 }
 .volt-universe .quantity button:hover {
-  color: #61427b;
-  background: #d5c2e6;
+  color: #42637b;
+  background: #c2d7e6;
 }
 .volt-universe .detail-tabs button {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .detail-tabs button.active {
-  color: #5d377b;
-  border-color: #8356aa;
+  color: #375f7b;
+  border-color: #5687aa;
 }
 .volt-universe .spec-table > div:nth-child(odd) {
-  background: #e3d5ef9c;
+  background: #d5e4ef9c;
 }
 .volt-universe .spec-table dt {
-  color: #7f658e;
+  color: #657d8e;
 }
 .volt-universe .spec-table dd {
-  color: #4d335d;
+  color: #334b5d;
 }
 .volt-universe .drawer-overlay {
-  background: #1c0d329c;
+  background: #0d23329c;
 }
 .volt-universe .cart-drawer {
-  color: #36243f;
-  background: linear-gradient(145deg, #eee2f6, #e4dbf1 66%, #dceddf);
-  box-shadow: -18px 0 60px #1d0c343b;
+  color: #24343f;
+  background: linear-gradient(145deg, #e2eef6, #dbe8f1 66%, #dceddf);
+  box-shadow: -18px 0 60px #0c23343b;
 }
 .volt-universe .drawer-heading,
 .volt-universe .cart-line {
-  border-color: #d6c3e3;
+  border-color: #c3d6e3;
 }
 .volt-universe .drawer-summary {
-  background: #e7daef;
-  border-color: #d3bede;
+  background: #dae6ef;
+  border-color: #bed1de;
 }
 .volt-universe .drawer-summary p,
 .volt-universe .view-cart-link {
-  color: #7b6289;
+  color: #627989;
 }
 .volt-universe .cart-line > a {
-  background: linear-gradient(135deg, #ddcbe9, #d9e8df);
-  border-color: #cdb9da;
+  background: linear-gradient(135deg, #cbdce9, #d9e8df);
+  border-color: #b9ccda;
 }
 .volt-universe .cart-line-copy > strong {
-  color: #533566;
+  color: #355266;
 }
 .volt-universe .cart-suggestion {
   color: #445a50;
-  background: linear-gradient(110deg, #d0e9d9, #e2e7e3 65%, #e9d9ed);
+  background: linear-gradient(110deg, #d0e9d9, #e2e7e3 65%, #d9e5ed);
   border-color: #bdd7cc;
 }
 .volt-universe .cart-suggestion small,
@@ -413,33 +413,33 @@ body {
   mix-blend-mode: multiply;
 }
 .volt-universe .order-summary {
-  color: #483254;
-  background: linear-gradient(150deg, #e3d3ef 0%, #e7daed 55%, #dce9e1 100%);
-  border-color: #cdb7dd;
-  box-shadow: 0 18px 48px #6041760c;
+  color: #324654;
+  background: linear-gradient(150deg, #d3e3ef 0%, #dae5ed 55%, #dce9e1 100%);
+  border-color: #b7cddd;
+  box-shadow: 0 18px 48px #4160760c;
 }
 .volt-universe .order-summary > div > span:last-child,
 .volt-universe .order-summary > p,
 .volt-universe .summary-safe {
-  color: #5d466c;
+  color: #465c6c;
 }
 /* Keep inherited olive helper text readable on the pastel purchase surfaces. */
 .volt-universe .field small,
 .volt-universe .checkout-product small {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .summary-total,
 .volt-universe .checkout-product {
-  border-color: #cdb6dc;
+  border-color: #b6ccdc;
 }
 .volt-universe .checkout-step > span {
-  color: #6b4287;
-  background: #dbcaeb;
+  color: #426a87;
+  background: #caddeb;
 }
 .volt-universe .field,
 .volt-universe .finder-form label,
 .volt-universe .consent-label {
-  color: #624977;
+  color: #496477;
 }
 .volt-universe .field input,
 .volt-universe .field select,
@@ -448,15 +448,15 @@ body {
 .volt-universe .filter-group select,
 .volt-universe .catalog-toolbar select,
 .volt-universe .account-panel .field {
-  color: #493256;
-  background: #eee5f5;
-  border-color: #cab5da;
-  caret-color: #664083;
+  color: #324756;
+  background: #e5eef5;
+  border-color: #b5cbda;
+  caret-color: #406783;
 }
 .volt-universe .field input::placeholder,
 .volt-universe .field textarea::placeholder,
 .volt-universe .account-panel .field::placeholder {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .field input:focus,
 .volt-universe .field select:focus,
@@ -464,14 +464,14 @@ body {
 .volt-universe .finder-form select:focus,
 .volt-universe .filter-group select:focus,
 .volt-universe .account-panel .field:focus {
-  border-color: #9470b2;
-  box-shadow: 0 0 0 3px #b597cf26;
+  border-color: #7096b2;
+  box-shadow: 0 0 0 3px #97b8cf26;
 }
 .volt-universe .notice,
 .volt-universe .account-panel .account-notice {
-  color: #655176;
-  background: #e6d9ef;
-  border-color: #cab4dd;
+  color: #516776;
+  background: #d9e6ef;
+  border-color: #b4ccdd;
 }
 .volt-universe .form-error,
 .volt-universe .account-panel .account-notice.is-error {
@@ -493,20 +493,20 @@ body {
 }
 .volt-universe .success-icon {
   color: #487359;
-  background: linear-gradient(140deg, #caebd4, #dbcaf0);
+  background: linear-gradient(140deg, #caebd4, #cae0f0);
 }
 .volt-universe .button-dark,
 .volt-universe .account-panel .button-dark {
-  color: #f1e8fa;
-  background: #48305e;
-  border-color: #48305e;
-  box-shadow: 0 5px 15px #46295813;
+  color: #e8f2fa;
+  background: #304b5e;
+  border-color: #304b5e;
+  box-shadow: 0 5px 15px #29445813;
 }
 .volt-universe .button-dark:hover,
 .volt-universe .account-panel .button-dark:hover:not(:disabled) {
-  color: #f8efff;
-  background: #5b3977;
-  border-color: #5b3977;
+  color: #eff8ff;
+  background: #395d77;
+  border-color: #395d77;
 }
 .volt-universe .button-lime {
   color: #2b4d3d;
@@ -517,123 +517,123 @@ body {
   background: #c9f4d6;
 }
 .volt-universe .button-light {
-  color: #5c3778;
-  background: #e6d5f3;
+  color: #375d78;
+  background: #d5e6f3;
 }
 .volt-universe .account-panel {
-  --account-ink: #3e2851;
-  --account-muted: #5d466c;
+  --account-ink: #284051;
+  --account-muted: #465c6c;
   --account-lime: #c1e9d0;
 }
 .volt-universe .panel,
 .volt-universe .account-panel .panel {
-  background: linear-gradient(140deg, #eae0f4eb, #eee0eeeb 62%, #deebe3eb);
-  border-color: #cfbcdc;
-  box-shadow: 0 12px 42px #6e47700b;
+  background: linear-gradient(140deg, #e0ecf4eb, #e0e8eeeb 62%, #deebe3eb);
+  border-color: #bccfdc;
+  box-shadow: 0 12px 42px #475f700b;
 }
 .volt-universe .account-panel .button:not(.button-dark) {
-  color: #65437d;
-  background: #e4d4f0;
-  border-color: #cdb6dc;
+  color: #43657d;
+  background: #d4e4f0;
+  border-color: #b6ccdc;
 }
 .volt-universe .account-panel .button:not(.button-dark):hover:not(:disabled) {
-  background: #d8c5e9;
+  background: #c5dae9;
 }
 .volt-universe .account-panel .account-tabs {
-  background: #dccbe9;
+  background: #cbdce9;
 }
 .volt-universe .account-panel .account-tabs button {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .account-panel .account-tabs button.is-active {
-  color: #5d3677;
-  background: #ede1f7;
-  box-shadow: 0 2px 8px #5837730c;
+  color: #365c77;
+  background: #e1eef7;
+  box-shadow: 0 2px 8px #375a730c;
 }
 .volt-universe .account-panel .account-divider::before {
-  background: #d1bedd;
+  background: #bed0dd;
 }
 .volt-universe .account-panel .account-divider span {
-  color: #5d466c;
-  background: #eadff2;
+  color: #465c6c;
+  background: #dfeaf2;
 }
 .volt-universe .account-panel .account-icon,
 .volt-universe .account-panel .account-avatar,
 .volt-universe .account-panel .account-empty > span {
-  color: #825d9b;
-  background: #d9c9e9;
+  color: #5d819b;
+  background: #c9dce9;
 }
 .volt-universe .account-panel .account-dot {
-  background: #ab86c4;
+  background: #86aac4;
 }
 .volt-universe .account-panel .account-benefits {
-  color: #eee2f8;
-  background: radial-gradient(ellipse at 95% 0, #644077 0%, transparent 58%), linear-gradient(145deg, #2e173f, #261b3c 66%, #1d3b38);
+  color: #e2eff8;
+  background: radial-gradient(ellipse at 95% 0, #406077 0%, transparent 58%), linear-gradient(145deg, #172e3f, #1b2e3c 66%, #1d3b38);
 }
 .volt-universe .account-panel .account-benefits h2 {
-  color: #f0e6fa;
+  color: #e6f2fa;
 }
 .volt-universe .account-panel .account-benefits > div > p,
 .volt-universe .account-panel .account-benefit p {
-  color: #bfa9cc;
+  color: #a9bdcc;
 }
 .volt-universe .account-panel .account-benefit {
-  border-color: #cbaee122;
+  border-color: #aecce122;
 }
 .volt-universe .account-panel .account-margin-check {
-  color: #eee2f8;
+  color: #e2eff8;
   background:
-    radial-gradient(ellipse at 95% 0, #644077 0%, transparent 58%),
-    linear-gradient(145deg, #2e173f, #261b3c 66%, #1d3b38);
+    radial-gradient(ellipse at 95% 0, #406077 0%, transparent 58%),
+    linear-gradient(145deg, #172e3f, #1b2e3c 66%, #1d3b38);
 }
 .volt-universe .account-panel .account-margin-check dt,
 .volt-universe .account-panel .account-margin-check small {
-  color: #bfa9cc;
+  color: #a9bdcc;
 }
 .volt-universe .account-panel .account-margin-table {
-  background: #f4edf9b3;
-  border-color: #d6c3e3;
+  background: #edf4f9b3;
+  border-color: #c3d6e3;
 }
 .volt-universe .account-panel .account-business-link {
-  color: #4c2b62;
-  background: linear-gradient(140deg, #d2bce9 0%, #ded0ec 48%, #bfe6d5 100%);
+  color: #2b4b62;
+  background: linear-gradient(140deg, #bcd6e9 0%, #d0e0ec 48%, #bfe6d5 100%);
 }
 .volt-universe .account-panel .account-business-link:hover {
-  background: linear-gradient(140deg, #dbc6ef 0%, #e6d6ee 48%, #c9edda 100%);
+  background: linear-gradient(140deg, #c6deef 0%, #d6e4ee 48%, #c9edda 100%);
 }
 .volt-universe .account-panel .account-business-link p {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .account-panel .account-business-cta {
-  border-color: #9d7db72e;
+  border-color: #7d9fb72e;
 }
 .volt-universe .account-panel .account-business-aside {
-  color: #5d3a76;
-  background: linear-gradient(145deg, #deceed, #e9d8ea 54%, #d1e8dc);
-  border-color: #cbb2dc;
+  color: #3a5d76;
+  background: linear-gradient(145deg, #cee0ed, #d8e2ea 54%, #d1e8dc);
+  border-color: #b2cadc;
 }
 .volt-universe .account-panel .account-business-aside > p,
 .volt-universe .account-panel .account-business-aside li,
 .volt-universe .account-panel .account-aside-note {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .account-panel .account-business-aside svg {
-  color: #8c69a4;
+  color: #698ba4;
 }
 .volt-universe .account-panel .account-preview-note {
-  color: #5d466c;
-  background: #e1d4eb;
+  color: #465c6c;
+  background: #d4e1eb;
 }
 .volt-universe .account-panel .account-order,
 .volt-universe .account-panel .account-discount,
 .volt-universe .account-panel .account-application,
 .volt-universe .account-panel .account-admin-order,
 .volt-universe .account-panel .account-aside-note {
-  border-color: #d2bedf;
+  border-color: #bed1df;
 }
 .volt-universe .account-panel .account-badge {
-  color: #5d466c;
-  background: #decee9;
+  color: #465c6c;
+  background: #cedee9;
 }
 .volt-universe .account-panel .account-badge.is-approved,
 .volt-universe .account-panel .account-badge.is-completed {
@@ -651,8 +651,8 @@ body {
   background: #ebcbd9;
 }
 .volt-universe .account-panel .account-status-icon {
-  color: #8c62a8;
-  background: #deceec;
+  color: #628ba8;
+  background: #cee0ec;
 }
 .volt-universe .account-panel .account-status-icon.is-approved {
   color: #47735e;
@@ -667,29 +667,29 @@ body {
 .volt-universe .account-panel .account-admin-order-head span,
 .volt-universe .account-panel .account-admin-order li,
 .volt-universe .account-panel .account-small {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .account-panel .account-security,
 .volt-universe .account-panel .account-logout,
 .volt-universe .account-panel .account-eye,
 .volt-universe .account-panel .account-text-button {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .guide-page-icon,
 .volt-universe .guide-icon {
-  color: #8d65a4;
-  background: #ddcceb;
+  color: #658aa4;
+  background: #ccdeeb;
 }
 .volt-universe .quiz-panel {
-  color: #5b3872;
-  background: linear-gradient(140deg, #e5d5f0, #e9ddeb 60%, #d6e9df);
-  border-color: #cdb7dd;
+  color: #385a72;
+  background: linear-gradient(140deg, #d5e5f0, #dde5eb 60%, #d6e9df);
+  border-color: #b7cddd;
 }
 .volt-universe .quiz-options > button,
 .volt-universe .budget-options button {
-  color: #765489;
-  background: #e5d6ef;
-  border-color: #cbb5da;
+  color: #547389;
+  background: #d6e5ef;
+  border-color: #b5cbda;
 }
 .volt-universe .quiz-options > button.selected {
   color: #4e6c5d;
@@ -697,44 +697,44 @@ body {
   border-color: #a4cab7;
 }
 .volt-universe .budget-options button.selected {
-  color: #f3e7fa;
-  background: #64447b;
-  border-color: #64447b;
+  color: #e7f2fa;
+  background: #44647b;
+  border-color: #44647b;
 }
 .volt-universe .about-hero {
-  color: #452856;
-  background: linear-gradient(125deg, #dec8ef 0%, #eed9eb 48%, #cde8dc 100%);
-  border-color: #cbb2df;
+  color: #284356;
+  background: linear-gradient(125deg, #c8dfef 0%, #d9e5ee 48%, #cde8dc 100%);
+  border-color: #b2ccdf;
 }
 .volt-universe .about-hero h1 > span {
-  color: #9060ac;
+  color: #608cac;
 }
 .volt-universe .about-hero p {
-  color: #5d466c;
+  color: #465c6c;
 }
 .volt-universe .about-values > div,
 .volt-universe .faq-list details {
-  border-color: #d2bbde;
+  border-color: #bbcfde;
 }
 .volt-universe .faq-list details[open] {
-  background: linear-gradient(90deg, #e7d7ef66, transparent);
+  background: linear-gradient(90deg, #d7e5ef66, transparent);
 }
 .volt-universe .empty-state > svg,
 .volt-universe .page-loading {
-  color: #9b77b2;
+  color: #7799b2;
 }
 .volt-universe .site-footer {
-  color: #e8d8f5;
-  background: radial-gradient(ellipse at 96% 0%, #48225b 0%, transparent 60%), linear-gradient(135deg, #22122f, #211632 55%, #162f2b);
-  border-top-color: #cbb0dc29;
+  color: #d8e9f5;
+  background: radial-gradient(ellipse at 96% 0%, #22435b 0%, transparent 60%), linear-gradient(135deg, #12232f, #162632 55%, #162f2b);
+  border-top-color: #b0cadc29;
 }
 .volt-universe .footer-main h3 {
-  color: #eddff5;
+  color: #dfecf5;
 }
 .volt-universe .footer-brand p,
 .volt-universe .footer-main > div:not(.footer-brand) > a,
 .volt-universe .footer-note {
-  color: #b7a0c7;
+  color: #a0b7c7;
 }
 .volt-universe .footer-main > div > a:hover,
 .volt-universe .footer-bottom a:hover {
@@ -742,25 +742,25 @@ body {
 }
 .volt-universe .footer-bottom,
 .volt-universe .footer-brand {
-  border-color: #b899ca23;
+  border-color: #99b6ca23;
 }
 .volt-universe .footer-bottom {
-  color: #ad92c0;
+  color: #92adc0;
 }
 .volt-universe .footer-note .status-dot {
   background: #a3d9b6;
 }
 .volt-universe .toast {
-  color: #f0e2fa;
-  background: #3b2253;
-  border-color: #a580be3b;
-  box-shadow: 0 12px 36px #25103236;
+  color: #e2f0fa;
+  background: #223f53;
+  border-color: #80a4be3b;
+  box-shadow: 0 12px 36px #10243236;
 }
 .volt-universe .toast svg {
   color: #b9e9c6;
 }
 .volt-universe :is(button, a, input, select, textarea, summary):focus-visible {
-  outline-color: #9b7bc3;
+  outline-color: #7ba5c3;
 }
 .volt-universe .site-header :is(button, a, input):focus-visible,
 .volt-universe .site-footer a:focus-visible,
@@ -769,12 +769,12 @@ body {
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .volt-universe .site-header {
-    background: rgba(40, 25, 57, 0.93);
+    background: rgba(25, 44, 57, 0.93);
     -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
   }
   .volt-universe[data-page="home"] .site-header {
-    background: rgba(22, 13, 38, 0.93);
+    background: rgba(13, 28, 38, 0.93);
   }
 }
 @media (max-width: 950px) {
@@ -783,26 +783,26 @@ body {
 @media (max-width: 700px) {
   .volt-universe { --volt-header-height: 141px; }
   .volt-universe .site-header {
-    background: #2c1b3ff7;
-    border-bottom-color: #b592cd27;
+    background: #1b303ff7;
+    border-bottom-color: #92b4cd27;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
   .volt-universe[data-page="home"] .site-header {
-    background: #190f2bf7;
+    background: #0f1f2bf7;
   }
   .volt-universe .mobile-nav {
-    color: #d9c5e8;
-    background: #281838fa;
-    border-top-color: #b78ccb33;
-    box-shadow: 0 -8px 26px #2b154616;
+    color: #c5d9e8;
+    background: #182b38fa;
+    border-top-color: #8cb1cb33;
+    box-shadow: 0 -8px 26px #15324616;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
   .volt-universe .mobile-nav > a,
   .volt-universe .mobile-nav > button {
     min-height: 44px;
-    color: #ba9ccc;
+    color: #9cb8cc;
   }
   .volt-universe .mobile-nav .active {
     color: #c5efce;
@@ -815,9 +815,9 @@ body {
     background: #c0e8cb;
   }
   .volt-universe .catalog-filters.filters-open {
-    color: #523460;
-    background: linear-gradient(160deg, #e8d9f1, #e6d9ea 60%, #d5e6db);
-    box-shadow: -100px 0 0 100vw #21113499;
+    color: #344e60;
+    background: linear-gradient(160deg, #d9e7f1, #d9e3ea 60%, #d5e6db);
+    box-shadow: -100px 0 0 100vw #11253499;
   }
   .volt-universe > .site-atmosphere::before {
     animation-duration: 60s;

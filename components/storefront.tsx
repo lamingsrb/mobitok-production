@@ -108,7 +108,7 @@ import { CategoryTree, DeviceTiles, PRETRAGA_OCISTI, PriceRangeFilter, SpecFilte
 import { SPEC_GROUPS, SPEC_SUBS, brandLabel, facetEntries, facetSpecs, modelLabel, tileKind } from "@/lib/device-tiles";
 import { SPEC_MAX_VALUES } from "@/lib/catalog-specs";
 import { relocatedCategory } from "@/lib/catalog-taxonomy";
-import { SITE_LANGUAGE_COOKIE, siteLinkHref, siteText } from "@/lib/site-content";
+import { SITE_LANGUAGE_COOKIE, SITE_LOGO_KEY, siteLinkHref, siteMediaUrl, siteText } from "@/lib/site-content";
 import { useSiteContent } from "./site-content-context";
 
 const AccountPanel = dynamic(() => import("./account-panel"), {
@@ -155,12 +155,14 @@ function useGrupeMenija() {
   }, [taxonomy, meta]);
 }
 function Logo() {
+  const logo = siteMediaUrl(useSiteContent().brandLogos?.[SITE_LOGO_KEY]);
   return (
     <Link prefetch={false} href="/" className="logo" aria-label="MOBITOK početna">
+      {logo ? <img src={logo} alt="" className="logo-mark" style={{ maxWidth: 155, maxHeight: 40, width: "auto", objectFit: "contain" }} /> :
       <span className="logo-mark mobitok-lockup" aria-hidden="true">
         <span className="mobitok-logo-symbol" />
         <span className="mobitok-logo-wordmark" />
-      </span>
+      </span>}
     </Link>
   );
 }
@@ -4229,10 +4231,13 @@ function Site({ path, children }: StorefrontProps) {
   const toastTotal = toast?.kind === "added" && store.catalogComplete
     ? store.formatPrice(iznosArtikala(resolveCart(store.cart, store.products), store.popust))
     : null;
-  const { preparationText } = useSiteContent();
+  const { preparationText, theme } = useSiteContent();
   const preparationBody = preparationText && siteText(preparationText, language);
   return (
-    <div className="volt-universe" data-page={path.length ? "store" : "home"} data-brand={path[0] === "admin" ? undefined : "mobitok"}>
+    <div className="volt-universe" data-page={path.length ? "store" : "home"} data-brand={path[0] === "admin" ? undefined : "mobitok"}
+      style={theme && path[0] !== "admin" ? ({ "--brand-blue": theme.primary, "--brand-blue-hover": theme.primary,
+        "--brand-navy": theme.primary, "--brand-focus": theme.primary, "--brand-soft": theme.soft,
+        "--lime": theme.soft, "--volt-mint": theme.soft, "--brand-nav": theme.primary } as React.CSSProperties) : undefined}>
       <div className="site-atmosphere" aria-hidden="true" />
       <a className="skip-link" href="#main-content">
         {t("Pređi na sadržaj")}

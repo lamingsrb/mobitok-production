@@ -5,29 +5,29 @@
    Na uzem ekranu telefon i e-mail ostaju u uskoj traci iznad zaglavlja (ContactBar). */
 
 .volt-universe {
-  --nav-strip: #48305f;
-  --nav-strip-deep: #3a2450;
+  --nav-strip: #304b5f;
+  --nav-strip-deep: #243e50;
 }
 
 /* Belo zaglavlje na svim stranama. */
 .volt-universe .site-header,
 .volt-universe[data-page="home"] .site-header {
-  color: #2b203d;
+  color: #20313d;
   background: #ffffff;
   border-bottom: 0;
-  box-shadow: 0 8px 24px #2b163f14;
+  box-shadow: 0 8px 24px #162e3f14;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 .volt-universe .header-main {
-  color: #2b203d;
+  color: #20313d;
 }
 .volt-universe .site-header .icon-button:hover {
-  color: #48305f;
-  background: #f1e8f6;
+  color: #304b5f;
+  background: #e8f0f6;
 }
 .volt-universe .site-header :is(button, a, input):focus-visible {
-  outline-color: #7d55a0;
+  outline-color: #5581a0;
 }
 
 /* Pretraga: sira i jasno uokvirena, sa dugmetom na desnoj strani. */
@@ -35,27 +35,27 @@
   max-width: 640px;
   height: 46px;
   padding-right: 4px;
-  color: #6b587c;
-  background: #f7f3fa;
-  border: 1.5px solid #c9b4da;
+  color: #586d7c;
+  background: #f3f7fa;
+  border: 1.5px solid #b4cada;
   border-radius: 10px;
 }
 .volt-universe .header-search:focus-within {
-  border-color: #7d55a0;
-  box-shadow: 0 0 0 3px #7d55a01f;
+  border-color: #5581a0;
+  box-shadow: 0 0 0 3px #5581a01f;
 }
 .volt-universe .header-search input {
-  color: #2b203d;
+  color: #20313d;
   font-size: 13px;
-  caret-color: #64388d;
+  caret-color: #386a8d;
 }
 .volt-universe .header-search input::placeholder {
-  color: #7a6889;
+  color: #687b89;
 }
 .volt-universe .header-search kbd {
-  color: #6b587c;
+  color: #586d7c;
   background: #ffffff;
-  border-color: #ddd0e8;
+  border-color: #d0dee8;
 }
 .header-search-submit {
   display: grid;
@@ -67,12 +67,12 @@
   border: 0;
   border-radius: 8px;
   color: #ffffff;
-  background: var(--nav-strip, #48305f);
+  background: var(--nav-strip, #304b5f);
   cursor: pointer;
   transition: background-color 0.15s ease;
 }
 .header-search-submit:hover {
-  background: #5e3f7c;
+  background: #3f637c;
 }
 @media (min-width: 701px) {
   /* Dugme na desnoj strani zamenjuje lupu na pocetku polja. */
@@ -100,13 +100,13 @@
   align-items: center;
   gap: 7px;
   min-width: 0;
-  color: #2b203d;
+  color: #20313d;
   text-decoration: none;
   white-space: nowrap;
 }
 .header-contact-item svg {
   flex: none;
-  color: #7d55a0;
+  color: #5581a0;
 }
 .header-contact-item strong {
   min-width: 0;
@@ -117,7 +117,7 @@
 }
 .header-contact-item:hover strong,
 .header-contact-item:focus-visible strong {
-  color: #64388d;
+  color: #386a8d;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -125,50 +125,50 @@
 /* Korpa i brojaci na beloj podlozi. */
 .volt-universe .header-cart {
   color: #ffffff;
-  background: var(--nav-strip, #48305f);
-  box-shadow: 0 6px 16px #48305f33;
+  background: var(--nav-strip, #304b5f);
+  box-shadow: 0 6px 16px #304b5f33;
 }
 .volt-universe .header-cart:hover {
-  background: #5b3c78;
-  box-shadow: 0 8px 20px #48305f40;
+  background: #3c5f78;
+  box-shadow: 0 8px 20px #304b5f40;
 }
 .volt-universe .header-cart:focus-visible {
-  outline-color: #7d55a0;
+  outline-color: #5581a0;
 }
 .volt-universe .header-cart-icon {
-  color: #2b203d;
+  color: #20313d;
   background: #c4efc8;
 }
 .volt-universe .header-cart b {
-  color: #2b203d;
+  color: #20313d;
   background: #c4efc8;
   box-shadow: 0 0 0 2px #ffffff;
 }
 .volt-universe .site-header .count-dot {
   color: #ffffff;
-  background: var(--nav-strip, #48305f);
+  background: var(--nav-strip, #304b5f);
 }
 
 /* Uska kontakt traka (telefon i tablet): svetla, uz belo zaglavlje. */
 .volt-universe .contact-bar {
-  color: #48305f;
-  background: #f6f1fa;
-  border-bottom: 1px solid #e6dcef;
+  color: #304b5f;
+  background: #f1f6fa;
+  border-bottom: 1px solid #dce7ef;
 }
 .volt-universe .contact-bar-icon {
-  color: #48305f;
-  background: #e9ddf3;
+  color: #304b5f;
+  background: #ddeaf3;
   box-shadow: none;
 }
 .volt-universe .contact-bar-label {
-  color: #6b587c;
+  color: #586d7c;
 }
 .volt-universe .contact-bar-item strong {
-  color: #2b203d;
+  color: #20313d;
 }
 .volt-universe a.contact-bar-item:hover strong,
 .volt-universe a.contact-bar-item:focus-visible strong {
-  color: #64388d;
+  color: #386a8d;
 }
 
 /* Traka u boji ispod zaglavlja. Na telefonu je skrivena (globals.css), a meni kategorija
@@ -176,7 +176,7 @@
 @media (min-width: 701px) {
   .volt-universe .nav-wrap {
     color: #ffffff;
-    background: linear-gradient(90deg, var(--nav-strip-deep, #3a2450), var(--nav-strip, #48305f) 55%, #5a3a78);
+    background: linear-gradient(90deg, var(--nav-strip-deep, #243e50), var(--nav-strip, #304b5f) 55%, #3a5e78);
     border-top: 0;
   }
   .volt-universe .nav-wrap.nav-without-strip {
@@ -193,13 +193,13 @@
     padding: 0 18px;
     border: 0;
     border-radius: 0;
-    color: #2b203d;
+    color: #20313d;
     background: #c4efc8;
     font-weight: 750;
   }
   .volt-universe .all-categories:hover,
   .volt-universe .all-categories.active {
-    color: #2b203d;
+    color: #20313d;
     background: #d6f6d8;
   }
   .nav-strip-links {

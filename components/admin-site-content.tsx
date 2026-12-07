@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, ChevronDown, History, LayoutTemplate, LoaderCircle, Plus, RotateCcw } from "lucide-react";
 import {
-  normalizeSiteBrand, siteMediaUrl, SITE_BRAND_LOGO_MAX, SITE_NAV_ITEM_MAX, SITE_SLIDE_MAX,
+  normalizeSiteBrand, siteMediaUrl, SITE_BRAND_LOGO_MAX, SITE_NAV_ITEM_MAX, SITE_SLIDE_MAX, SITE_LOGO_KEY,
   type AdminSiteContent, type SiteBanner, type SiteContent, type SiteMediaUpload, type SiteNavItem,
 } from "@/lib/site-content";
 import { siteContentSchema } from "@/lib/site-content-schema";
@@ -293,10 +293,10 @@ export default function AdminSiteContentPanel({ api, onOpenCatalog, onOpenSettin
   }
 
   const brandKey = normalizeSiteBrand(brandInput);
-  const brandEntries = Object.entries(value.brandLogos ?? {});
+  const brandEntries = Object.entries(value.brandLogos ?? {}).filter(([brand]) => brand !== SITE_LOGO_KEY);
   const brandExists = Object.hasOwn(value.brandLogos ?? {}, brandKey);
   const allowNewBrand = !!brandKey && !brandExists && !["constructor", "prototype"].includes(brandKey) &&
-    brandEntries.length < SITE_BRAND_LOGO_MAX;
+    Object.keys(value.brandLogos ?? {}).length < SITE_BRAND_LOGO_MAX;
   const preparationText = value.preparationText ?? text();
   const seo = value.homeSeo ?? { title: text(), description: text() };
 
@@ -429,6 +429,31 @@ export default function AdminSiteContentPanel({ api, onOpenCatalog, onOpenSettin
                 <SiteImageField label="Dodaj znak brenda" hint="Preporuka 400 × 400 px (1:1)." blocked={uploadBlocked || !allowNewBrand}
                   change={file => chooseImage(file, 600, name => { changeBrand(brandKey, name); setBrandInput(""); })} t={t} />
               </>}
+            </div>
+          </details>
+          <details className="site-editor-row site-editor-more" id="site-editor-logo">
+            <summary><strong>{t("Logo prodavnice")}</strong><ChevronDown size={17} aria-hidden="true" /></summary>
+            <div className="site-editor-row-body">
+              {getImage(value.brandLogos?.[SITE_LOGO_KEY]) && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={getImage(value.brandLogos?.[SITE_LOGO_KEY])} alt={t("Pregled logotipa")} style={{ maxWidth: 240, maxHeight: 120, objectFit: "contain" }} />
+              )}
+              <SiteImageField label="Logo prodavnice" hint="Izaberite vodoravni logo, sa dovoljno prostora oko znaka." name={value.brandLogos?.[SITE_LOGO_KEY]} blocked={uploadBlocked || (!value.brandLogos?.[SITE_LOGO_KEY] && Object.keys(value.brandLogos ?? {}).length >= SITE_BRAND_LOGO_MAX)}
+                change={file => chooseImage(file, 1200, name => changeBrand(SITE_LOGO_KEY, name))} t={t} />
+              <small>{t("Logo se prikazuje u zaglavlju, podnožju i na početnoj. Uklanjanje vraća podrazumevani logo.")}</small>
+            </div>
+          </details>
+          <details className="site-editor-row site-editor-more" id="site-editor-theme">
+            <summary><strong>{t("Boje sajta")}</strong><ChevronDown size={17} aria-hidden="true" /></summary>
+            <div className="site-editor-row-body">
+              <label className="site-editor-field"><span>{t("Glavna boja")}</span>
+                <input type="color" value={value.theme?.primary ?? "#0a4e7f"} onChange={event => change({ ...value, theme: { primary: event.target.value, soft: value.theme?.soft ?? "#d5f2fc" } })} />
+              </label>
+              <label className="site-editor-field"><span>{t("Svetla boja")}</span>
+                <input type="color" value={value.theme?.soft ?? "#d5f2fc"} onChange={event => change({ ...value, theme: { primary: value.theme?.primary ?? "#0a4e7f", soft: event.target.value } })} />
+              </label>
+              <small>{t("Odaberite tamnu glavnu i svetlu pozadinsku boju da tekst ostane čitljiv.")}</small>
+              <button className="button" type="button" onClick={() => { const { theme: _theme, ...rest } = value; change(rest); }}>{t("Vrati podrazumevane boje")}</button>
             </div>
           </details>
         </fieldset>
