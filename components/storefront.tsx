@@ -21,6 +21,7 @@ import ProductCardImage from "@/components/product-card-image";
 import ProductLightbox, { ProductLightboxTrigger } from "@/components/product-lightbox";
 import PaymentMethodPicker from "@/components/payment-method-picker";
 import PaymentSecurityMarks from "@/components/payment-security-marks";
+import { CustomerRequestDraft } from "@/components/customer-request-draft";
 import { clearCheckoutAttempt, readCheckoutAttempt, safePaymentPagePath, saveCheckoutAttempt, type CheckoutAttempt } from "@/components/payment-return-panel";
 import type { CheckoutPayment, PaymentMethod, PaymentMethodOption } from "@/lib/payment-types";
 import { requestWithDeadline } from "@/lib/request-deadline";
@@ -102,7 +103,7 @@ import {
 
 import { getClient } from "@/lib/supabase-browser";
 import { orderPublicSpecs, publicSpecKey } from "@/lib/public-specs";
-import { iznosArtikala, prikazIznosa } from "@/lib/pricing";
+import { iznosArtikala, iznosiRedovaKorpe, prikazIznosa } from "@/lib/pricing";
 import { dostavaZaIznos, ocistiRok, opisDostave } from "@/lib/delivery-terms";
 import ModelPicker from "./model-picker";
 import { CategoryTree, DeviceTiles, PRETRAGA_OCISTI, PriceRangeFilter, SpecFilterGroups, ocistiPretragu } from "./catalog-navigation";
@@ -2505,10 +2506,12 @@ function CartLines() {
   const formatPrice = usePrice();
   const cena = useCena();
   const store = useStore();
+  const stavke = resolveCart(store.cart, store.products);
+  const iznosi = iznosiRedovaKorpe(stavke, store.popust);
   return (
     <div className="cart-lines">
       <section className="cart-group" aria-label="Artikli u korpi" data-testid="cart-group">
-          {resolveCart(store.cart, store.products).map(({ product, quantity }) => (
+          {stavke.map(({ product, quantity }, index) => (
         <div className="cart-line" key={product.id}>
           <Link prefetch={false}
             href={"/proizvod/" + product.slug}
@@ -2524,25 +2527,29 @@ function CartLines() {
             >
               {product.name}
             </Link>
-            <strong>
-              {formatPrice(cena(product.price))}
-            </strong>
             <Availability product={product} />
-            <div className="quantity">
-              <button
-                aria-label={"Smanji količinu: " + product.name}
-                onClick={() => store.setQuantity(product.id, quantity - 1)}
-              >
-                <Minus size={13} />
-              </button>
-              <span>{quantity}</span>
-              <button
-                aria-label={"Povećaj količinu: " + product.name}
-                onClick={() => store.setQuantity(product.id, quantity + 1)}
-                disabled={quantity >= productLimit(product, store.maxOrderQuantity)}
-              >
-                <Plus size={13} />
-              </button>
+            <div className="cart-line-values">
+              <div><span>{store.t("Cena po komadu")}</span><strong>{formatPrice(cena(product.price))}</strong></div>
+              <div>
+                <span>{store.t("Količina")}</span>
+                <div className="quantity">
+                  <button
+                    aria-label={"Smanji količinu: " + product.name}
+                    onClick={() => store.setQuantity(product.id, quantity - 1)}
+                  >
+                    <Minus size={13} />
+                  </button>
+                  <span>{quantity}</span>
+                  <button
+                    aria-label={"Povećaj količinu: " + product.name}
+                    onClick={() => store.setQuantity(product.id, quantity + 1)}
+                    disabled={quantity >= productLimit(product, store.maxOrderQuantity)}
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+              </div>
+              <div><span>{store.t("Ukupno za stavku")}</span><strong data-testid="cart-line-total">{formatPrice(iznosi[index])}</strong></div>
             </div>
           </div>
           <button
@@ -2806,6 +2813,7 @@ function CartPage() {
   // Isto pravilo kao porudzbina: cena 0 ili iznos od praga je besplatna dostava, a uneta
   // cena se odmah sabira u ukupan iznos (feedback 02.12.2026 uvece, video 1).
   const dostava = dostavaZaIznos(store.prodavnica, total);
+  const checkoutBlocked = !store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete, store.language, store.maxOrderQuantity).length > 0;
   return (
     <div className="page-width inner-page">
       <Breadcrumb items={[{ label: "Korpa" }]} />
@@ -2839,9 +2847,9 @@ function CartPage() {
                     : t("Potvrđujemo pri potvrdi porudžbine")}
               </span>
             </div>
-            <div className="summary-total">
+            <div className="summary-total" aria-live="polite">
               {/* Uneta cena dostave je deo porudzbine (obracun u bazi), pa je i u ukupnom iznosu korpe. */}
-              <span>{t("Ukupno")}</span>
+              <span>{t(dostava === null ? "Ukupno artikli" : "Ukupno")}</span>
               <strong data-testid="cart-total">{store.catalogComplete ? formatPrice(total + (dostava ?? 0)) : t("Proveravamo…")}</strong>
             </div>
             {store.popust > 0 && (
@@ -2853,12 +2861,12 @@ function CartPage() {
               </p>
             )}
             <p>
-              Artikle poručujemo od veleprodaje po prijemu porudžbine.{" "}
               {opisDostave(store.prodavnica, formatPrice).tekst}
             </p>
-            <Link href="/placanje" className="button button-dark" aria-disabled={!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete, store.language, store.maxOrderQuantity).length > 0} onClick={(event) => { if (!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete, store.language, store.maxOrderQuantity).length) event.preventDefault(); }}>
-              {t("Nastavi na kupovinu")} <ArrowRight size={18} />
+            <Link href="/placanje" className="button button-dark" aria-disabled={checkoutBlocked} onClick={(event) => { if (checkoutBlocked) event.preventDefault(); }}>
+              {t(store.signedIn ? "Nastavi na kupovinu" : "Kupi bez registracije")} <ArrowRight size={18} />
             </Link>
+            {store.signedIn === false && <p className="cart-sign-in">{t("Već imaš nalog?")} <Link href="/nalog?nastaviKupovinu=1" prefetch={false}>{t("Prijavi se")}</Link></p>}
             <span className="summary-safe">
               <ShieldCheck size={15} /> Pregled i potvrda pre poručivanja
             </span>
@@ -2872,11 +2880,13 @@ function CartPage() {
 }
 function CheckoutItems() {
   const store = useStore();
-  return <section className="checkout-items" aria-label="Artikli u porudžbini">
-    {resolveCart(store.cart, store.products).map(({ product, quantity }) => <div className="checkout-product" key={product.id}>
+  const stavke = resolveCart(store.cart, store.products);
+  const iznosi = iznosiRedovaKorpe(stavke, store.popust);
+  return <section className="checkout-items" aria-label={store.t("Artikli u porudžbini")}>
+    {stavke.map(({ product, quantity }, index) => <div className="checkout-product" key={product.id}>
       <ProductImage product={product} />
-      <span>{product.name}<small>Količina: {quantity}</small></span>
-      <strong>{store.formatPrice(store.cena(product.price) * quantity)}</strong>
+      <span><Link prefetch={false} href={"/proizvod/" + product.slug}>{product.name}</Link><small>{store.t("Količina")}: {quantity}</small></span>
+      <strong>{store.formatPrice(iznosi[index])}</strong>
     </div>)}
   </section>;
 }
@@ -2885,6 +2895,7 @@ function Checkout() {
   const formatPrice = usePrice();
   const store = useStore();
   const { t } = store;
+  const [buyerType, setBuyerType] = useState<"person" | "company">("person");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
   const [methods, setMethods] = useState<PaymentMethodOption[] | null>(null);
   const [methodsError, setMethodsError] = useState(false);
@@ -2974,6 +2985,10 @@ function Checkout() {
       city: form.get("city"),
       postalCode: form.get("postalCode"),
       note: form.get("note") || "",
+      ...(buyerType === "company" ? { billingCompany: {
+        name: String(form.get("companyName") ?? "").trim(),
+        pib: String(form.get("companyPib") ?? "").trim(),
+      } } : {}),
     };
     try {
       if (!methods || !selectedMethod?.available) throw new Error(english ? "Choose an available payment method." : "Izaberi dostupan način plaćanja.");
@@ -3179,6 +3194,18 @@ function Checkout() {
               njom.
             </span>
           </div>
+          {store.signedIn === false && <p className="checkout-sign-in">{t("Već imaš nalog?")} <Link href="/nalog?nastaviKupovinu=1" prefetch={false}>{t("Prijavi se")}</Link></p>}
+          <fieldset className="checkout-buyer" disabled={pending}>
+            <legend>{t("Kupujem kao")}</legend>
+            <div className="checkout-buyer-options">
+              <label><input type="radio" name="buyerType" value="person" checked={buyerType === "person"} onChange={() => setBuyerType("person")} />{t("Fizičko lice")}</label>
+              <label><input type="radio" name="buyerType" value="company" checked={buyerType === "company"} onChange={() => setBuyerType("company")} />{t("Pravno lice")}</label>
+            </div>
+            {buyerType === "company" && <div className="form-grid">
+              <label className="field">{t("Naziv firme")}<input name="companyName" autoComplete="organization" required minLength={2} maxLength={200} /></label>
+              <label className="field">{t("PIB firme")}<input name="companyPib" inputMode="numeric" pattern="[0-9]{9}" title={t("PIB mora imati 9 cifara.")} required minLength={9} maxLength={9} /></label>
+            </div>}
+          </fieldset>
           <div className="form-grid">
             <label className="field">
               Ime
@@ -3649,7 +3676,7 @@ function ObrazacOdustanka() {
   );
 }
 function InfoPage({ kind }: { kind: string }) {
-  const { preparationMode, prodavnicaStanje } = useStore();
+  const { preparationMode, prodavnicaStanje, language } = useStore();
   const uPripremi = preparationMode !== false;
   const prodavnica = useProdavnica();
   const formatPrice = usePrice();
@@ -4044,6 +4071,8 @@ function InfoPage({ kind }: { kind: string }) {
       title: "Povrat i reklamacije.",
       body: (
         <>
+          <CustomerRequestDraft language={language} email={prodavnica.email}
+            companyName={prodavnica.companyName} companyAddress={prodavnica.companyAddress} />
           <h2>Odustanak u roku od 14 dana</h2>
           <p>
             Od kupovine na daljinu možeš odustati u roku od 14 dana od dana

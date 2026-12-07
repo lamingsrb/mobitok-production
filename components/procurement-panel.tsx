@@ -1410,6 +1410,13 @@ function SupplierCard({
             Cenu, valutu i poreski tretman potvrdite sa dobavljačem. Promena
             cenovne osnove isključuje objavu do novog osvežavanja kataloga.
           </p>
+          {source.supplier === "dv" && (
+            <p className="proc-help" id="dv-xml-price-basis">
+              Uvoz koristi polje <code>vpCena</code> iz XML fajla. PDV podešavanje
+              menjajte tek kada Digital Vision potvrdi da li to polje sadrži cenu
+              sa PDV-om ili bez njega. „Moja cena“ na portalu može biti drugačija.
+            </p>
+          )}
           <div className="proc-form-grid">
             {source.supplier === "trig" && (
               <label className="proc-field-full">
@@ -1440,6 +1447,7 @@ function SupplierCard({
               PDV u nabavnoj ceni
               <select
                 name="priceIncludesVat"
+                aria-describedby={source.supplier === "dv" ? "dv-xml-price-basis" : undefined}
                 defaultValue={
                   source.price_includes_vat === null
                     ? ""
@@ -1541,6 +1549,7 @@ function SupplierCatalog({
   source: SupplierOverview;
   api: Api;
 }) {
+  const isDigitalVision = source.supplier === "dv";
   const [catalog, setCatalog] = useState<CatalogPreview | null>(null);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1576,6 +1585,11 @@ function SupplierCatalog({
       ? "—"
       : prikazIznosa(Number(value));
   }
+  const pdvOpis = source.price_includes_vat === null
+    ? "PDV nije potvrđen."
+    : isDigitalVision
+      ? `Podešeno je da se XML cena koristi kao iznos ${source.price_includes_vat ? "sa PDV-om" : "bez PDV-a"}.`
+      : source.price_includes_vat ? "Cena uključuje PDV." : "Cena je bez PDV-a.";
   return (
     <details
       className="proc-supplier-settings proc-catalog-preview"
@@ -1588,8 +1602,13 @@ function SupplierCatalog({
         <ChevronRight size={16} />
       </summary>
       <p className="proc-help">
-        Ovo su podaci dobavljača. Pregled je dostupan i kada artikli još nisu
-        odobreni za prodavnicu.
+        {isDigitalVision ? (
+          <>Cena u ovom pregledu je preuzeta iz polja <code>vpCena</code> u XML fajlu.
+          Može se razlikovati od „Moje cene“ koju vidite na portalu Digital Visiona.</>
+        ) : (
+          <>Ovo su podaci dobavljača. Pregled je dostupan i kada artikli još nisu
+          odobreni za prodavnicu.</>
+        )}
       </p>
       <form
         className="proc-catalog-search"
@@ -1635,11 +1654,7 @@ function SupplierCatalog({
       {source.price_currency && (
         <p className="proc-help">
           Potvrđena valuta: {source.price_currency}.{" "}
-          {source.price_includes_vat === null
-            ? "PDV nije potvrđen."
-            : source.price_includes_vat
-              ? "Cena uključuje PDV."
-              : "Cena je bez PDV-a."}
+          {pdvOpis}
         </p>
       )}
       <div className="proc-catalog-results" aria-busy={busy}>
@@ -1649,7 +1664,7 @@ function SupplierCatalog({
             <code>{item.supplier_sku}</code>
             <div>
               <span>
-                {source.supplier === "trig" ? "Price" : "Nabavna cena"}
+                {source.supplier === "trig" ? "Price" : isDigitalVision ? "vpCena iz XML-a" : "Nabavna cena"}
                 <b>
                   {rawPrice(item.price)}
                   {source.price_currency ? ` ${source.price_currency}` : ""}

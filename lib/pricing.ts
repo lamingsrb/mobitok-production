@@ -154,13 +154,28 @@ export const cenaZaKupca = (osnovna: number, popustProcenat: number): number => 
   return Math.round(osnovna * (1 - p / 100) * 100) / 100;
 };
 
-/** Kao u place_order: popust se primenjuje na zbir artikala i zaokružuje jednom. */
-export function iznosArtikala(
-  stavke: readonly { product: { price: number }; quantity: number }[],
-  popustProcenat: number,
-): number {
-  const zbirPara = stavke.reduce((zbir, { product, quantity }) => zbir + Math.round(product.price * 100) * quantity, 0);
+type CenovnaStavka = { product: { price: number }; quantity: number };
+
+function iznosUzPopust(zbirPara: number, popustProcenat: number): bigint {
   const popust = Math.round(Math.min(60, Math.max(0, popustProcenat || 0)) * 100);
-  const iznosPara = (BigInt(zbirPara) * BigInt(10_000 - popust) + BigInt(5_000)) / BigInt(10_000);
-  return Number(iznosPara) / 100;
+  return (BigInt(zbirPara) * BigInt(10_000 - popust) + BigInt(5_000)) / BigInt(10_000);
+}
+
+/** Kao u place_order: popust se primenjuje na zbir artikala i zaokružuje jednom. */
+export function iznosArtikala(stavke: readonly CenovnaStavka[], popustProcenat: number): number {
+  const zbirPara = stavke.reduce((zbir, { product, quantity }) => zbir + Math.round(product.price * 100) * quantity, 0);
+  return Number(iznosUzPopust(zbirPara, popustProcenat)) / 100;
+}
+
+/** Raspodeli zaokruženje bez menjanja konačnog obračuna porudžbine. */
+export function iznosiRedovaKorpe(stavke: readonly CenovnaStavka[], popustProcenat: number): number[] {
+  let zbirPara = 0;
+  let prethodni = BigInt(0);
+  return stavke.map(({ product, quantity }) => {
+    zbirPara += Math.round(product.price * 100) * quantity;
+    const novi = iznosUzPopust(zbirPara, popustProcenat);
+    const iznos = Number(novi - prethodni) / 100;
+    prethodni = novi;
+    return iznos;
+  });
 }

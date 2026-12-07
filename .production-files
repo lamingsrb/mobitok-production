@@ -65,6 +65,8 @@ components/catalog-admin-panel.tsx
 components/catalog-navigation.tsx
 components/catalog-updates-panel.css
 components/catalog-updates-panel.tsx
+components/customer-request-draft.module.css
+components/customer-request-draft.tsx
 components/home-showcase.css
 components/home-showcase.tsx
 components/home-storefront.tsx

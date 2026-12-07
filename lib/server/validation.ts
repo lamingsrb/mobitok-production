@@ -35,6 +35,11 @@ export const orderSchema = z
           .max(12)
           .regex(/^[\p{L}\d -]+$/u, "Unesite ispravan poštanski broj."),
         note: z.string().trim().max(1000).optional().default(""),
+        // Snapshot of invoice details only. Pricing and access to company discounts still use the account.
+        billingCompany: z.object({
+          name: z.string().trim().min(2, "Unesite naziv firme.").max(200),
+          pib: z.string().trim().regex(/^\d{9}$/, "PIB mora imati 9 cifara."),
+        }).strict().optional(),
       })
       .strict(),
     items: z

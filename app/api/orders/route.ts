@@ -153,7 +153,7 @@ export async function POST(request: Request) {
                 .maybeSingle(),
               admin
                 .from("shop_settings")
-                .select("contact_email,company_name,company_address,delivery_fee,delivery_free_over,delivery_time,preparation_mode")
+                .select("contact_email,company_name,company_address,delivery_fee,delivery_free_over,delivery_time,delivery_courier,preparation_mode")
                 .eq("id", true)
                 .maybeSingle(),
             ]);
@@ -185,6 +185,7 @@ export async function POST(request: Request) {
                 cena: broj(podesavanja?.delivery_fee),
                 besplatnaOd: broj(podesavanja?.delivery_free_over),
                 rok: String(podesavanja?.delivery_time ?? "").trim() || undefined,
+                kurir: String(podesavanja?.delivery_courier ?? "").trim() || undefined,
               },
             }),
           });

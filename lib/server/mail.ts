@@ -194,7 +194,7 @@ export type PodaciPotvrde = {
   prodavac?: { naziv?: string; adresa?: string };
   // Dostava iz podesavanja (cena i prag u RSD). Mejl navodi samo ono sto je
   // vlasnik uneo; bez toga kaze da cenu i rok javljamo pre slanja.
-  dostava?: { cena?: number | null; besplatnaOd?: number | null; rok?: string };
+  dostava?: { cena?: number | null; besplatnaOd?: number | null; rok?: string; kurir?: string };
 };
 
 // Iste recenice kao ekran potvrde porudzbine (storefront.tsx): besplatna dostava
@@ -205,6 +205,7 @@ function dostavaRecenice(p: PodaciPotvrde) {
     : p.dostava?.cena ?? null;
   const prag = p.placanje ? null : p.dostava?.besplatnaOd ?? null;
   const rok = (p.dostava?.rok ?? "").trim().replace(/\.+$/, "");
+  const kurir = (p.dostava?.kurir ?? "").trim().replace(/\.+$/, "");
   const cenaDostave =
     iznos === 0
       ? "Dostava je besplatna."
@@ -221,7 +222,7 @@ function dostavaRecenice(p: PodaciPotvrde) {
         : !rok
           ? "Rok isporuke javljamo ti pre nego što pošiljka krene."
           : "";
-  return [cenaDostave, rok ? `Uobičajen rok isporuke: ${rok}.` : "", javljamo].filter(Boolean);
+  return [cenaDostave, rok ? `Uobičajen rok isporuke: ${rok}.` : "", javljamo, kurir ? `Kurirska služba: ${kurir}.` : ""].filter(Boolean);
 }
 
 // Isti obrazac kao na /povrat-i-reklamacije (ObrazacOdustanka u storefront.tsx),
@@ -280,7 +281,6 @@ export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
     "",
     ...sumeTekst(p),
     "",
-    "Artikal poručujemo od ugovorene veleprodaje čim potvrdimo dostupnost.",
     ...dostava,
     placanje,
     ...(pitanje ? ["", pitanje] : []),
@@ -303,7 +303,7 @@ export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
 ${stavkeHtml(p.items, p.currency)}
 ${sumeHtml(p)}
 </table>
-<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0">Artikal poručujemo od ugovorene veleprodaje čim potvrdimo dostupnost. ${bez(dostava.join(" "))} ${bez(placanje)}</p>
+<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0">${bez([...dostava, placanje].join(" "))}</p>
 ${pitanje ? `<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:12px 0 0">${pitanje}</p>` : ""}
 <p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0">${bez(odustanak.join(" "))} <a href="${bez(postupak)}" style="color:#0066cc">Postupak, povrat i reklamacije</a>.</p>
 <pre style="font-family:inherit;font-size:13px;line-height:1.6;white-space:pre-wrap;background:#ffffff;border:1px solid #e5e5ea;border-radius:12px;padding:16px;margin:16px 0 0;color:#1d1d1f">${bez(obrazac)}</pre>
@@ -367,6 +367,7 @@ export type PodaciObavestenja = {
     city: string;
     postalCode: string;
     note: string;
+    billingCompany?: { name: string; pib: string };
   };
   items: StavkaPotvrde[];
   adminUrl: string;
@@ -387,6 +388,7 @@ export function novaPorudzbina(p: PodaciObavestenja): Omit<Mejl, "to"> {
     `Nova porudžbina ${p.reference}`,
     "",
     `Kupac: ${k.fullName} (${nalog})`,
+    ...(k.billingCompany ? [`Firma: ${k.billingCompany.name}`, `PIB: ${k.billingCompany.pib}`] : []),
     `Telefon: ${k.phone}`,
     `E-mail: ${k.email}`,
     `Adresa: ${adresa}`,
@@ -412,7 +414,7 @@ export function novaPorudzbina(p: PodaciObavestenja): Omit<Mejl, "to"> {
 <p style="font-size:15px;color:#6e6e73;margin:0 0 24px">${p.placanje && poznatIznos(p.placanje.payableTotal) ? "Ukupno za plaćanje" : p.placanje ? "Artikli" : "Ukupno"} ${cena(p.placanje && poznatIznos(p.placanje.payableTotal) ? p.placanje.payableTotal : p.total, p.currency)}</p>
 ${p.placanje ? `<p style="font-size:14px;line-height:1.6">${bez(placanjeRecenica(p.placanje))}</p>` : ""}
 <table style="width:100%;border-collapse:collapse;font-size:15px;margin:0 0 24px">
-${podatak("Kupac", `${k.fullName} (${nalog})`)}${podatak("Telefon", k.phone)}${podatak("E-mail", k.email)}${podatak("Adresa", adresa)}${k.note ? podatak("Napomena", k.note) : ""}
+${podatak("Kupac", `${k.fullName} (${nalog})`)}${k.billingCompany ? podatak("Firma", k.billingCompany.name) + podatak("PIB", k.billingCompany.pib) : ""}${podatak("Telefon", k.phone)}${podatak("E-mail", k.email)}${podatak("Adresa", adresa)}${k.note ? podatak("Napomena", k.note) : ""}
 </table>
 <table style="width:100%;border-collapse:collapse;font-size:15px">
 ${stavkeHtml(p.items, p.currency)}

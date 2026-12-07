@@ -55,6 +55,7 @@ import AdminSiteContentPanel from "./admin-site-content";
 import "./account-panel.css";
 
 type Mode = "account" | "b2b" | "admin";
+const CHECKOUT_SIGN_IN_KEY = "mobitok-checkout-sign-in";
 const adminSections = [
   { id: "procurement", param: "nabavka", title: "Nabavka i dobavljači", icon: Truck },
   { id: "orders", param: "porudzbine", title: "Porudžbine", icon: Package },
@@ -81,7 +82,7 @@ type Order = {
   status: string;
   demo: boolean;
   created_at: string;
-  customer?: { fullName?: string; email?: string };
+  customer?: { fullName?: string; email?: string; billingCompany?: { name: string; pib: string } };
   calculus_export?: CalculusOrderTransfer | null;
   order_items?: {
     product_id: string;
@@ -393,6 +394,19 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     };
   }, [client]);
 
+  // The cart is stored in the browser. After sign-in, resume this checkout on
+  // the same device. Only a fixed local destination is allowed.
+  useEffect(() => {
+    if (mode !== "account" || !session || initializing || view === "recover" || view === "forgot") return;
+    const direct = new URLSearchParams(window.location.search).get("nastaviKupovinu") === "1";
+    let fromGoogle = false;
+    try {
+      fromGoogle = Number(sessionStorage.getItem(CHECKOUT_SIGN_IN_KEY)) > Date.now();
+      sessionStorage.removeItem(CHECKOUT_SIGN_IN_KEY);
+    } catch {}
+    if (direct || fromGoogle) window.location.replace("/placanje");
+  }, [initializing, mode, session, view]);
+
   const api = useCallback(
     async <T,>(path: string, init?: RequestInit, timeoutMs?: number): Promise<T> => {
       try {
@@ -573,6 +587,9 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     setBusy(true);
     setAuthError("");
     try {
+      if (mode === "account" && new URLSearchParams(window.location.search).get("nastaviKupovinu") === "1") {
+        try { sessionStorage.setItem(CHECKOUT_SIGN_IN_KEY, String(Date.now() + 10 * 60 * 1000)); } catch {}
+      }
       const { error } = await requestWithDeadline(() => client.auth.signInWithOAuth({
         provider: "google",
         options: {
@@ -1850,6 +1867,9 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                           </div>
                           <OrderAmount order={order} />
                         </div>
+                        {order.customer?.billingCompany?.name && order.customer.billingCompany.pib && (
+                          <p className="account-preview-note"><strong>{order.customer.billingCompany.name}</strong> · PIB {order.customer.billingCompany.pib}</p>
+                        )}
                         <div className="account-preview-note"><OrderPaymentInfo order={order} /></div>
                         {bankProcessingRequired(order) && (
                           <p className="account-preview-note">Otkazivanje i povraćaj sredstava zahtevaju posebnu bankarsku obradu.</p>
