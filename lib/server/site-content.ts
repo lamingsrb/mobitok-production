@@ -1,7 +1,7 @@
 import { revalidateTag, unstable_cache } from "next/cache";
 import { cache } from "react";
 import { requestWithDeadline } from "../request-deadline";
-import { DEFAULT_SITE_CONTENT, type AdminSiteContent, type SiteContent } from "../site-content";
+import { DEFAULT_SITE_CONTENT, isOrderQuantityLimit, type AdminSiteContent, type SiteContent } from "../site-content";
 import { siteContentSchema } from "../site-content-schema";
 import { configuredSupabaseUrl } from "../supabase-config";
 import { getAdminClient, HttpError } from "./supabase";
@@ -9,23 +9,43 @@ import { getAdminClient, HttpError } from "./supabase";
 const CACHE_TAG = "published-site-content";
 const NO_STORE = { "Cache-Control": "no-store" };
 
-async function readPublicSiteContent(): Promise<SiteContent> {
+async function fetchPublicSiteContent(): Promise<unknown> {
   const origin = configuredSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NODE_ENV);
   const apiKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!origin || !apiKey) return DEFAULT_SITE_CONTENT;
+  if (!origin || !apiKey) throw new Error("Public site content is not configured");
+  const response = await fetch(`${origin}/rest/v1/site_content?select=content&limit=1`, {
+    headers: { apikey: apiKey, Accept: "application/json" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(2_000),
+  });
+  if (!response.ok) throw new Error("Public site content is unavailable");
+  const rows: unknown = await response.json();
+  if (!Array.isArray(rows)) throw new Error("Invalid public site content response");
+  if (!rows.length) return null;
+  if (!rows[0] || typeof rows[0] !== "object" || !("content" in rows[0])) throw new Error("Invalid site content row");
+  return rows[0].content;
+}
 
+async function readPublicSiteContent(): Promise<SiteContent> {
   try {
-    const response = await fetch(`${origin}/rest/v1/site_content?select=content&limit=1`, {
-      headers: { apikey: apiKey, Accept: "application/json" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(2_000),
-    });
-    if (!response.ok) return DEFAULT_SITE_CONTENT;
-    const rows = await response.json();
-    const result = siteContentSchema.safeParse(Array.isArray(rows) ? rows[0]?.content : undefined);
+    const result = siteContentSchema.safeParse(await fetchPublicSiteContent());
     return result.success ? result.data : DEFAULT_SITE_CONTENT;
   } catch {
     return DEFAULT_SITE_CONTENT;
+  }
+}
+
+/** Checkout must use the latest saved limit, even while a browser has an older page open. */
+export async function readCheckoutQuantityLimit(): Promise<number | undefined> {
+  try {
+    const content = await fetchPublicSiteContent();
+    if (content === null) return undefined;
+    if (typeof content !== "object" || !content || Array.isArray(content)) throw new Error("Invalid site content");
+    if (!("maxOrderQuantity" in content)) return undefined;
+    if (!isOrderQuantityLimit(content.maxOrderQuantity)) throw new Error("Invalid order quantity limit");
+    return content.maxOrderQuantity;
+  } catch {
+    throw new HttpError(503, "Ograničenje količine trenutno nije dostupno. Pokušajte ponovo.");
   }
 }
 

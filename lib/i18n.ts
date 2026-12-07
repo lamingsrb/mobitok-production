@@ -338,6 +338,13 @@ const EN: Record<string, string> = {
   // Putanja na informativnim stranama (sam tekst tih strana ostaje na srpskom)
   "Vodič za dobar izbor": "Buying guide",
   "Dostava i plaćanje": "Delivery and payment",
+  "Količina pri poručivanju": "Order quantity",
+  "Najviše komada po artiklu": "Maximum units per item",
+  "Podrazumevano ograničenje": "Default limit",
+  "Potvrđena zaliha uvek ograničava broj komada. Kada tačan broj nije poznat, podrazumevano je najviše 5 komada, a veće količine treba potvrditi pre slanja.": "Confirmed stock always limits the number of units. When the exact quantity is unknown, the default is up to 5 units. Confirm larger quantities before dispatch.",
+  "Za veću količinu potvrđujemo dostupnost pre slanja.": "We confirm availability for larger quantities before dispatch.",
+  "Porudžbinu šaljemo kurirskom službom. Dostupne načine plaćanja biraš pri poručivanju.": "We send your order by courier. Choose an available payment method at checkout.",
+  "{artikal}: smanji količinu na {broj} ili manje.": "{artikal}: reduce the quantity to {broj} or fewer.",
   "Tehnologija koja se uklapa u tvoj svet.": "Technology that fits your world.",
   "Istraži MOBITOK": "Explore MOBITOK",
   "Još kategorija": "More categories",

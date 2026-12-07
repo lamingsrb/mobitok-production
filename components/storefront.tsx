@@ -109,7 +109,7 @@ import { CategoryTree, DeviceTiles, PRETRAGA_OCISTI, PriceRangeFilter, SpecFilte
 import { SPEC_GROUPS, SPEC_SUBS, brandLabel, facetEntries, facetSpecs, modelLabel, tileKind } from "@/lib/device-tiles";
 import { SPEC_MAX_VALUES } from "@/lib/catalog-specs";
 import { relocatedCategory } from "@/lib/catalog-taxonomy";
-import { SITE_LANGUAGE_COOKIE, SITE_LOGO_KEY, siteLinkHref, siteMediaUrl, siteText } from "@/lib/site-content";
+import { AVAILABILITY_ONLY_DEFAULT, SITE_LANGUAGE_COOKIE, SITE_LOGO_KEY, siteLinkHref, siteMediaUrl, siteText, usesAvailabilityOnlyLimit } from "@/lib/site-content";
 import { useSiteContent } from "./site-content-context";
 
 const AccountPanel = dynamic(() => import("./account-panel"), {
@@ -222,13 +222,16 @@ function OrderJourney({ compact = false }: { compact?: boolean }) {
 
 function CartReadiness() {
   const store = useStore();
-  const issues = cartIssues(store.cart, store.products, store.catalogComplete, store.language);
+  const issues = cartIssues(store.cart, store.products, store.catalogComplete, store.language, store.maxOrderQuantity);
   if (!store.catalogComplete) return <div className="cart-readiness" role="status">
     <div>{store.catalogLoading ? <LoaderCircle className="spin" size={18} /> : <Info size={18} />}<strong>{store.catalogLoading ? "Učitavamo artikle iz tvoje korpe…" : "Katalog trenutno nije potpuno dostupan"}</strong></div>
     <p>Tvoj izbor je sačuvan. Dostupnost i ukupan iznos potvrdićemo kada završimo proveru.</p>
     {!store.catalogLoading && <button type="button" onClick={() => void store.refreshCatalog()}><RotateCcw size={15} />Pokušaj ponovo</button>}
   </div>;
-  if (!issues.length && !store.catalogError) return null;
+  if (!issues.length && !store.catalogError) {
+    const trebaPotvrda = resolveCart(store.cart, store.products).some(line => line.quantity > AVAILABILITY_ONLY_DEFAULT && usesAvailabilityOnlyLimit(line.product));
+    return trebaPotvrda ? <div className="cart-readiness" role="status"><p>{store.t("Za veću količinu potvrđujemo dostupnost pre slanja.")}</p></div> : null;
+  }
   return <div className="cart-readiness" role="status">
     <div><Info size={18} /><strong>{issues.length ? "Proveri svoj izbor" : "Katalog čeka osvežavanje"}</strong></div>
     {issues.length ? <ul>{issues.map((issue) => <li key={issue.id}>{issue.message}{!store.products.some((product) => product.id === issue.id) && <button type="button" onClick={() => store.setQuantity(issue.id, 0)}>Ukloni artikal</button>}</li>)}</ul> : <p>Dostupnost iz poslednjeg pregleda nije potvrda rezervacije.</p>}
@@ -241,12 +244,12 @@ export function ProductCard({ product }: { product: Product }) {
   const taxonomy = useTaxonomy();
   const formatPrice = usePrice();
   const cena = useCena();
-  const { add, cart, setQuantity, favorites, toggleFavorite, popust, preparationMode, formatEur } =
+  const { add, cart, setQuantity, maxOrderQuantity, favorites, toggleFavorite, popust, preparationMode, formatEur } =
     useStore();
   const uPripremi = preparationMode !== false;
   const inCart = cart.find((line) => line.productId === product.id);
   const quantity = inCart ? inCart.quantity : 0;
-  const limit = productLimit(product);
+  const limit = productLimit(product, maxOrderQuantity);
   return (
     <article
       className="product-card"
@@ -2118,9 +2121,10 @@ function ProductPage({ slug }: { slug: string }) {
   const touchX = useRef<number | null>(null);
   if (!product) return <div className="page-width inner-page"><div className="empty-state"><Package size={40} /><h1>{trazenje === "traje" ? "Učitavamo proizvod…" : trazenje === "nema" ? "Proizvod trenutno ne možemo da učitamo." : "Ovaj artikal trenutno nije u ponudi."}</h1>{trazenje === "nema" && <button className="button button-dark" onClick={() => void dovuci()}>Pokušaj ponovo</button>}<Link prefetch={false} href="/katalog" className="button button-dark">Pogledaj katalog <ArrowRight size={18} /></Link></div></div>;
   const gallery = Array.from(new Set([product.image, ...product.images]));
-  const limit = productLimit(product);
+  const limit = productLimit(product, store.maxOrderQuantity);
   const inCart = store.cart.find((line) => line.productId === product.id)?.quantity || 0;
   const remaining = Math.max(0, limit - inCart);
+  const selectedQuantity = Math.min(quantity, Math.max(1, remaining));
   // Kruzno listanje: sa poslednje ide na prvu i obrnuto.
   const showImage = (korak: number) =>
     setImageIndex(
@@ -2321,50 +2325,43 @@ function ProductPage({ slug }: { slug: string }) {
           </div> : <div className="detail-price"><strong>Cena će biti objavljena uskoro</strong></div>}
           <div className="product-availability-panel">
             <Availability product={product} detailed />
-            <p>{store.preparationMode === false
-              ? "Artikal poručujemo od dobavljača čim tvoja porudžbina stigne. Stanje proveravamo pre potvrde; dodavanje u korpu ne rezerviše zalihu."
-              : "Pripremamo prodavnicu. Katalog možeš da razgledaš, a poručivanje će biti dostupno posle otvaranja."}</p>
+            {store.preparationMode !== false && (
+              <p>Pripremamo prodavnicu. Katalog možeš da razgledaš, a poručivanje će biti dostupno posle otvaranja.</p>
+            )}
           </div>
-          {product.devices.length > 0 && (
-            <div className="compatible-box">
-              <ShieldCheck size={22} />
-              <div>
-                <strong>Kompatibilnost</strong>
-                <p>
-                  {product.deviceBrand} · {product.devices.join(", ")}
-                </p>
-              </div>
-            </div>
-          )}
           {store.preparationMode === false && product.price > 0 && <div className="detail-add-row">
             <div className="quantity">
               <button
-                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                onClick={() => setQuantity(Math.max(1, selectedQuantity - 1))}
                 aria-label="Smanji količinu"
-                disabled={quantity <= 1}
+                disabled={selectedQuantity <= 1}
               >
                 <Minus size={15} />
               </button>
-              <span aria-label="Količina">{quantity}</span>
+              <span aria-label="Količina">{selectedQuantity}</span>
               <button
-                onClick={() => setQuantity((q) => Math.min(remaining, q + 1))}
+                onClick={() => setQuantity(Math.min(remaining, selectedQuantity + 1))}
                 aria-label="Povećaj količinu"
-                disabled={quantity >= remaining}
+                disabled={selectedQuantity >= remaining}
               >
                 <Plus size={15} />
               </button>
             </div>
             <button
               className="button button-dark"
-              disabled={!remaining || quantity > remaining}
+              disabled={!remaining}
               onClick={() => {
-                store.add(product.id, quantity);
+                store.add(product.id, selectedQuantity);
+                setQuantity(1);
                 store.setCartOpen(true);
               }}
             >
               <ShoppingBag size={19} /> {limit ? remaining ? "Dodaj u korpu" : "Dostupna količina je u korpi" : "Trenutno nedostupno"} <ArrowRight size={19} />
             </button>
           </div>}
+          {store.preparationMode === false && remaining > 0 && inCart + selectedQuantity > AVAILABILITY_ONLY_DEFAULT && usesAvailabilityOnlyLimit(product) && (
+            <p className="detail-quantity-note" role="status">{t("Za veću količinu potvrđujemo dostupnost pre slanja.")}</p>
+          )}
           {store.preparationMode === false && <div className="detail-notes">
             <span>
               <CheckCircle2 size={17} /> Kupovina bez registracije
@@ -2458,8 +2455,7 @@ function ProductPage({ slug }: { slug: string }) {
             <>
               <h2>Kako ovaj artikal stiže do tebe.</h2>
               <p>
-                Artikal poručujemo od veleprodaje čim primimo tvoju porudžbinu,
-                a šaljemo ga kurirskom službom. Dostupne načine plaćanja biraš pri poručivanju.{" "}
+                {t("Porudžbinu šaljemo kurirskom službom. Dostupne načine plaćanja biraš pri poručivanju.")}{" "}
                 {opisDostave(store.prodavnica, formatPrice).tekst} Od kupovine
                 možeš odustati u roku od 14 dana od prijema.
               </p>
@@ -2543,7 +2539,7 @@ function CartLines() {
               <button
                 aria-label={"Povećaj količinu: " + product.name}
                 onClick={() => store.setQuantity(product.id, quantity + 1)}
-                disabled={quantity >= productLimit(product)}
+                disabled={quantity >= productLimit(product, store.maxOrderQuantity)}
               >
                 <Plus size={13} />
               </button>
@@ -2784,8 +2780,8 @@ function CartDrawer() {
             <Link
               href="/placanje"
               className="button button-dark"
-              aria-disabled={!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete).length > 0}
-              onClick={(event) => { if (!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete).length) event.preventDefault(); else store.setCartOpen(false); }}
+              aria-disabled={!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete, store.language, store.maxOrderQuantity).length > 0}
+              onClick={(event) => { if (!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete, store.language, store.maxOrderQuantity).length) event.preventDefault(); else store.setCartOpen(false); }}
             >
               {t("Nastavi na kupovinu")} <ArrowRight size={18} />
             </Link>
@@ -2860,7 +2856,7 @@ function CartPage() {
               Artikle poručujemo od veleprodaje po prijemu porudžbine.{" "}
               {opisDostave(store.prodavnica, formatPrice).tekst}
             </p>
-            <Link href="/placanje" className="button button-dark" aria-disabled={!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete).length > 0} onClick={(event) => { if (!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete).length) event.preventDefault(); }}>
+            <Link href="/placanje" className="button button-dark" aria-disabled={!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete, store.language, store.maxOrderQuantity).length > 0} onClick={(event) => { if (!store.catalogComplete || cartIssues(store.cart, store.products, store.catalogComplete, store.language, store.maxOrderQuantity).length) event.preventDefault(); }}>
               {t("Nastavi na kupovinu")} <ArrowRight size={18} />
             </Link>
             <span className="summary-safe">
@@ -2955,7 +2951,7 @@ function Checkout() {
     if (requestId.current.key) clearCheckoutAttempt(requestId.current.key);
     requestId.current = { key: "", signature: "" };
   }
-  const issues = cartIssues(store.cart, store.products, store.catalogComplete);
+  const issues = cartIssues(store.cart, store.products, store.catalogComplete, store.language, store.maxOrderQuantity);
   const total = iznosArtikala(resolveCart(store.cart, store.products), store.popust);
   // Rok iz podesavanja bez zavrsne tacke; recenice u pregledu i potvrdi je dodaju.
   const rok = ocistiRok(store.prodavnica.deliveryTime);
@@ -2985,7 +2981,7 @@ function Checkout() {
       const latest = await store.refreshCatalog();
       controller.signal.throwIfAborted();
       if (!latest) throw new Error("Ne možemo da proverimo aktuelni katalog. Tvoja korpa je sačuvana — pokušaj ponovo.");
-      const currentIssues = cartIssues(store.cart, latest);
+      const currentIssues = cartIssues(store.cart, latest, true, store.language, store.maxOrderQuantity);
       if (currentIssues.length) throw new Error("Dostupnost se promenila. Vrati se na korpu i proveri označene artikle.");
       const refreshedTotal = iznosArtikala(resolveCart(store.cart, latest), store.popust);
       if (refreshedTotal !== total) throw new Error("Cena u katalogu je ažurirana. Proveri novi iznos u pregledu i ponovo potvrdi svoj izbor.");

@@ -22,6 +22,8 @@ import { mergeTaxonomy } from "@/lib/taxonomy-merge";
 import type { Taxonomy } from "@/lib/catalog-admin-types";
 import { getClient } from "@/lib/supabase-browser";
 import { cenaZaKupca, prikazIznosa, type Buyer } from "@/lib/pricing";
+import { orderableQuantity, ORDER_QUANTITY_CEILING } from "@/lib/site-content";
+import { useSiteContent } from "./site-content-context";
 type Line = { productId: string; quantity: number };
 type Store = {
   // Ogranicen kes poznatih artikala, ne ceo katalog. Puni se onim sto je kupac
@@ -47,6 +49,7 @@ type Store = {
   dismissSuggestion: (id: string) => void;
   add: (id: string, quantity?: number) => void;
   setQuantity: (id: string, q: number) => void;
+  maxOrderQuantity: number | undefined;
   toggleFavorite: (id: string) => void;
   view: (id: string) => void;
   clear: () => void;
@@ -139,22 +142,16 @@ export const resolveCart = (cart: Line[], catalog: Product[]) =>
     .filter((line): line is Line & { product: Product } => !!line.product);
 
 // Lager dobavljaca je snimak, nikad rezervacija.
-export const productLimit = (product: Product) => {
-  if (product.availability === "unavailable") return 0;
-  // Dok dostupnost nije potvrdjena, artikal se ne dodaje u korpu.
-  if (product.availability !== "available") return 0;
-  if (!Number.isFinite(product.stock)) return 0;
-  return Math.max(0, Math.min(20, Math.floor(product.stock)));
-};
+export const productLimit = (product: Product, cap?: number) => orderableQuantity(product, cap);
 
-export const cartIssues = (cart: Line[], catalog: Product[], complete = true, language: Language = "sr") =>
+export const cartIssues = (cart: Line[], catalog: Product[], complete = true, language: Language = "sr", cap?: number) =>
   cart.flatMap((line) => {
     const product = catalog.find((item) => item.id === line.productId);
     if (!product) return complete ? [{ id: line.productId, message: "Artikal više nije u ponudi. Ukloni ga iz korpe." }] : [];
-    const limit = productLimit(product);
+    const limit = productLimit(product, cap);
     // Kupac ne vidi "proveru dostupnosti" (feedback 02.12.2026 uvece): artikal koji se ne moze poruciti nije dostupan.
     if (!limit) return [{ id: line.productId, message: translate("{artikal}: trenutno nije dostupan.", language).replace("{artikal}", () => product.name) }];
-    if (line.quantity > limit) return [{ id: line.productId, message: `${product.name}: smanji količinu na ${limit} ili manje.` }];
+    if (line.quantity > limit) return [{ id: line.productId, message: translate("{artikal}: smanji količinu na {broj} ili manje.", language).replace("{broj}", String(limit)).replace("{artikal}", () => product.name) }];
     return [];
   });
 
@@ -166,6 +163,7 @@ export function mergeCatalogProduct(stari: Product | undefined, stigao: Product)
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const { maxOrderQuantity } = useSiteContent();
   // Katalog ima blizu 25.000 artikala od dva dobavljaca i nema razloga da ijedan
   // pregledac to povlaci. Sortiranje, filtriranje i pretragu radi baza, koja za
   // to ima indekse, a ovde ostaje samo kes onoga sto je kupac video.
@@ -586,14 +584,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (preparationMode !== false) return;
     const product = poznati.current.get(id);
     if (!Number.isFinite(quantity)) return;
-    const limit = product ? productLimit(product) : 0;
+    const limit = product ? productLimit(product, maxOrderQuantity) : 0;
     if (!limit) { setToast({ kind: "unavailable" }); return; }
     const requested = Math.max(1, Math.floor(quantity));
     setCart((c) =>
       c.some((l) => l.productId === id)
         ? c.map((l) =>
             l.productId === id
-              ? { ...l, quantity: Math.min(limit, l.quantity + requested) }
+              ? { ...l, quantity: Math.max(l.quantity, Math.min(limit, l.quantity + requested)) }
               : l,
           )
         : [
@@ -602,11 +600,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ],
     );
     setToast({ kind: "added" });
-  }, [preparationMode]);
+  }, [preparationMode, maxOrderQuantity]);
   const setQuantity = useCallback((id: string, q: number) => {
     if (!Number.isFinite(q)) return;
     const product = poznati.current.get(id);
-    const limit = product ? productLimit(product) : 0;
+    const limit = product ? productLimit(product, maxOrderQuantity) : 0;
     setCart((c) => {
       const current = c.find((line) => line.productId === id)?.quantity || 0;
       if (q > current && (!limit || q > limit)) return c;
@@ -614,11 +612,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ? c.filter((l) => l.productId !== id)
         : c.map((l) =>
             l.productId === id
-              ? { ...l, quantity: Math.max(1, Math.min(20, Math.floor(q))) }
+              ? { ...l, quantity: Math.max(1, Math.min(ORDER_QUANTITY_CEILING, Math.floor(q))) }
               : l,
           );
     });
-  }, []);
+  }, [maxOrderQuantity]);
   const toggleFavorite = useCallback(
     (id: string) =>
       setFavorites((f) => (f.includes(id) ? f.filter((v) => v !== id) : [...f, id])),
@@ -656,6 +654,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       dismissSuggestion,
       add,
       setQuantity,
+      maxOrderQuantity,
       toggleFavorite,
       view,
       clear,
@@ -683,7 +682,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [
       products, meta, catalogEpoch, ensureProducts, mergeProducts, catalogLoading, catalogComplete,
       catalogError, refreshCatalog, cart, favorites, recent, dismissedSuggestions,
-      dismissSuggestion, add, setQuantity, toggleFavorite, view, clear, toast, cartOpen,
+      dismissSuggestion, add, setQuantity, maxOrderQuantity, toggleFavorite, view, clear, toast, cartOpen,
       hydrated, signedIn, currency, language, t, taxonomy, formatPrice, formatEur, cena, popust, vrstaKupca,
       prodavnica, prodavnicaStanje, preparationMode, refreshPreparationMode,
     ],

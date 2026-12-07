@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, ChevronDown, History, LayoutTemplate, LoaderCircle, Plus, RotateCcw } from "lucide-react";
 import {
   normalizeSiteBrand, siteMediaUrl, SITE_BRAND_LOGO_MAX, SITE_NAV_ITEM_MAX, SITE_SLIDE_MAX, SITE_LOGO_KEY,
+  ORDER_QUANTITY_CEILING,
   type AdminSiteContent, type SiteBanner, type SiteContent, type SiteMediaUpload, type SiteNavItem,
 } from "@/lib/site-content";
 import { siteContentSchema } from "@/lib/site-content-schema";
@@ -379,6 +380,21 @@ export default function AdminSiteContentPanel({ api, onOpenCatalog, onOpenSettin
                 ...value, newest: { ...value.newest, count: Number(event.target.value) as 8 | 12 | 16 },
               })}>{[8, 12, 16].map(count => <option key={count} value={count}>{count}</option>)}</select>
             </label>
+          </section>
+
+          <section aria-labelledby="site-editor-order-limit">
+            <div className="site-editor-section-heading"><h3 id="site-editor-order-limit">{t("Količina pri poručivanju")}</h3></div>
+            <label className="site-editor-field">
+              <span>{t("Najviše komada po artiklu")}</span>
+              <select value={value.maxOrderQuantity ?? ""} aria-describedby="site-editor-order-limit-help"
+                onChange={event => change({ ...value, maxOrderQuantity: event.target.value ? Number(event.target.value) : undefined })}>
+                <option value="">{t("Podrazumevano ograničenje")}</option>
+                {Array.from({ length: ORDER_QUANTITY_CEILING }, (_, index) => index + 1).map(quantity => (
+                  <option key={quantity} value={quantity}>{quantity}</option>
+                ))}
+              </select>
+            </label>
+            <small id="site-editor-order-limit-help">{t("Potvrđena zaliha uvek ograničava broj komada. Kada tačan broj nije poznat, podrazumevano je najviše 5 komada, a veće količine treba potvrditi pre slanja.")}</small>
           </section>
 
           <section aria-labelledby="site-editor-slogan">

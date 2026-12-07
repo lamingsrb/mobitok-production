@@ -31,7 +31,29 @@ export type SiteContent = {
   homeSeo?: { title: SiteText; description: SiteText };
   brandLogos?: Record<string, string>;
   theme?: { primary: string; soft: string };
+  maxOrderQuantity?: number;
 };
+
+// Existing checkout and order storage accept 1–20 pieces per line.
+export const ORDER_QUANTITY_CEILING = 20;
+export const AVAILABILITY_ONLY_DEFAULT = 5;
+
+export function isOrderQuantityLimit(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= ORDER_QUANTITY_CEILING;
+}
+
+/** These feeds mark availability. The published five is a shop limit, not a physical count. */
+export function usesAvailabilityOnlyLimit(product: { supplier?: string; stock: number }) {
+  return product.stock === AVAILABILITY_ONLY_DEFAULT &&
+    (product.supplier === "trig" || product.supplier === "msmobile" || product.supplier === "dv");
+}
+
+export function orderableQuantity(product: { supplier?: string; stock: number; availability?: string }, configured?: number) {
+  if (product.availability !== "available" || !Number.isFinite(product.stock) || product.stock <= 0) return 0;
+  const cap = isOrderQuantityLimit(configured) ? configured : ORDER_QUANTITY_CEILING;
+  if (configured !== undefined && usesAvailabilityOnlyLimit(product)) return cap;
+  return Math.min(cap, Math.floor(product.stock));
+}
 export type SiteMediaUsage = {
   files: number;
   bytes: number;

@@ -2283,6 +2283,12 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 .detail-add-row .button > svg:last-child {
   margin-left: auto;
 }
+.detail-quantity-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
 .detail-notes {
   display: flex;
   flex-direction: column;

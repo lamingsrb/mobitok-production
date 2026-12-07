@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  isSiteMediaName, normalizeSiteBrand, SITE_BRAND_LOGO_MAX, SITE_NAV_ITEM_MAX, SITE_SLIDE_MAX,
+  isSiteMediaName, normalizeSiteBrand, ORDER_QUANTITY_CEILING, SITE_BRAND_LOGO_MAX, SITE_NAV_ITEM_MAX, SITE_SLIDE_MAX,
 } from "./site-content";
 
 const object = z.strictObject;
@@ -91,6 +91,7 @@ export const siteContentSchema = object({
   brandLogos: z.record(brandKey, mediaName)
     .refine((logos) => Object.keys(logos).length <= SITE_BRAND_LOGO_MAX, `Dodajte najviše ${SITE_BRAND_LOGO_MAX} znakova brenda.`).optional(),
   theme: theme.optional(),
+  maxOrderQuantity: z.number().int().min(1).max(ORDER_QUANTITY_CEILING).optional(),
 }).superRefine((content, context) => {
   const banners = [...content.slides, content.sideBanners.left, content.sideBanners.right];
   if (new Set(banners.map((item) => item.id)).size !== banners.length) {

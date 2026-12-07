@@ -17,6 +17,9 @@ import { loadPaymentAccessSecret, loadRaiffeisenConfig } from "@/lib/server/paym
 import { capabilityForCheckout, checkoutPaymentMethods, newPaymentNonce, PAYMENT_TERMS_VERSION, paymentDatabaseError, setPaymentCookie } from "@/lib/server/payments";
 import type { CheckoutPayment } from "@/lib/payment-types";
 import { preparationMode } from "@/lib/server/shop-mode";
+import { readCheckoutQuantityLimit } from "@/lib/server/site-content";
+import { catalogItems } from "@/lib/server/catalog-search";
+import { AVAILABILITY_ONLY_DEFAULT, orderableQuantity } from "@/lib/site-content";
 
 export const runtime = "nodejs";
 
@@ -72,6 +75,17 @@ export async function POST(request: Request) {
       throw new HttpError(409, "Korpa ili način plaćanja su promenjeni. Proverite prethodnu porudžbinu.");
     if (!existing) {
       if (await preparationMode()) throw new HttpError(409, "Prodavnica je u pripremi. Poručivanje još nije dostupno.");
+      const limit = await readCheckoutQuantityLimit();
+      if (limit !== undefined && items.some(({ quantity }) => quantity > limit))
+        throw new HttpError(409, `Najviše ${limit} komada jednog artikla po porudžbini. Smanjite količinu u korpi.`);
+      const largerLines = items.filter(({ quantity }) => quantity > AVAILABILITY_ONLY_DEFAULT);
+      if (largerLines.length) {
+        const offers = new Map((await catalogItems(db, largerLines.map(item => item.productId))).map(product => [product.id, product]));
+        if (largerLines.some(item => {
+          const offer = offers.get(item.productId);
+          return !offer || item.quantity > orderableQuantity(offer, limit);
+        })) throw new HttpError(409, "Tražena količina više nije dostupna. Proverite količinu u korpi.");
+      }
       if (online && !(await checkoutPaymentMethods()).some(method => method.id === body.paymentMethod && method.available))
         throw new HttpError(409, "Izabrani način plaćanja trenutno nije dostupan.");
     }
