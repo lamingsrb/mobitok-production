@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "./supabase";
-import { readFeed, probeFeed, type SupplierSource } from "./supplier-feed";
+import { FeedError, readFeed, probeFeed, type SupplierSource } from "./supplier-feed";
 import { backgroundFeedTimeoutMs, SupplierFeedBudgetError } from "./supplier-feed-budget";
 import { publishSupplierCatalog } from "./catalog-publish";
 import { sourceStageBatches } from "./source-stage-batches";
@@ -27,6 +27,27 @@ const ROK_MS=240_000;
 // (rezerva): feed, upis i objava moraju da stanu u maxDuration.
 const START_OBJAVE_MS=150_000,START_REZERVE_MS=120_000;
 const pauza=(ms:number)=>new Promise(r=>setTimeout(r,ms));
+// Retry only a transient 3G download failure, once, inside the existing lease.
+// Never retry 4xx, malformed/oversized documents or validation failures. Both
+// attempts precede all staging writes; reserve the same time for commit.
+export async function readBackgroundFeed(source: SupplierSource, deadline: number) {
+  try {
+    return await readFeed(source, backgroundFeedTimeoutMs(source.supplier, deadline));
+  } catch (error) {
+    const transient = error instanceof FeedError &&
+      (/^Feed nije odgovorio u \d+ ms\.$/.test(error.message) || /^Feed vratio HTTP 5\d\d\./.test(error.message));
+    if (source.supplier !== "trig" || !transient) throw error;
+    // Avoid issuing a second request when it cannot have a normal download
+    // window while leaving the required staging/commit reserve.
+    let timeout: number | undefined;
+    try { timeout = backgroundFeedTimeoutMs(source.supplier, deadline); }
+    catch (budgetError) {
+      if (budgetError instanceof SupplierFeedBudgetError) throw error;
+      throw budgetError;
+    }
+    return readFeed(source, timeout);
+  }
+}
 // Greska sa SQLSTATE ili PGRST kodom dolazi iz baze, pa je transakcija sigurno vracena. Bez koda
 // (prekid veze, timeout API gateway-a) upis moze i dalje da radi i da se uspesno zavrsi.
 const odgovorBaze=(code:unknown)=>typeof code==="string"&&(/^[0-9A-Z]{5}$/.test(code)||code.startsWith("PGRST"));
@@ -134,7 +155,7 @@ export const syncSupplier = async(supplier:string,rok=Date.now()+ROK_MS):Promise
     // is acquired. Once leased, edits are blocked; fetch that protected snapshot.
     const leasedSource=await loadSource(db,supplier);
     if(!leasedSource.enabled||!leasedSource.url)throw new Error("Izvor je u međuvremenu isključen ili nema adresu. Preuzimanje nije pokrenuto.");
-    const {items,skipped}=await readFeed(leasedSource, backgroundFeedTimeoutMs(leasedSource.supplier, rok));
+    const {items,skipped}=await readBackgroundFeed(leasedSource, rok);
     if(skipped > items.length * .1) throw new Error("Previše neispravnih zapisa. Prethodni katalog je sačuvan.");
     const stagingRows=items.map(item=>({run_id:runId,supplier_sku:item.supplier_sku,payload:item}));
     for(const rows of sourceStageBatches(stagingRows)){

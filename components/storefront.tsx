@@ -1,5 +1,6 @@
 "use client";
 import { resolveCatalogLocation } from "@/lib/catalog-layout";
+import { izvuciUredjajImena } from "@/lib/server/device-extract";
 
 import {
   useCallback,
@@ -2583,12 +2584,20 @@ function CartSuggestion() {
   const lines = resolveCart(cart, products);
   const osnova = lines[lines.length - 1]?.product;
   const podkategorija = osnova?.subcategory || "";
-  // Samo u korpi uz telefon ide maska ili staklo za taj model.
+  // Samo u korpi uz telefon ili tablet ide maska ili staklo za taj model.
   const telefonUKorpi = podkategorija === "telefoni";
-  const dopuna = telefonUKorpi ? "maske" : DOPUNA[podkategorija];
-  const vezanZaModel = telefonUKorpi || VEZANO_ZA_MODEL.includes(podkategorija);
-  const model = vezanZaModel ? osnova?.devices[0] || "" : "";
-  const brendUredjaja = vezanZaModel ? osnova?.deviceBrand || "" : "";
+  const tabletUKorpi = podkategorija === "tableti";
+  const dopuna = telefonUKorpi ? "maske" : tabletUKorpi ? "maske-tableti" : DOPUNA[podkategorija];
+  const vezanZaModel = telefonUKorpi || tabletUKorpi || VEZANO_ZA_MODEL.includes(podkategorija);
+  // Tableti u trenutnom katalogu nemaju upisan model. Izdvajamo samo Samsung
+  // Galaxy Tab iz naziva, istim pravilom koje koristi objava maski i stakala.
+  // Nejasan model ili druga marka ne daje predlog pogrešne opreme.
+  const tablet = tabletUKorpi && osnova && /\b(?:samsung|galaxy)\b/i.test(osnova.name) && /\btab\s*[as]\d/i.test(osnova.name)
+    ? izvuciUredjajImena(osnova.name) : null;
+  const tabletModel = tablet?.deviceBrand === "Samsung" && tablet.devices.length === 1 && /^Tab [AS]\d/i.test(tablet.devices[0])
+    ? tablet.devices[0] : "";
+  const model = vezanZaModel ? (tabletUKorpi ? tabletModel : osnova?.devices[0] || "") : "";
+  const brendUredjaja = vezanZaModel ? (tabletUKorpi ? (tabletModel ? "Samsung" : "") : osnova?.deviceBrand || "") : "";
   const bezPredloga = !osnova || !podkategorija || podkategorija === "razno" || (vezanZaModel && (!model || !brendUredjaja));
   const slobodan = (p: Product) =>
     productLimit(p) > 0 && !dismissedSuggestions.includes(p.id) && !cart.some((l) => l.productId === p.id)
@@ -2602,10 +2611,10 @@ function CartSuggestion() {
     preskoci: bezPredloga,
   });
   const izPara = par.items.find(slobodan);
-  // Kad nema dopune, telefon dobija staklo za isti model, a oprema drugu stavku iste vrste.
+  // Kad nema maske, telefon ili tablet dobija staklo za isti model.
   const slicni = useCatalog({
     kategorija: osnova?.category,
-    podkategorija: telefonUKorpi ? "stakla" : podkategorija,
+    podkategorija: telefonUKorpi ? "stakla" : tabletUKorpi ? "stakla-tableti" : podkategorija,
     model,
     brendUredjaja,
     velicina: 12,
@@ -2809,7 +2818,6 @@ function CartPage() {
       {store.cart.length ? (
         <div className="cart-page-grid">
           <div>
-            <OrderJourney />
             <CartReadiness />
             <CartLines />
             <CartSuggestion />
