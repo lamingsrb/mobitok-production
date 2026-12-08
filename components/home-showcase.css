@@ -91,16 +91,21 @@
 .home-slide {
   grid-area: 1 / 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 32px 40px 60px;
   color: var(--ton-ink);
   background: var(--ton-bg);
   overflow-wrap: anywhere;
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.5s ease, visibility 0s linear 0.5s;
+}
+.home-slide-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 32px 40px 60px;
+  color: inherit;
+  text-decoration: none;
 }
 .home-slide.is-active {
   opacity: 1;
@@ -180,13 +185,11 @@
   text-decoration: none;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
-.home-slide-button:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 8px 18px #162e3f2e;
-}
-.home-slide-button:focus-visible {
-  outline: 2px solid var(--ton-ink);
-  outline-offset: 3px;
+@media (hover: hover) {
+  .home-slide-link:hover .home-slide-button {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 18px #162e3f2e;
+  }
 }
 .home-slide-shots {
   position: relative;
@@ -293,7 +296,7 @@
   outline: 2px solid #5581a0;
   outline-offset: 2px;
 }
-.home-hero .home-banner-image-link:focus-visible {
+.home-hero :is(.home-slide-link, .home-banner-image-link):focus-visible {
   outline-offset: -4px;
 }
 
@@ -514,7 +517,7 @@
   .home-hero-track {
     min-height: 380px;
   }
-  .home-slide {
+  .home-slide-link {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(min-content, 1fr);
     align-items: start;
@@ -595,7 +598,7 @@
   .home-signoff-logo {
     transition: none;
   }
-  .home-slide-button:hover,
+  .home-slide-link:hover .home-slide-button,
   .home-signoff-logo:hover {
     transform: none;
   }

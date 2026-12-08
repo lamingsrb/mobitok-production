@@ -55,6 +55,7 @@ function HeroSlide({ slide, index, total, active, load }: { slide: SiteBanner; i
   const alt = siteText(slide.alt, language);
   const eyebrow = siteText(slide.eyebrow, language);
   const description = siteText(slide.description, language);
+  const button = siteText(slide.button, language);
   // Artikli udarne grupe stizu tek kad je baner na redu, pa pocetna ne trazi sve grupe odjednom.
   const artikli = useCatalog({ kategorija: slide.products.category, podkategorija: slide.products.subcategory ?? "", velicina: 3, sort: "newest", preskoci: !load || slide.mode !== "products" });
   return (
@@ -72,14 +73,14 @@ function HeroSlide({ slide, index, total, active, load }: { slide: SiteBanner; i
           {load && <BannerPicture banner={slide} alt={alt} active={active} />}
         </Link>
       ) : (
-        <>
+        <Link prefetch={false} href={href} className="home-slide-link" aria-label={button || bannerName(slide, language)}>
           <div className="home-slide-copy">
             {eyebrow && <span className="home-slide-label">{eyebrow}</span>}
             <h2>{siteText(slide.title, language)}</h2>
             {description && <p>{description}</p>}
-            <Link prefetch={false} href={href} className="home-slide-button">
-              {siteText(slide.button, language)} <ArrowRight size={16} aria-hidden="true" />
-            </Link>
+            <span className="home-slide-button">
+              {button} <ArrowRight size={16} aria-hidden="true" />
+            </span>
           </div>
           {slide.mode === "image-text" ? (
             <div className="home-slide-custom">{load && <BannerPicture banner={slide} alt={alt} active={active} />}</div>
@@ -92,7 +93,7 @@ function HeroSlide({ slide, index, total, active, load }: { slide: SiteBanner; i
               ))}
             </div>
           )}
-        </>
+        </Link>
       )}
     </div>
   );
