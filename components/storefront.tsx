@@ -1207,6 +1207,7 @@ function Footer() {
       </div>
       <div className="footer-bottom page-width">
         <span>© 2026 MOBITOK</span>
+        <span>{t("Izrada sajta:")} <a href="https://bizflowai.io/?utm_source=mobitok&utm_medium=footer&utm_campaign=creator_credit" rel="sponsored nofollow">BizFlowAI</a></span>
         {/* Link ka administraciji je uklonjen iz podnozja (pregled 18.10.2026);
             /admin i dalje radi za administratore, a zastita je na serveru. */}
         <div>

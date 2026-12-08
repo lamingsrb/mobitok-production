@@ -355,6 +355,7 @@ const EN: Record<string, string> = {
   "Isključivo onlajn prodaja — adresa sedišta nije maloprodajni objekat.": "Online sales only. The registered address is not a retail store.",
   "Povrat i reklamacije": "Returns and complaints",
   "Privatnost": "Privacy",
+  "Izrada sajta:": "Website by:",
   "Uslovi korišćenja": "Terms of use",
   "Podrška": "Support",
   "Naša priča": "Our story",
