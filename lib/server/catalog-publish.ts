@@ -293,6 +293,12 @@ export async function publishSupplierCatalog(db:SupabaseClient,supplier:string,o
     const message=typeof error==="object"&&error!==null&&"message" in error?String(error.message):"";
     if(message.includes("PUBLICATION_BUSY")||message.includes("PUBLICATION_LEASE_LOST")){busy=true;return summary("busy");}
     if(message.includes("PUBLICATION_CAPACITY"))return await yieldPublication("capacity");
+    if(message.includes("PUBLICATION_CONFIG_CHANGED")){
+      // A second settings save can invalidate a snapshot between any two
+      // batches. Release it so the next slice starts with the latest settings.
+      await releasePublication(true);
+      return summary("in_progress","CONFIGURATION_CHANGED");
+    }
     const code=sqlError(error)?(error as {code:string}).code:"";
     if(["57014","55P03","40001","40P01"].includes(code)){
       // Ovaj RPC je vracen, a ranije potvrdjeni paketi ostaju na trajnom kursoru.

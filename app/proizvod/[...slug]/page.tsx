@@ -8,7 +8,9 @@ import { getAdminClient } from "@/lib/server/supabase";
 // Vidljivost i SEO proizvoda proveravaju se pri svakom zahtevu, bez ISR rezervnog prikaza.
 export const dynamic = "force-dynamic";
 
-type RouteProps = { params: Promise<{ slug: string }> };
+// Uvozni SKU može sadržati kosu crtu. Zadrži originalni slug i javnu adresu,
+// pa pre upita bazi ponovo spoji segmente koje je ruter razdvojio.
+type RouteProps = { params: Promise<{ slug: string[] }> };
 const artikalIzBaze = cache(async (slug: string) => {
   try {
     const items = await catalogItems(getAdminClient(), [slug]);
@@ -19,8 +21,8 @@ const artikalIzBaze = cache(async (slug: string) => {
 });
 
 export async function generateMetadata({ params }: RouteProps): Promise<Metadata> {
-  const { slug } = await params;
-  const artikal = (await artikalIzBaze(slug)).data;
+  const { slug: segments } = await params;
+  const artikal = (await artikalIzBaze(segments.join("/"))).data;
   if (!artikal) return { title: "Artikal", robots: { index: false, follow: false } };
   let naziv = artikal.name;
   try {
@@ -32,7 +34,8 @@ export async function generateMetadata({ params }: RouteProps): Promise<Metadata
 }
 
 export default async function ProductPage({ params }: RouteProps) {
-  const { slug } = await params;
+  const { slug: segments } = await params;
+  const slug = segments.join("/");
   const { data, failed } = await artikalIzBaze(slug);
   if (failed) throw new Error("Katalog trenutno nije dostupan.");
   if (!data) notFound();

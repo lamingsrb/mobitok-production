@@ -45,7 +45,7 @@ app/page.tsx
 app/placanje/[id]/page.tsx
 app/placanje/page.tsx
 app/placanje/provera/page.tsx
-app/proizvod/[slug]/page.tsx
+app/proizvod/[...slug]/page.tsx
 app/robots.ts
 app/sitemap.ts
 app/storefront-brand.css
@@ -118,6 +118,7 @@ lib/i18n.ts
 lib/in-flight-read.ts
 lib/payment-types.ts
 lib/pricing.ts
+lib/product-href.ts
 lib/public-specs.ts
 lib/request-deadline.ts
 lib/server/bank-transfer-qr.ts

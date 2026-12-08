@@ -15,6 +15,7 @@ import {
   SetStateAction,
 } from "react";
 import Link from "next/link";
+import { productHref } from "@/lib/product-href";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import ProductCardImage from "@/components/product-card-image";
@@ -197,36 +198,20 @@ function Availability({ product, detailed = false }: { product: Product; detaile
   if (naStanju && !detailed) return null;
   const potvrda = naStanju && product.stockConfirmationRequired === true;
   return (
-    <div className={naStanju ? "availability availability-available" : "availability availability-unavailable"} data-testid="availability" data-status={status}>
+    <div className={"availability" + (potvrda ? " availability-confirmation" : naStanju ? " availability-available" : " availability-unavailable")} data-testid="availability" data-status={status}>
       <span className="availability-dot" aria-hidden="true" />
       <span>{t(potvrda ? "Dostupnost potvrđujemo pre slanja" : naStanju ? "Na stanju" : "Trenutno nedostupno")}</span>
     </div>
   );
 }
 
-function OrderJourney({ compact = false }: { compact?: boolean }) {
-  const store = useStore();
-  if (!resolveCart(store.cart, store.products).length) return null;
-  return (
-    <section className={"order-journey " + (compact ? "is-compact" : "")} aria-label="Kako pripremamo tvoj izbor">
-      <div className="order-journey-icon"><Package size={23} /></div>
-      <div>
-        <span className="eyebrow">JEDNA KORPA. JEDAN PREGLED.</span>
-        <h2>Sve za tvoj izbor na jednom mestu.</h2>
-        <p>Potvrđuješ jednu porudžbinu, a naš tim proverava i priprema svaki artikal. Rok i način isporuke potvrđuju se posebno.</p>
-        {!compact && <div className="order-journey-steps"><span><b>01</b> Tvoj izbor</span><ChevronRight size={15} /><span><b>02</b> Provera i priprema</span><ChevronRight size={15} /><span><b>03</b> Potvrda detalja</span></div>}
-      </div>
-    </section>
-  );
-}
-
-function CartReadiness() {
+function CartReadiness({ locked = false }: { locked?: boolean }) {
   const store = useStore();
   const issues = cartIssues(store.cart, store.products, store.catalogComplete, store.language, store.maxOrderQuantity);
   if (!store.catalogComplete) return <div className="cart-readiness" role="status">
     <div>{store.catalogLoading ? <LoaderCircle className="spin" size={18} /> : <Info size={18} />}<strong>{store.catalogLoading ? "Učitavamo artikle iz tvoje korpe…" : "Katalog trenutno nije potpuno dostupan"}</strong></div>
     <p>Tvoj izbor je sačuvan. Dostupnost i ukupan iznos potvrdićemo kada završimo proveru.</p>
-    {!store.catalogLoading && <button type="button" onClick={() => void store.refreshCatalog()}><RotateCcw size={15} />Pokušaj ponovo</button>}
+    {!store.catalogLoading && <button type="button" disabled={locked} onClick={() => void store.refreshCatalog()}><RotateCcw size={15} />Pokušaj ponovo</button>}
   </div>;
   if (!issues.length && !store.catalogError) {
     const stavke = resolveCart(store.cart, store.products);
@@ -236,8 +221,8 @@ function CartReadiness() {
   }
   return <div className="cart-readiness" role="status">
     <div><Info size={18} /><strong>{issues.length ? "Proveri svoj izbor" : "Katalog čeka osvežavanje"}</strong></div>
-    {issues.length ? <ul>{issues.map((issue) => <li key={issue.id}>{issue.message}{!store.products.some((product) => product.id === issue.id) && <button type="button" onClick={() => store.setQuantity(issue.id, 0)}>Ukloni artikal</button>}</li>)}</ul> : <p>Dostupnost iz poslednjeg pregleda nije potvrda rezervacije.</p>}
-    <button type="button" onClick={() => void store.refreshCatalog()} disabled={store.catalogLoading}><RotateCcw size={15} /> {store.catalogLoading ? "Proveravamo…" : "Proveri dostupnost ponovo"}</button>
+    {issues.length ? <ul>{issues.map((issue) => <li key={issue.id}>{issue.message}{!store.products.some((product) => product.id === issue.id) && <button type="button" disabled={locked} onClick={() => store.setQuantity(issue.id, 0)}>Ukloni artikal</button>}</li>)}</ul> : <p>Dostupnost iz poslednjeg pregleda nije potvrda rezervacije.</p>}
+    <button type="button" onClick={() => void store.refreshCatalog()} disabled={locked || store.catalogLoading}><RotateCcw size={15} /> {store.catalogLoading ? "Proveravamo…" : "Proveri dostupnost ponovo"}</button>
   </div>;
 }
 
@@ -259,7 +244,7 @@ export function ProductCard({ product }: { product: Product }) {
       data-product-id={product.id}
     >
       <div className="product-visual">
-        <Link prefetch={false} href={"/proizvod/" + product.slug} className="product-image-link">
+        <Link prefetch={false} href={productHref(product.slug)} className="product-image-link">
           <ProductCardImage product={product} />
         </Link>
         {/* Oznaka je nasa podkategorija; sirova vrsta artikla od dobavljaca je
@@ -289,7 +274,7 @@ export function ProductCard({ product }: { product: Product }) {
             fill={favorites.includes(product.id) ? "currentColor" : "none"}
           />
         </button>
-        <Link prefetch={false} className="quick-view" href={"/proizvod/" + product.slug}>
+        <Link prefetch={false} className="quick-view" href={productHref(product.slug)}>
           Pogledaj detalje <ArrowUpRight size={15} />
         </Link>
       </div>
@@ -297,10 +282,10 @@ export function ProductCard({ product }: { product: Product }) {
         <span className="product-brand">
           {product.brand || t(taxonomy.categoryName(product.category))}
         </span>
-        <Link prefetch={false} href={"/proizvod/" + product.slug} className="product-name">
+        <Link prefetch={false} href={productHref(product.slug)} className="product-name">
           {product.name}
         </Link>
-        <Availability product={product} />
+        <Availability product={product} detailed />
         <div className="product-bottom">
           {!uPripremi ? <div>
             <strong>
@@ -1008,7 +993,7 @@ function Header() {
                     <Link prefetch={false}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => setFocused(false)}
-                      href={"/proizvod/" + p.slug}
+                      href={productHref(p.slug)}
                       key={p.id}
                     >
                       <ProductImage product={p} />
@@ -2228,7 +2213,7 @@ function ProductPage({ slug }: { slug: string }) {
               width={800}
               height={800}
               priority
-              sizes="(max-width:700px) 90vw, 440px"
+              sizes="(max-width:480px) 90vw, (max-width:700px) 440px, (max-width:1450px) 49vw, 665px"
             />
             <ProductLightboxTrigger label={t("Uvećaj fotografiju")} onOpen={() => setUvecano(true)} />
             {gallery.length > 1 && (
@@ -2503,7 +2488,7 @@ function EmptyCart() {
     </div>
   );
 }
-function CartLines() {
+function CartLines({ locked = false, explicitRemoval = false }: { locked?: boolean; explicitRemoval?: boolean }) {
   const formatPrice = usePrice();
   const cena = useCena();
   const store = useStore();
@@ -2511,11 +2496,11 @@ function CartLines() {
   const iznosi = iznosiRedovaKorpe(stavke, store.popust);
   return (
     <div className="cart-lines">
-      <section className="cart-group" aria-label="Artikli u korpi" data-testid="cart-group">
+      <section className="cart-group" aria-label={store.t("Artikli u korpi")} data-testid="cart-group">
           {stavke.map(({ product, quantity }, index) => (
         <div className="cart-line" key={product.id}>
           <Link prefetch={false}
-            href={"/proizvod/" + product.slug}
+            href={productHref(product.slug)}
             onClick={() => store.setCartOpen(false)}
           >
             <ProductImage product={product} />
@@ -2523,7 +2508,7 @@ function CartLines() {
           <div className="cart-line-copy">
             <span className="product-brand">{product.brand}</span>
             <Link prefetch={false}
-              href={"/proizvod/" + product.slug}
+              href={productHref(product.slug)}
               onClick={() => store.setCartOpen(false)}
             >
               {product.name}
@@ -2535,16 +2520,19 @@ function CartLines() {
                 <span>{store.t("Količina")}</span>
                 <div className="quantity">
                   <button
-                    aria-label={"Smanji količinu: " + product.name}
+                    type="button"
+                    aria-label={store.t("Smanji količinu: {artikal}").replace("{artikal}", () => product.name)}
                     onClick={() => store.setQuantity(product.id, quantity - 1)}
+                    disabled={locked}
                   >
                     <Minus size={13} />
                   </button>
                   <span>{quantity}</span>
                   <button
-                    aria-label={"Povećaj količinu: " + product.name}
+                    type="button"
+                    aria-label={store.t("Povećaj količinu: {artikal}").replace("{artikal}", () => product.name)}
                     onClick={() => store.setQuantity(product.id, quantity + 1)}
-                    disabled={quantity >= productLimit(product, store.maxOrderQuantity)}
+                    disabled={locked || quantity >= productLimit(product, store.maxOrderQuantity)}
                   >
                     <Plus size={13} />
                   </button>
@@ -2554,15 +2542,44 @@ function CartLines() {
             </div>
           </div>
           <button
-            className="remove-line"
-            aria-label={"Ukloni: " + product.name}
+            type="button"
+            className={"remove-line" + (explicitRemoval ? " remove-line-labeled" : "")}
+            aria-label={store.t("Ukloni: {artikal}").replace("{artikal}", () => product.name)}
             onClick={() => store.setQuantity(product.id, 0)}
+            disabled={locked}
           >
-            <X size={16} />
+            <X size={16} aria-hidden="true" />{explicitRemoval && store.t("Ukloni")}
           </button>
         </div>
           ))}
       </section>
+    </div>
+  );
+}
+
+function ClearCartButton({ locked = false }: { locked?: boolean }) {
+  const { clear, t } = useStore();
+  const [confirm, setConfirm] = useState(false);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const resetButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirm) confirmButton.current?.focus();
+  }, [confirm]);
+  return (
+    <div className="cart-clear-actions">
+      <button ref={resetButton} type="button" className="cart-clear-action" disabled={locked} hidden={confirm} onClick={() => setConfirm(true)}>
+        {t("Isprazni korpu")}
+      </button>
+      {confirm && (
+        <div className="cart-clear-confirm" role="group" aria-label={t("Potvrda pražnjenja korpe")}>
+          <p>{t("Ukloniti sve artikle iz korpe?")}</p>
+          <button ref={confirmButton} type="button" className="cart-clear-action" disabled={locked} onClick={clear}>{t("Da, isprazni korpu")}</button>
+          <button type="button" className="cart-clear-action cart-clear-cancel" disabled={locked} onClick={() => {
+            setConfirm(false);
+            requestAnimationFrame(() => resetButton.current?.focus());
+          }}>{t("Odustani")}</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -2724,9 +2741,9 @@ function CartDrawer() {
       >
         <div className="drawer-heading">
           <div>
-            <span className="eyebrow">{uPripremi ? "MOBITOK JE U PRIPREMI" : "DOBAR IZBOR."}</span>
+            {uPripremi && <span className="eyebrow">MOBITOK JE U PRIPREMI</span>}
             <h2 id="cart-title">
-              Tvoja korpa{" "}
+              {t("Tvoja korpa")}{" "}
               <span>({uPripremi ? 0 : store.cart.reduce((s, l) => s + l.quantity, 0)})</span>
             </h2>
           </div>
@@ -2752,10 +2769,8 @@ function CartDrawer() {
             </div>
           ) : store.cart.length ? (
             <>
-              <OrderJourney compact />
               <CartReadiness />
               <CartLines />
-              <CartSuggestion />
             </>
           ) : (
             <div
@@ -2798,7 +2813,7 @@ function CartDrawer() {
               className="view-cart-link"
               onClick={() => store.setCartOpen(false)}
             >
-              Pregledaj svoju korpu
+              {t("Pregledaj svoju korpu")}
             </Link>
           </div>
         )}
@@ -2820,13 +2835,14 @@ function CartPage() {
       <Breadcrumb items={[{ label: "Korpa" }]} />
       <div className="page-title">
         <span className="eyebrow">NA KORAK OD DOBROG IZBORA</span>
-        <h1>Tvoja korpa.</h1>
+        <h1>{t("Tvoja korpa")}.</h1>
       </div>
       {store.cart.length ? (
         <div className="cart-page-grid">
           <div>
             <CartReadiness />
-            <CartLines />
+            <CartLines explicitRemoval />
+            <ClearCartButton />
             <CartSuggestion />
             <Link prefetch={false} href="/katalog" className="text-link">
               <ArrowLeft size={17} /> Nastavi istraživanje
@@ -2879,19 +2895,6 @@ function CartPage() {
     </div>
   );
 }
-function CheckoutItems() {
-  const store = useStore();
-  const stavke = resolveCart(store.cart, store.products);
-  const iznosi = iznosiRedovaKorpe(stavke, store.popust);
-  return <section className="checkout-items" aria-label={store.t("Artikli u porudžbini")}>
-    {stavke.map(({ product, quantity }, index) => <div className="checkout-product" key={product.id}>
-      <ProductImage product={product} />
-      <span><Link prefetch={false} href={"/proizvod/" + product.slug}>{product.name}</Link><small>{store.t("Količina")}: {quantity}</small></span>
-      <strong>{store.formatPrice(iznosi[index])}</strong>
-    </div>)}
-  </section>;
-}
-
 function Checkout() {
   const formatPrice = usePrice();
   const store = useStore();
@@ -3171,36 +3174,17 @@ function Checkout() {
       <Breadcrumb
         items={[{ label: "Korpa", href: "/korpa" }, { label: "Kupovina" }]}
       />
-      <div className="page-title">
-        <span className="eyebrow">JEDNOSTAVNO, OD POČETKA DO KRAJA</span>
-        <h1>Još par detalja.</h1>
-        <p>
-          {store.signedIn
-            ? "Ostavi podatke za isporuku i izaberi način plaćanja."
-            : "Kupovina bez registracije: ostavi podatke za isporuku i izaberi način plaćanja."}
-        </p>
+      <div className="page-title checkout-page-title">
+        <h1>{t("Tvoja korpa")}</h1>
       </div>
-      <details className="mobile-order-preview">
-        <summary><ShoppingBag size={20} /><span>Tvoj izbor <small>{store.cart.reduce((sum, line) => sum + line.quantity, 0)} kom. u korpi</small></span><strong>{store.catalogComplete ? formatPrice(total) : "Proveravamo…"}</strong><ChevronDown size={17} /></summary>
-        <CheckoutItems />
-        <Link href="/korpa" className="text-link">Izmeni korpu <ArrowUpRight size={16} /></Link>
-      </details>
       <form onSubmit={submit} className="checkout-grid">
         <div className="checkout-form">
-          <OrderJourney compact />
-          <CartReadiness />
-          <div className="checkout-step">
-            <span>01</span>
-            <h2>Tvoji podaci</h2>
+          <div className="checkout-cart-panel" data-testid="checkout-cart-panel">
+            <CartReadiness locked={pending} />
+            <CartLines locked={pending} explicitRemoval />
+            <ClearCartButton locked={pending} />
           </div>
-          <div className="notice">
-            <Info size={18} />
-            <span>
-              {store.signedIn ? "" : "Nalog nije potreban — porudžbinu šalješ kao gost. "}
-              Podatke koristimo za isporuku ove porudžbine i kontakt u vezi sa
-              njom.
-            </span>
-          </div>
+          <h2 className="checkout-delivery-heading">{t("Podaci za isporuku")}</h2>
           {store.signedIn === false && <p className="checkout-sign-in">{t("Već imaš nalog?")} <Link href="/nalog?nastaviKupovinu=1" prefetch={false}>{t("Prijavi se")}</Link></p>}
           <fieldset className="checkout-buyer" disabled={pending}>
             <legend>{t("Kupujem kao")}</legend>
@@ -3265,8 +3249,7 @@ function Checkout() {
             </label>
           </div>
           <div className="checkout-step">
-            <span>02</span>
-            <h2>Adresa za isporuku</h2>
+            <h2>{t("Adresa za isporuku")}</h2>
           </div>
           <div className="notice">
             <Truck size={18} />
@@ -3325,8 +3308,7 @@ function Checkout() {
             </label>
           </div>
           <div className="checkout-step">
-            <span>03</span>
-            <h2>Plaćanje i potvrda</h2>
+            <h2>{t("Plaćanje i potvrda")}</h2>
           </div>
           <PaymentMethodPicker selected={paymentMethod} onChange={changePaymentMethod} disabled={pending || !methods}
             methods={displayedMethods} language={store.language} />
@@ -3345,14 +3327,13 @@ function Checkout() {
             </span>
           </label>
         </div>
-        <aside className="order-summary checkout-summary">
-          <h2>U tvojoj korpi <Link href="/korpa">Izmeni</Link></h2>
-          <CheckoutItems />
+        <aside className="order-summary checkout-summary" aria-labelledby="checkout-summary-heading">
+          <h2 id="checkout-summary-heading">{t("Korpa ukupno")}</h2>
           {store.popust > 0 && <p className="summary-discount">U prikazane cene uračunat je popust od {store.popust}%. Konačan obračun potvrđuje se pri čuvanju porudžbine.</p>}
           <div className="checkout-payment-summary"><span>{english ? "Items" : "Artikli"}</span><strong>{store.catalogComplete ? formatPrice(total) : t("Proveravamo…")}</strong></div>
           <div className="checkout-payment-summary"><span>{english ? "Delivery" : "Dostava"}</span><strong>{deliveryFee === null ? (english ? "Confirmed before dispatch" : "Potvrđujemo pre slanja") : deliveryFee === 0 ? (english ? "Free" : "Besplatno") : formatPrice(deliveryFee)}</strong></div>
           <div className="checkout-payment-summary"><span>{english ? "Payment" : "Plaćanje"}</span><strong>{selectedMethod?.label || "—"}</strong></div>
-          <div className="summary-total">
+          <div className="summary-total" aria-live="polite">
             <span>{deliveryFee === null ? (english ? "Items total" : "Ukupno artikli") : (english ? "Total to pay" : "Ukupno za plaćanje")}</span>
             <strong>{store.catalogComplete ? formatPrice(total + (deliveryFee ?? 0)) : t("Proveravamo…")}</strong>
           </div>

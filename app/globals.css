@@ -2107,12 +2107,11 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 .empty-state .button {
   font-size: 11px;
 }
-/* Fotografija je umerena, kao na hotspotpro.rs, pa se naziv, sifra i cena vide
-   odmah (feedback 05.10.2026, video 2). */
+/* Artiklu dajemo veći kadar, a kupovne informacije ostaju u kompaktnoj koloni. */
 .product-detail {
   display: grid;
-  grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
-  gap: 56px;
+  grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
+  gap: clamp(24px, 3.4vw, 52px);
   align-items: start;
 }
 .main-product-photo {
@@ -2120,11 +2119,11 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
   border: 1px solid #e9eddf;
   border-radius: 15px;
   position: relative;
-  aspect-ratio: 1;
+  aspect-ratio: 1.15;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 36px;
+  padding: clamp(16px, 2vw, 28px);
 }
 .main-product-photo > img {
   height: 100%;
@@ -2182,16 +2181,18 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
   margin-top: 15px;
 }
 .product-detail-copy {
-  padding-top: 17px;
+  min-width: 0;
+  padding-top: 5px;
 }
 .product-detail-copy > .eyebrow {
   font-size: 10px;
   color: #7d8e65;
 }
 .product-detail-copy h1 {
-  font-size: 37px;
-  margin: 20px 0 12px;
-  line-height: 1.2;
+  font-size: clamp(24px, 2vw, 30px);
+  margin: 10px 0 8px;
+  line-height: 1.24;
+  overflow-wrap: anywhere;
 }
 .detail-sku {
   margin: 0;
@@ -2207,11 +2208,11 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 }
 .detail-price {
   border-block: 1px solid var(--line);
-  padding-block: 25px;
-  margin-block: 28px;
+  padding-block: 13px;
+  margin-block: 17px;
 }
 .detail-price > strong {
-  font-size: 35px;
+  font-size: 30px;
   letter-spacing: -0.04em;
   font-weight: 700;
 }
@@ -2222,7 +2223,7 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 .detail-price > span {
   display: block;
   font-size: 10px;
-  margin-top: 7px;
+  margin-top: 4px;
   color: #8b967d;
 }
 .compatible-box {
@@ -2291,9 +2292,9 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 }
 .detail-notes {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-block: 24px;
+  flex-wrap: wrap;
+  gap: 7px 17px;
+  margin-block: 15px;
   color: #80916a;
   font-size: 11px;
 }
@@ -2307,8 +2308,8 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
   align-items: center;
   gap: 12px;
   border-top: 1px solid var(--line);
-  padding-top: 25px;
-  margin-top: 29px;
+  padding-top: 14px;
+  margin-top: 16px;
   color: #7a8c60;
 }
 .business-nudge > span {
@@ -2323,7 +2324,7 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
   margin-top: 5px;
 }
 .product-information {
-  margin-top: 55px;
+  margin-top: 36px;
 }
 .detail-tabs {
   display: flex;
@@ -3359,19 +3360,9 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
   .catalogue-grid .product-visual {
     height: 205px;
   }
-  .product-detail {
-    grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
-    gap: 40px;
-  }
-  .product-detail-copy h1 {
-    font-size: 31px;
-  }
   .cart-page-grid,
   .checkout-grid {
     gap: 40px;
-  }
-  .main-product-photo {
-    padding: 32px;
   }
   .b2b-monogram {
     right: -20px;
@@ -3679,11 +3670,7 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
     height: 230px;
   }
   .product-detail {
-    grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
-    gap: 30px;
-  }
-  .product-detail-copy h1 {
-    font-size: 27px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
   .detail-sku {
     font-size: 12px;
@@ -3701,9 +3688,6 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
   }
   .detail-add-row .button > svg:last-child {
     display: none;
-  }
-  .main-product-photo {
-    padding: 28px;
   }
   .detail-notes {
     font-size: 9px;
@@ -5502,7 +5486,7 @@ a.product-tag:hover, a.product-tag:focus-visible { text-decoration: underline; }
 .availability-available { color:#236345; }
 .availability-unavailable { color:#9a384d; }
 .availability small { display:block; color:var(--muted); font-size:11px; margin-top:5px; }
-.product-availability-panel { border:1px solid var(--line); border-radius:14px; background:#ffffff50; padding:17px 19px; margin:0 0 23px; }
+.product-availability-panel { border:1px solid var(--line); border-radius:12px; background:#ffffff50; padding:11px 14px; margin:0 0 15px; }
 .product-availability-panel .availability { font-size:13px; font-weight:650; margin:0; }
 .product-availability-panel .availability-available .availability-dot { width:9px; height:9px; }
 .product-availability-panel p { font-size:12px; line-height:1.7; color:var(--muted); margin:10px 0 0; }
@@ -5558,6 +5542,85 @@ html[data-zaglavlje="skriveno"] :is(.cart-page-grid, .checkout-grid) > .order-su
 .cart-line-values > div > span { font-size: 11px; color: var(--muted); }
 .cart-line-values strong { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cart-line-values > div:last-child strong { font-size: 15px; }
+
+/* 09.12: kartica pokazuje isto stanje kao detalj, a kupovina koristi čitljive redove korpe. */
+.product-card .product-copy > .availability {
+  font-size: .8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 6px 0 9px;
+}
+.product-card .product-copy > .availability-available .availability-dot {
+  width: 8px;
+  height: 8px;
+  background: #168044;
+}
+.checkout-page-title { margin-bottom: 24px; }
+.checkout-cart-panel {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  min-width: 0;
+  padding: clamp(12px, 2vw, 22px);
+  margin-bottom: 32px;
+}
+.checkout-cart-panel .cart-group {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  margin-bottom: 0;
+}
+.checkout-cart-panel .cart-line:first-child { padding-top: 0; }
+.checkout-cart-panel .cart-line > a { width: clamp(64px, 9vw, 100px); height: clamp(82px, 11vw, 124px); }
+.checkout-cart-panel .cart-group .cart-line-copy > a { font-size: 1rem; font-weight: 650; }
+.checkout-cart-panel .cart-line-values > div > span,
+.checkout-cart-panel .cart-line-values strong { font-size: .875rem; }
+.checkout-cart-panel .cart-line-values > div:last-child strong { font-size: 1rem; }
+.checkout-cart-panel .cart-line-values .quantity,
+.checkout-cart-panel .cart-line-values .quantity button { min-height: 42px; }
+.checkout-cart-panel .cart-line-values .quantity button { min-width: 40px; }
+.checkout-cart-panel .quantity > span { font-size: .875rem; }
+:is(.checkout-cart-panel, .cart-page-grid) .cart-group .cart-line:has(> .remove-line-labeled) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: clamp(10px, 2vw, 20px);
+  row-gap: 4px;
+}
+:is(.checkout-cart-panel, .cart-page-grid) .cart-line-copy { padding-right: 0; }
+:is(.checkout-cart-panel, .cart-page-grid) .cart-group .cart-line > .remove-line-labeled {
+  position: static;
+  grid-column: 2;
+  justify-self: start;
+  min-height: 40px;
+  width: auto;
+  height: auto;
+  padding: 0 4px 0 0;
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: #97304b;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.cart-clear-actions { margin-block: 4px 12px; }
+.cart-clear-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; }
+.cart-clear-confirm p { margin: 0; font-size: .875rem; }
+.cart-clear-action {
+  min-height: 44px;
+  padding: 0 3px;
+  color: #97304b;
+  font-size: .875rem;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cart-clear-action[hidden] { display: none; }
+.cart-clear-action:disabled, .cart-line .remove-line:disabled { opacity: .55; cursor: not-allowed; }
+.cart-clear-cancel { color: var(--muted); }
+.checkout-delivery-heading { font-size: clamp(1.3rem, 2vw, 1.6rem); margin: 0 0 18px; }
+.checkout-grid > .checkout-summary > div:not(.form-error) { font-size: 1rem; line-height: 1.45; }
+.checkout-summary .summary-total > strong { font-size: clamp(1.4rem, 3vw, 1.8rem); }
+.checkout-grid > .checkout-summary > p { font-size: .875rem; line-height: 1.5; }
+
 .cart-sign-in a, .checkout-sign-in a { text-decoration: underline; text-underline-offset: 4px; font-weight: 650; }
 .checkout-sign-in { margin: 8px 0 18px; font-size: 13px; }
 .checkout-buyer { min-width: 0; border: 0; padding: 0; margin: 0 0 20px; }
@@ -5637,7 +5700,6 @@ html[data-zaglavlje="skriveno"] :is(.cart-page-grid, .checkout-grid) > .order-su
   .mobile-order-preview > .text-link { font-size:12px; margin:3px 16px 20px; }
   .checkout-summary > .checkout-items { display:none; }
   .checkout-summary h2 { font-size:22px; }
-  .checkout-summary > .summary-total { margin-top:0 !important; padding-top:0 !important; border-top:0; }
   .checkout-grid .checkout-form .field, .checkout-grid .consent-label { font-size:12px; }
   .checkout-grid .demo-payment p { font-size:11px; }
   .volt-universe .checkout-summary > .button { font-size:13px; min-height:52px; }

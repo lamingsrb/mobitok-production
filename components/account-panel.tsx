@@ -143,6 +143,7 @@ type AdminData = {
   orders: Order[];
   applications: Application[];
   settings: ShopSettings;
+  pricePublicationPending?: number | null;
   demo: boolean;
   calculusEnabled?: boolean;
 };
@@ -672,9 +673,8 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       setBusy(false);
     }
   }
-  // Tabela marze, PDV i popusti se cuvaju zajedno: svi zajedno odredjuju jednu
-  // cenu. Server odmah preracuna i objavi katalog, pa poruka o ishodu stoji
-  // pored dugmeta, gde admin ceka.
+  // Čuvanje je brzo. Objava osnovnih cena nastavlja se u pozadini, dok popusti
+  // ne zavise od ponovnog objavljivanja artikala.
   async function saveSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -698,8 +698,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     setSavingId("settings");
     setSettingsStatus(null);
     try {
-      // Objava radi u malim delovima; odgovor prikazuje i preostale poslove.
-      const odgovor = await api<{ result?: { published?: number; warning?: string } }>(
+      const odgovor = await api<{ result: { pricePublicationPending: number | null } }>(
         "/api/admin",
         {
           method: "PATCH",
@@ -723,15 +722,13 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
             companyAddress: tekst("companyAddress"),
           }),
         },
-        310000,
       );
-      const objavljeno = Number(odgovor?.result?.published ?? 0);
+      setAdmin((previous) => previous ? {
+        ...previous, pricePublicationPending: odgovor.result.pricePublicationPending,
+      } : previous);
       setSettingsStatus({
         error: false,
-        text:
-          odgovor?.result?.warning || (objavljeno > 0
-            ? `Podešavanja su sačuvana i nove cene su objavljene. Objavljeno artikala: ${objavljeno.toLocaleString("sr-Latn-RS")}.`
-            : "Podešavanja su sačuvana. Popusti važe odmah; nove prodajne cene ulaze u prodavnicu pri sledećem objavljivanju kataloga."),
+        text: "Podešavanja su sačuvana.",
       });
       await loadData();
     } catch (error) {
@@ -1683,7 +1680,19 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       naviše. Popust se skida sa te cene, prema tome ko kupuje: neregistrovan
                       posetilac, registrovano fizičko lice ili odobrena firma. Firmi uvek važi
                       povoljniji od dva — opšti popust za firme i njen pojedinačni rabat.
-                      Čuvanje odmah preračunava cene celog kataloga i traje do jednog minuta.
+                      Popusti važe odmah. Izmene marže, PDV-a ili zaokruživanja objavljuju se u pozadini,
+                      iz poslednjih potvrđenih kataloga, bez novog preuzimanja od dobavljača.
+                    </p>
+                    <p className="account-hint" role="status">
+                      {admin.pricePublicationPending == null
+                        ? "Status objave cena trenutno nije dostupan."
+                        : admin.pricePublicationPending > 0
+                          ? `Objava cena je na čekanju ili u toku. Preostalo dobavljača: ${admin.pricePublicationPending}.`
+                          : "Nema cena na čekanju iz potvrđenih i objavljenih kataloga."}
+                      {" "}
+                      <button className="button button-quiet" type="button" onClick={() => void loadData(true)} disabled={dataBusy}>
+                        Proveri status
+                      </button>
                     </p>
                     <form className="account-settings-form" onSubmit={(event) => void saveSettings(event)}>
                       <MarginTiersEditor
@@ -1753,7 +1762,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                           ) : (
                             <Check size={16} />
                           )}
-                          {savingId === "settings" ? "Čuvam i objavljujem cene…" : "Sačuvaj"}
+                          {savingId === "settings" ? "Čuvam podešavanja…" : "Sačuvaj"}
                         </button>
                         <p className={"account-settings-status" + (settingsStatus?.error ? " is-error" : "")} role="status">
                           {settingsStatus?.text}

@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { productHref } from "@/lib/product-href";
 import { getAdminClient } from "@/lib/server/supabase";
 
 const SAJT = (process.env.NEXT_PUBLIC_SITE_URL || "https://mobitok.rs").replace(/\/+$/, "");
@@ -40,7 +41,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       return strane;
     }
     const redovi = data ?? [];
-    for (const red of redovi) artikli.push({ url: `${SAJT}/proizvod/${red.slug}` });
+    for (const red of redovi) artikli.push({ url: SAJT + productHref(red.slug) });
     if (redovi.length < doReda - od + 1) break;
   }
   if (artikli.length >= NAJVISE_ARTIKALA)

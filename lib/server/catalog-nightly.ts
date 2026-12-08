@@ -19,7 +19,7 @@ type Snapshot = {
 export type NightlyResult = { batch: Batch | null; reason: string; reports: SyncReport[]; pending: boolean };
 export type NightlyDependencies = {
   now: () => number;
-  claim: (owner: string, actor: string | null, supplier: string | null) => Promise<Claim>;
+  claim: (owner: string, actor: string | null, supplier: string | null, pricingOnly: boolean) => Promise<Claim>;
   checkpoint: (batch: string, owner: string, supplier: string, status: StepStatus, runId?: string | null, code?: string | null) => Promise<Batch>;
   release: (batch: string, owner: string) => Promise<void>;
   inspect: (supplier: string) => Promise<Snapshot>;
@@ -63,7 +63,9 @@ function dependencies(db: SupabaseClient): NightlyDependencies {
   };
   return {
     now: Date.now,
-    claim: (owner, actor, supplier) => rpc("claim_catalog_update_batch", { p_owner: owner, p_actor: actor, p_supplier: supplier }),
+    claim: (owner, actor, supplier, pricingOnly) => pricingOnly
+      ? rpc("claim_catalog_pricing_batch", { p_owner: owner })
+      : rpc("claim_catalog_update_batch", { p_owner: owner, p_actor: actor, p_supplier: supplier }),
     checkpoint: (batch, owner, supplier, status, runId = null, code = null) => rpc("checkpoint_catalog_update_batch", { p_id: batch, p_owner: owner, p_supplier: supplier, p_status: status, p_sync_run_id: runId, p_error_code: code }),
     release: async (batch, owner) => { await rpc("release_catalog_update_batch", { p_id: batch, p_owner: owner }); },
     inspect: async (supplier) => {
@@ -90,13 +92,13 @@ function dependencies(db: SupabaseClient): NightlyDependencies {
 
 /** One bounded supplier step. Every trigger uses the same durable claim, including recovery. */
 export async function runCatalogUpdateWorker(
-  options: { actor?: string | null; supplier?: string | null; deadline?: number } = {},
+  options: { actor?: string | null; supplier?: string | null; deadline?: number; pricingOnly?: boolean } = {},
   supplied?: NightlyDependencies,
 ): Promise<NightlyResult> {
   const work = supplied ?? dependencies(getSyncClient());
   const owner = randomUUID(), started = work.now(), deadline = options.deadline ?? started + 240_000;
   let claim: Claim;
-  try { claim = await work.claim(owner, options.actor ?? null, options.supplier ?? null); }
+  try { claim = await work.claim(owner, options.actor ?? null, options.supplier ?? null, options.pricingOnly ?? false); }
   catch (error) {
     const code = catalogUpdateErrorCode(error, "UNKNOWN_RESULT");
     if (["55P03", "40001", "40P01", "57014"].includes(code)) return { batch: null, reason: "busy", reports: [], pending: true };
@@ -106,6 +108,12 @@ export async function runCatalogUpdateWorker(
     return { batch: claim.batch, reason: claim.reason, reports: [], pending: claim.batch?.status === "running" };
   let batch = claim.batch;
   const step = claim.step, supplier = step.supplier;
+  // This request exists solely to recalculate known prices. Even an
+  // unexpected claim must not turn a settings save into a vendor download.
+  if (options.pricingOnly && step.status !== "publishing") {
+    try { await work.release(batch.id, owner); } catch {}
+    return { batch, reason: "worker_busy", reports: [], pending: true };
+  }
   let currentStatus = step.status;
   let syncId = step.syncRunId;
   const checkpoint = async (status: StepStatus, runId: string | null = null, code: string | null = null) => {

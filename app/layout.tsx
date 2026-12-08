@@ -35,6 +35,7 @@ export const metadata: Metadata = {
     description:
       "Telefoni i oprema za tvoj uređaj. Pogledaj novu MOBITOK prodavnicu.",
     type: "website",
+    siteName: "MOBITOK",
     locale: "sr_RS",
     images: [{ url: "/images/hero-audio.webp", width: 1536, height: 1024 }],
   },

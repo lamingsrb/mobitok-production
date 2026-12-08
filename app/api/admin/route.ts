@@ -5,12 +5,22 @@ import { orderManagementError, orderUnfulfilled, orderUnpaidCod, sendOrderCancel
 import { adminActionSchema } from "@/lib/server/validation";
 import { PODRAZUMEVANA_PODESAVANJA, vazecaTabelaMarze } from "@/lib/server/pricing-defaults";
 import { procurementError } from "@/lib/server/procurement";
-import { publishSupplierCatalog } from "@/lib/server/catalog-publish";
+import { runCatalogUpdateWorker } from "@/lib/server/catalog-nightly";
 import { visibleCalculusExport } from "@/lib/server/calculus";
 import { calculusTransferReady, processCalculusQueue } from "@/lib/server/calculus-transfer";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
+
+async function catalogPricingPending(admin: ReturnType<typeof getAdminClient>) {
+  try {
+    const { data, error } = await admin.rpc("catalog_pricing_publication_status")
+      .abortSignal(AbortSignal.timeout(3500));
+    return error || !Array.isArray(data) ? null : data.length;
+  } catch {
+    return null;
+  }
+}
 
 export async function GET(request: Request) {
   try {
@@ -51,7 +61,7 @@ export async function GET(request: Request) {
     const calculusConfigured = calculusTransferReady();
     const transferSignal = AbortSignal.any([request.signal, AbortSignal.timeout(2500)]);
     // Podesavanja cena vidi samo administrator; marza ne izlazi nigde drugde.
-    const [settingsResult, calculusResult, queueResult] = await Promise.all([
+    const [settingsResult, calculusResult, queueResult, pricePublicationPending] = await Promise.all([
       admin.from("shop_settings").select("*").eq("id", true).maybeSingle(),
       orderRows.length
         ? Promise.resolve(admin
@@ -70,6 +80,7 @@ export async function GET(request: Request) {
           .abortSignal(transferSignal))
           .catch(() => ({ data: null, error: true }))
         : null,
+      catalogPricingPending(admin),
     ]);
     const { data: settingsRow, error: settingsReadError } = settingsResult;
     if (settingsReadError || !settingsRow)
@@ -109,6 +120,7 @@ export async function GET(request: Request) {
         calculusEnabled,
         applications: applications.data ?? [],
         settings,
+        pricePublicationPending,
         supplier: null,
         demo: orderRows.some((order) => order.demo),
       },
@@ -197,24 +209,22 @@ export async function PATCH(request: Request) {
           updated_at: new Date().toISOString(),
           updated_by: user.id,
         })
-        .eq("id", true);
+        .eq("id", true)
+        .abortSignal(AbortSignal.timeout(8000))
+        .select("id")
+        .single();
       if (settingsError)
         throw new HttpError(503, "Podešavanja nisu sačuvana. Pokušajte ponovo.");
-      const { data:sources,error:sourcesError }=await admin.from("supplier_sources").select("supplier").eq("enabled",true);
-      const deadline=Date.now()+240_000;
-      let published=0;
-      const pending:string[]=[];
-      if(sourcesError)throw new HttpError(503,"Podešavanja su sačuvana. Pregled objavljivanja trenutno nije dostupan.");
-      for(const source of sources??[]){
-        try {
-          const publication=await publishSupplierCatalog(admin,source.supplier,{deadline});
-          if(["sync_required","in_progress","busy","capacity"].includes(publication.reason??""))pending.push(source.supplier);
-          else published+=Number(publication.published)||0;
-        } catch { pending.push(source.supplier); }
-      }
+      // The settings update wrote the durable revision in the same transaction.
+      // This is only a fast wake-up. The existing scheduler picks work up even
+      // when the browser closes or this invocation never reaches the worker.
+      const pricePublicationPending = await catalogPricingPending(admin);
+      if (pricePublicationPending !== null && pricePublicationPending > 0)
+        after(() => runCatalogUpdateWorker({ pricingOnly: true }).catch(() => {
+          console.error("Brzo pokretanje objave cena nije uspelo. Posao ostaje sačuvan.");
+        }));
       return Response.json(
-        { result: { saved:true,published,catalogPublishRequired:pending.length>0,pendingSuppliers:pending,
-          ...(pending.length?{warning:"Podešavanja su sačuvana. Nove cene se objavljuju automatski u manjim delovima."}:{}) } },
+        { result: { saved: true, pricePublicationPending } },
         { headers: { "Cache-Control": "no-store" } },
       );
     }

@@ -13,6 +13,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { productHref } from "@/lib/product-href";
 import {
   ArchiveRestore,
   ArrowRightLeft,
@@ -2556,10 +2557,6 @@ function ProductsView({
 }
 
 type EditorMessage = { tone: Tone; text: string; action?: "refresh" | "restore" };
-
-function productHref(slug: string) {
-  return `/proizvod/${slug.split("/").map(encodeURIComponent).join("/")}`;
-}
 
 function OverrideNote({ original, disabled, onRevert }: { original: string; disabled: boolean; onRevert: () => void }) {
   return (
