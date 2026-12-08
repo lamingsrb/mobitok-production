@@ -54,6 +54,7 @@ type ProcurementItem = {
   received_quantity: number;
   unit_price: number;
   line_total: number;
+  stock_confirmation_required?: boolean;
   supplier_sku: string | null;
   supplier_unit_cost: number | null;
   supplier_cost_currency: string | null;
@@ -1072,6 +1073,7 @@ function GroupDetail({
                 <td>
                   <strong>{item.name}</strong>
                   <code>{item.supplier_sku || "Šifra nije potvrđena"}</code>
+                  {item.stock_confirmation_required && <small>Proverite dostupnost pre slanja</small>}
                 </td>
                 <td>{item.quantity}</td>
                 <td className="proc-received-cell">
@@ -1121,6 +1123,7 @@ function GroupDetail({
             <div>
               <strong>{item.name}</strong>
               <code>{item.supplier_sku || "Šifra nije potvrđena"}</code>
+              {item.stock_confirmation_required && <small>Proverite dostupnost pre slanja</small>}
             </div>
             <span>{item.quantity} kom.</span>
             <p className="proc-received-line">

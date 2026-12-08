@@ -21,7 +21,7 @@ export async function GET(request: Request) {
         admin
           .from("orders")
           .select(
-            "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,order_items(product_id,name,quantity,unit_price,line_total),supplier_orders(status)",
+            "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,order_items(product_id,name,quantity,unit_price,line_total,stock_confirmation_required),supplier_orders(status)",
           )
           .order("created_at", { ascending: false })
           .limit(100),

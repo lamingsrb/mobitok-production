@@ -22,6 +22,8 @@ export type Product = {
   supplier?: string;
   stockUpdatedAt?: string;
   availability?: "available" | "unavailable" | "check";
+  // Still orderable because this was a known positive offer. The last inventory check is overdue or unpublished.
+  stockConfirmationRequired?: boolean;
   leadTimeDays?: number | null;
   // Lista sa servera ne nosi opis i specifikaciju, jer bi to na 24 artikla bilo
   // vise podataka nego same kartice. Zapis sa punim podacima je oznacen, pa

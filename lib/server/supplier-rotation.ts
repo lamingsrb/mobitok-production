@@ -79,9 +79,9 @@ export const needsPublish = (s: RotationSource) => {
 export const PUBLISH_LAG_HOURS = 3;
 
 /**
- * Izvori sa ukljucenim katalogom ciji osvezen katalog duze od PUBLISH_LAG_HOURS nije objavljen. Dok
- * objava kasni, artikli izvora su "proveriti dostupnost" i ne mogu da se poruce, iako osvezavanje
- * uspeva, pa poziv javlja gresku kao i za zastareo izvor. Kasnjenje se meri od najstarijeg
+ * Izvori sa ukljucenim katalogom ciji osvezen katalog duze od PUBLISH_LAG_HOURS nije objavljen.
+ * Dok objava kasni, pozitivna ponuda ostaje dostupna uz proveru pre slanja; radni alarm i dalje
+ * prijavljuje neuspelu objavu. Kasnjenje se meri od najstarijeg
  * neobjavljenog osvezavanja, jer novo osvezavanje sa neuspelom objavom ne sme da ga ponisti.
  */
 export const publishLagging = (sources: RotationSource[], now: number) =>
@@ -104,8 +104,8 @@ export const pickNext = (sources: RotationSource[], now: number): RotationSource
 };
 
 /**
- * Izvori bez uspesnog osvezavanja u roku vazenja lagera (stock_max_age_hours): njihovi artikli su
- * u prodavnici "proveriti dostupnost" i ne mogu da se poruce, pa poziv tada javlja gresku.
+ * Izvori bez osvezenja u roku (stock_max_age_hours) traze operativnu proveru. Poslednja
+ * poznata pozitivna zaliha može da se poruči, uz oznaku za proveru u nabavci.
  */
 export const staleSources = (sources: RotationSource[], now: number) =>
   sources

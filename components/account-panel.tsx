@@ -95,6 +95,7 @@ type Order = {
     quantity: number;
     unit_price: number;
     line_total: number;
+    stock_confirmation_required?: boolean;
   }[];
 };
 type Application = {
@@ -1912,6 +1913,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                             <li key={item.product_id}>
                               <span>
                                 {item.quantity} × {item.name}
+                                {item.stock_confirmation_required && <small className="account-preview-note"> · Proverite dostupnost pre slanja</small>}
                               </span>
                               <span>{price(item.line_total)}</span>
                             </li>

@@ -158,7 +158,7 @@ export const cartIssues = (cart: Line[], catalog: Product[], complete = true, la
 // Osvezenje menja i kompatibilne modele, cak i kad cena i lager ostanu isti.
 export function mergeCatalogProduct(stari: Product | undefined, stigao: Product): Product {
   return stari?.detailed && !stigao.detailed
-    ? { ...stari, ...stigao, description: stari.description, specs: stari.specs, sourceUrl: stari.sourceUrl, detailed: true }
+    ? { ...stari, ...stigao, stockConfirmationRequired: stigao.stockConfirmationRequired, description: stari.description, specs: stari.specs, sourceUrl: stari.sourceUrl, detailed: true }
     : stigao;
 }
 

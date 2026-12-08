@@ -72,6 +72,7 @@ function uArtikal(raw: Record<string, unknown>, detailed: boolean): Product {
     tags: nizTekstova(raw.tags),
     supplier: typeof raw.supplier === "string" ? raw.supplier : undefined,
     availability,
+    ...(availability === "available" && raw.stockConfirmationRequired === true ? { stockConfirmationRequired: true } : {}),
     leadTimeDays: broj(raw.leadTimeDays),
     detailed,
   };

@@ -343,6 +343,8 @@ const EN: Record<string, string> = {
   "Podrazumevano ograničenje": "Default limit",
   "Potvrđena zaliha uvek ograničava broj komada. Kada tačan broj nije poznat, podrazumevano je najviše 5 komada, a veće količine treba potvrditi pre slanja.": "Confirmed stock always limits the number of units. When the exact quantity is unknown, the default is up to 5 units. Confirm larger quantities before dispatch.",
   "Za veću količinu potvrđujemo dostupnost pre slanja.": "We confirm availability for larger quantities before dispatch.",
+  "Dostupnost potvrđujemo pre slanja": "Availability confirmed before dispatch",
+  "Dostupnost pojedinih artikala potvrđujemo pre slanja. Možeš da nastaviš sa poručivanjem.": "We’ll confirm availability for some items before dispatch. You can continue placing your order.",
   "Porudžbinu šaljemo kurirskom službom. Dostupne načine plaćanja biraš pri poručivanju.": "We send your order by courier. Choose an available payment method at checkout.",
   "{artikal}: smanji količinu na {broj} ili manje.": "{artikal}: reduce the quantity to {broj} or fewer.",
   "Tehnologija koja se uklapa u tvoj svet.": "Technology that fits your world.",

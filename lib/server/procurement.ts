@@ -82,6 +82,7 @@ export function procurementError(message: string): never {
 
 type GroupItem = {
   id: string; product_id: string; name: string; quantity: number; received_quantity: number; unit_price: number; line_total: number;
+  stock_confirmation_required?: boolean;
   supplier_sku: string | null; supplier_unit_cost: number | null; supplier_cost_currency: string | null;
   supplier_price_includes_vat: boolean | null;
 };
@@ -105,7 +106,7 @@ export async function getProcurementOverview(catalogSupplier?: string, catalogQu
   const [groupsResult, sourcesResult, runsResult] = await Promise.all([
     admin.from("supplier_orders").select(`id,order_id,supplier,supplier_label,status,version,supplier_reference,note,created_at,updated_at,ordered_at,received_at,
       order:orders!inner(id,reference,status,customer,total,currency,created_at,demo,payment_method,payment_status),
-      items:order_items(id,product_id,name,quantity,received_quantity,unit_price,line_total,supplier_sku,supplier_unit_cost,supplier_cost_currency,supplier_price_includes_vat)`, { count: "exact" })
+      items:order_items(id,product_id,name,quantity,received_quantity,unit_price,line_total,stock_confirmation_required,supplier_sku,supplier_unit_cost,supplier_cost_currency,supplier_price_includes_vat)`, { count: "exact" })
       .order("is_open", { ascending: false }).order("created_at").order("id").range(offset, offset + 200),
     admin.from("supplier_sources").select("supplier,label,enabled,url,kind,catalog_enabled,price_currency,price_includes_vat,price_field,price_basis_updated_at,fulfillment_mode,stock_is_quantity,stock_max_age_hours,safety_stock,lead_time_days,priority"),
     admin.from("supplier_sync_runs").select("id,supplier,status,started_at,finished_at,rows_in_source,added,removed,price_changed,error")
@@ -181,6 +182,8 @@ export async function getProcurementOverview(catalogSupplier?: string, catalogQu
     const warnings: string[] = [];
     if (group.order.demo) warnings.push("Demo porudžbina: ne rezerviše lager i ne predstavlja stvarnu nabavku.");
     if (group.supplier === "unassigned") warnings.push("Artikli nemaju povezanog dobavljača. Nabavka ne može biti potvrđena.");
+    if (group.items.some(item => item.stock_confirmation_required) && !["received", "cancelled"].includes(group.status))
+      warnings.push("Označene stavke su poručene prema poslednjem poznatom stanju. Proverite dostupnost kod dobavljača pre slanja.");
     if (group.items.some((item) => item.supplier_unit_cost === null || item.supplier_cost_currency === null)) warnings.push("Za deo stavki nabavna cena nije potvrđena. Zbir nije konačna obaveza prema dobavljaču.");
     if (source?.status !== "ready" && group.status === "pending") warnings.push("Proverite podešavanja dobavljača i aktuelni lager pre nabavke.");
     const paymentBlocked = group.order.payment_method === "ips_qr" ? group.order.payment_status !== "paid" : group.order.payment_method === "card" && !["authorized", "paid"].includes(group.order.payment_status);

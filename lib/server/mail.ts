@@ -162,6 +162,7 @@ export type StavkaPotvrde = {
   name: string;
   quantity: number;
   line_total: number;
+  stock_confirmation_required?: boolean;
 };
 
 function stavkeTekst(stavke: StavkaPotvrde[], valuta: string) {
@@ -270,6 +271,8 @@ export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
   const postupak = `${SAJT}/povrat-i-reklamacije`;
   const obrazac = obrazacOdustanka(p);
   const dostava = dostavaRecenice(p);
+  const proveraDostupnosti = p.items.some(item => item.stock_confirmation_required)
+    ? "Porudžbinu smo primili. Dostupnost pojedinih artikala potvrđujemo pre slanja." : "";
   const otkazivanje = p.cancelOrderUrl && /^\/otkazivanje-porudzbine#MT-[A-F0-9]{10}\/[a-f0-9]{64}$/.test(p.cancelOrderUrl)
     ? `${SAJT}${p.cancelOrderUrl}` : "";
   const placanje = p.placanje && p.placanje.method !== "cod"
@@ -286,6 +289,7 @@ export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
     "",
     ...dostava,
     placanje,
+    ...(proveraDostupnosti ? [proveraDostupnosti] : []),
     ...(pitanje ? ["", pitanje] : []),
     ...(otkazivanje ? ["", `Dok porudžbina nije poslata u nabavku, možeš da je otkažeš ovde: ${otkazivanje}`] : []),
     "",
@@ -307,7 +311,7 @@ export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
 ${stavkeHtml(p.items, p.currency)}
 ${sumeHtml(p)}
 </table>
-<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0">${bez([...dostava, placanje].join(" "))}</p>
+<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0">${bez([...dostava, placanje, proveraDostupnosti].filter(Boolean).join(" "))}</p>
 ${pitanje ? `<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:12px 0 0">${pitanje}</p>` : ""}
 ${otkazivanje ? `<p style="font-size:14px;line-height:1.6;margin:12px 0 0"><a href="${bez(otkazivanje)}" rel="noreferrer" style="color:#0066cc">Otkaži porudžbinu pre nabavke</a></p>` : ""}
 <p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0">${bez(odustanak.join(" "))} <a href="${bez(postupak)}" style="color:#0066cc">Postupak, povrat i reklamacije</a>.</p>
@@ -385,6 +389,8 @@ export function novaPorudzbina(p: PodaciObavestenja): Omit<Mejl, "to"> {
   const k = p.kupac;
   const nalog = p.prijavljen ? "registrovan kupac" : "gost";
   const adresa = `${k.address}, ${k.postalCode} ${k.city}`;
+  const provera = p.items.filter(item => item.stock_confirmation_required).map(item => `${item.name} × ${item.quantity}`);
+  const upozorenje = provera.length ? `Pre slanja proverite dostupnost kod dobavljača: ${provera.join(", ")}.` : "";
   const popust =
     p.discountPercent > 0
       ? `${new Intl.NumberFormat("sr-Latn-RS", { maximumFractionDigits: 2 }).format(p.discountPercent)}%`
@@ -400,6 +406,7 @@ export function novaPorudzbina(p: PodaciObavestenja): Omit<Mejl, "to"> {
     ...(k.note ? [`Napomena: ${k.note}`] : []),
     "",
     ...stavkeTekst(p.items, p.currency),
+    ...(upozorenje ? [upozorenje] : []),
     "",
     ...(popust
       ? [`Zbir: ${cena(p.subtotal, p.currency)}`, `Popust: ${popust}`]
@@ -418,6 +425,7 @@ export function novaPorudzbina(p: PodaciObavestenja): Omit<Mejl, "to"> {
 <h1 style="font-size:24px;font-weight:600;margin:0 0 8px">Nova porudžbina ${bez(p.reference)}</h1>
 <p style="font-size:15px;color:#6e6e73;margin:0 0 24px">${p.placanje && poznatIznos(p.placanje.payableTotal) ? "Ukupno za plaćanje" : p.placanje ? "Artikli" : "Ukupno"} ${cena(p.placanje && poznatIznos(p.placanje.payableTotal) ? p.placanje.payableTotal : p.total, p.currency)}</p>
 ${p.placanje ? `<p style="font-size:14px;line-height:1.6">${bez(placanjeRecenica(p.placanje))}</p>` : ""}
+${upozorenje ? `<p style="font-size:14px;line-height:1.6">${bez(upozorenje)}</p>` : ""}
 <table style="width:100%;border-collapse:collapse;font-size:15px;margin:0 0 24px">
 ${podatak("Kupac", `${k.fullName} (${nalog})`)}${k.billingCompany ? podatak("Firma", k.billingCompany.name) + podatak("PIB", k.billingCompany.pib) : ""}${podatak("Telefon", k.phone)}${podatak("E-mail", k.email)}${podatak("Adresa", adresa)}${k.note ? podatak("Napomena", k.note) : ""}
 </table>

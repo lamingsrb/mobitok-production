@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "./supabase";
-import { FeedError, readFeed, probeFeed, type SupplierSource } from "./supplier-feed";
-import { backgroundFeedTimeoutMs, SupplierFeedBudgetError } from "./supplier-feed-budget";
+import { readFeed, probeFeed, type SupplierSource } from "./supplier-feed";
+import { SupplierFeedBudgetError } from "./supplier-feed-budget";
 import { publishSupplierCatalog } from "./catalog-publish";
 import { sourceStageBatches } from "./source-stage-batches";
 import { configuredSupabaseUrl } from "../supabase-config";
@@ -27,26 +27,9 @@ const ROK_MS=240_000;
 // (rezerva): feed, upis i objava moraju da stanu u maxDuration.
 const START_OBJAVE_MS=150_000,START_REZERVE_MS=120_000;
 const pauza=(ms:number)=>new Promise(r=>setTimeout(r,ms));
-// Retry only a transient 3G download failure, once, inside the existing lease.
-// Never retry 4xx, malformed/oversized documents or validation failures. Both
-// attempts precede all staging writes; reserve the same time for commit.
+// Any transfer retry stays inside the same source lease, before staging.
 export async function readBackgroundFeed(source: SupplierSource, deadline: number) {
-  try {
-    return await readFeed(source, backgroundFeedTimeoutMs(source.supplier, deadline));
-  } catch (error) {
-    const transient = error instanceof FeedError &&
-      (/^Feed nije odgovorio u \d+ ms\.$/.test(error.message) || /^Feed vratio HTTP 5\d\d\./.test(error.message));
-    if (source.supplier !== "trig" || !transient) throw error;
-    // Avoid issuing a second request when it cannot have a normal download
-    // window while leaving the required staging/commit reserve.
-    let timeout: number | undefined;
-    try { timeout = backgroundFeedTimeoutMs(source.supplier, deadline); }
-    catch (budgetError) {
-      if (budgetError instanceof SupplierFeedBudgetError) throw error;
-      throw budgetError;
-    }
-    return readFeed(source, timeout);
-  }
+  return readFeed(source, undefined, deadline);
 }
 // Greska sa SQLSTATE ili PGRST kodom dolazi iz baze, pa je transakcija sigurno vracena. Bez koda
 // (prekid veze, timeout API gateway-a) upis moze i dalje da radi i da se uspesno zavrsi.

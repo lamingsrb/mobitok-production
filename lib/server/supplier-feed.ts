@@ -46,11 +46,16 @@ export type FieldMapping = {
   category: string | null;
 };
 
-export class FeedError extends Error {}
+export class FeedError extends Error {
+  constructor(message: string, readonly reason?: "timeout" | "upstream" | "dv-empty") {
+    super(message);
+  }
+}
 
 import {
   FormatError, brendIzNaziva, cookieHeader, dvRecords, mergeCookies, msRecords, nopAntiforgeryToken, readZipXml,
 } from "./supplier-feed-formats";
+import { BACKGROUND_FEED_TIMEOUT_MS, backgroundFeedTimeoutMs, feedRequestTimeoutMs, SupplierFeedBudgetError } from "./supplier-feed-budget";
 
 const AGENT = `MyHomeStore-SupplierSync/1.0 (+${process.env.NEXT_PUBLIC_SITE_URL || "https://my-home-gray-nine.vercel.app"})`;
 
@@ -319,48 +324,102 @@ const withTimeoutBody = async <T>(url: string, init: RequestInit, ms: number, re
     const response = await fetch(url, { ...init, signal: controller.signal });
     return { response, body: await read(response) };
   } catch (error) {
-    if (controller.signal.aborted) throw new FeedError(`Feed nije odgovorio u ${ms} ms.`);
+    if (controller.signal.aborted) throw new FeedError(`Feed nije odgovorio u ${ms} ms.`, "timeout");
     throw error;
   } finally {
     clearTimeout(timer);
   }
 };
 
+const upstreamStatus = (status: number) => status >= 500 && status <= 599 ? "upstream" : undefined;
+const TRANSIENT_NETWORK_CODES = new Set([
+  "EAI_AGAIN", "ECONNRESET", "ECONNREFUSED", "EPIPE", "ETIMEDOUT", "EHOSTUNREACH", "ENETDOWN", "ENETUNREACH",
+  "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT",
+]);
+const networkCode = (error: unknown) => typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : "";
+function transientFeedError(error: unknown): boolean {
+  if (error instanceof FeedError) return error.reason === "timeout" || error.reason === "upstream";
+  return error instanceof Error && (TRANSIENT_NETWORK_CODES.has(networkCode(error)) || TRANSIENT_NETWORK_CODES.has(networkCode(error.cause)));
+}
+
+/** Same single retry for idempotent downloads. Never retry with too little time left for staging. */
+async function withBackgroundFeedRetry<T>(
+  supplier: string, deadline: number, download: (timeoutMs: number) => Promise<T>,
+  { pause = 0, allowQuickEmpty = false }: { pause?: number; allowQuickEmpty?: boolean } = {},
+): Promise<T> {
+  const started = Date.now();
+  const timeout = backgroundFeedTimeoutMs(supplier, deadline, started);
+  try {
+    return await download(timeout);
+  } catch (error) {
+    const quickEmpty = allowQuickEmpty && error instanceof FeedError && error.reason === "dv-empty" && Date.now() - started <= 15_000;
+    if (!transientFeedError(error) && !quickEmpty) throw error;
+    let retryTimeout: number;
+    try {
+      backgroundFeedTimeoutMs(supplier, deadline, Date.now() + pause);
+      if (pause) await new Promise((resolve) => setTimeout(resolve, pause));
+      retryTimeout = backgroundFeedTimeoutMs(supplier, deadline);
+    } catch (budgetError) {
+      if (budgetError instanceof SupplierFeedBudgetError) throw error;
+      throw budgetError;
+    }
+    return download(retryTimeout);
+  }
+}
+
 // MS Mobile (nopCommerce): datoteke su iza prijave, a sajt radi samo preko HTTP. Kolacici
 // vaze za host www, pa se uvek koristi on. Nalog dolazi iz okruzenja, nikad iz baze.
 const MS_HOST = "www.msmobile.rs";
 
-const fetchMsMobile = async (source: SupplierSource) => {
+const fetchMsMobile = async (source: SupplierSource, deadline?: number) => {
   const url = new URL(source.url!);
   if (!["msmobile.rs", MS_HOST].includes(url.hostname.toLowerCase()) || !["http:", "https:"].includes(url.protocol)) {
     throw new FeedError("MS Mobile adresa nije dozvoljena.");
   }
   const email = process.env.MSMOBILE_EMAIL, password = process.env.MSMOBILE_PASSWORD;
   if (!email || !password) throw new FeedError("Pristupni podaci za MS Mobile nisu podešeni (MSMOBILE_EMAIL, MSMOBILE_PASSWORD).");
+  // This vendor limits download frequency. Budget the whole session without replaying login or downloads.
+  if (deadline !== undefined) backgroundFeedTimeoutMs(source.supplier, deadline);
   const origin = `${url.protocol}//${MS_HOST}`;
   const jar = new Map<string, string>();
-  const call = async (path: string, init: RequestInit, ms: number) => {
+  const call = async (path: string, init: RequestInit, ms: number, phase: string) => {
     const headers: Record<string, string> = { "User-Agent": AGENT, ...(init.headers as Record<string, string> | undefined) };
     if (jar.size) headers.Cookie = cookieHeader(jar);
-    const { response, body } = await withTimeoutBody(origin + path, { ...init, headers, redirect: "manual", cache: "no-store" }, ms, (r) => r.text());
-    mergeCookies(jar, response.headers.getSetCookie());
-    return { status: response.status, text: body };
+    const timeout = feedRequestTimeoutMs(source.supplier, deadline, ms);
+    try {
+      const { response, body } = await withTimeoutBody(origin + path, { ...init, headers, redirect: "manual", cache: "no-store" }, timeout, async (r) => {
+        if (r.status === 200 && init.method !== "POST") return r.text();
+        void r.body?.cancel().catch(() => {});
+        return "";
+      });
+      if (response.status === 429) throw new FeedError(`MS Mobile je ograničio zahtev (${phase}, HTTP 429). Važi postojeći razmak između pokušaja.`);
+      mergeCookies(jar, response.headers.getSetCookie());
+      return { status: response.status, text: body };
+    } catch (error) {
+      if (error instanceof FeedError && error.reason === "timeout")
+        throw new FeedError(`MS Mobile nije odgovorio u ${timeout} ms (${phase}).`, "timeout");
+      if (transientFeedError(error)) throw new FeedError(`MS Mobile: privremena greška veze (${phase}).`, "upstream");
+      throw error;
+    }
   };
 
-  const forma = await call("/login?returnUrl=%2F", {}, 20000);
+  const forma = await call("/login?returnUrl=%2F", {}, 20_000, "obrazac za prijavu");
   const token = nopAntiforgeryToken(forma.text);
-  if (forma.status !== 200 || !token) throw new FeedError("MS Mobile stranica za prijavu nije u očekivanom obliku.");
-  await call("/login?returnUrl=%2F", {
+  if (forma.status !== 200) throw new FeedError(`MS Mobile: obrazac za prijavu nije dostupan (HTTP ${forma.status}).`);
+  if (!token) throw new FeedError("MS Mobile: obrazac za prijavu nije u očekivanom obliku (HTTP 200).");
+  const prijava = await call("/login?returnUrl=%2F", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ Email: email, Password: password, RememberMe: "false", __RequestVerificationToken: token }).toString(),
-  }, 20000);
+  }, 20_000, "prijava");
+  if (prijava.status < 200 || prijava.status >= 400)
+    throw new FeedError(`MS Mobile je odbio prijavu (HTTP ${prijava.status}).`);
   if (![...jar.keys()].some((name) => name.startsWith(".Nop.Authentication"))) {
-    throw new FeedError("MS Mobile je odbio prijavu. Proverite nalog u podešavanjima okruženja.");
+    throw new FeedError(`MS Mobile je odbio prijavu (HTTP ${prijava.status}, nije potvrđena sesija). Proverite pristup nalogu.`);
   }
 
   const jsonDatoteka = async (putanja: string) => {
-    const response = await call(putanja, { headers: { Accept: "application/json" } }, 60000);
+    const response = await call(putanja, { headers: { Accept: "application/json" } }, 60_000, putanja.slice(1));
     const body = response.text;
     if (response.status !== 200) throw new FeedError(`MS Mobile je vratio status ${response.status} za ${putanja.slice(1)}.`);
     try { return { value: JSON.parse(body.replace(/^﻿/, "")) as unknown, bytes: body.length }; }
@@ -378,37 +437,39 @@ const fetchMsMobile = async (source: SupplierSource) => {
 
 // Digital Vision: ZIP sa jednim XML-om na https, bez prijave.
 const MAKSIMUM_ZIP = 60 * 1024 * 1024;
-const preuzmiDigitalVision = async (source: SupplierSource) => {
+const preuzmiDigitalVision = async (source: SupplierSource, timeout: number) => {
   const url = new URL(source.url!);
   if (url.protocol !== "https:" || !["digitalvision.rs", "www.digitalvision.rs"].includes(url.hostname.toLowerCase())) {
     throw new FeedError("Digital Vision adresa nije dozvoljena.");
   }
   // Sirovi odgovor se ne cita ako status nije 200 ili je zaglavlje preveliko; rok vazi i za telo.
-  const { response, body } = await withTimeoutBody(url.toString(), {
+  const { body: zip } = await withTimeoutBody(url.toString(), {
     headers: { "User-Agent": AGENT, Accept: "application/zip" }, redirect: "error", cache: "no-store",
-  }, 90000, async (r) => {
-    if (r.status !== 200 || Number(r.headers.get("content-length")) > MAKSIMUM_ZIP) return null;
-    return new Uint8Array(await r.arrayBuffer());
+  }, timeout, async (r) => {
+    if (r.status !== 200) {
+      void r.body?.cancel().catch(() => {});
+      throw new FeedError(`Digital Vision je vratio status ${r.status}.`, upstreamStatus(r.status));
+    }
+    return readBoundedFeedBody(r, MAKSIMUM_ZIP, "Arhiva Digital Vision je veća od dozvoljenog.");
   });
-  if (response.status !== 200) throw new FeedError(`Digital Vision je vratio status ${response.status}.`);
-  if (!body) throw new FeedError("Arhiva Digital Vision je veća od dozvoljenog.");
-  const zip = body;
-  if (zip.length > MAKSIMUM_ZIP) throw new FeedError("Arhiva Digital Vision je veća od dozvoljenog.");
   try {
     return { document: dvRecords(readZipXml(zip)) as unknown, bytes: zip.length };
   } catch (error) {
-    if (error instanceof FormatError) throw new FeedError(error.message);
+    if (error instanceof FormatError) throw new FeedError(error.message, error.message === "XML nema nijedan <artikal>." ? "dv-empty" : undefined);
     throw error;
   }
 };
 // Digital Vision povremeno odmah vrati nepotpunu arhivu (17.10.2026: "XML nema nijedan <artikal>"
-// posle 0,3 s, verovatno dok se datoteka pravi). Brz neuspeh se ponavlja jednom posle kratke pauze;
-// spor (rok od 90 s), prevelika arhiva i nedozvoljena adresa se ne ponavljaju.
-const fetchDigitalVision = async (source: SupplierSource) => {
+// posle 0,3 s, verovatno dok se datoteka pravi). Zadrži jedan pokušaj posle kratke pauze.
+const fetchDigitalVision = async (source: SupplierSource, deadline?: number) => {
+  if (deadline !== undefined) return withBackgroundFeedRetry(
+    source.supplier, deadline, (timeout) => preuzmiDigitalVision(source, timeout), { pause: 10_000, allowQuickEmpty: true },
+  );
+  // Keep the existing diagnostic probe behavior separate from the import policy.
   for (let pokusaj = 1; ; pokusaj++) {
     const pocetak = Date.now();
     try {
-      return await preuzmiDigitalVision(source);
+      return await preuzmiDigitalVision(source, BACKGROUND_FEED_TIMEOUT_MS);
     } catch (error) {
       const konacno = error instanceof FeedError && /veća od dozvoljenog|nije dozvoljena/.test(error.message);
       if (pokusaj >= 2 || konacno || Date.now() - pocetak > 15000) throw error;
@@ -417,21 +478,16 @@ const fetchDigitalVision = async (source: SupplierSource) => {
   }
 };
 
-// Genericki JSON (BTM i 3G): ogranicenje vazi i kada nema Content-Length
-// ili kada server salje kompresovan odgovor. Ne ucitavamo neograniceno telo u RAM.
+// Body limits apply even if Content-Length is missing or understated.
 export const MAX_JSON_FEED_BYTES = 64 * 1024 * 1024;
 
-const readJSONFeedBody = async (response: Response) => {
-  if (response.status !== 200) {
+const readBoundedFeedBody = async (response: Response, maxBytes: number, tooLarge: string) => {
+  if (Number(response.headers.get("content-length")) > maxBytes) {
     void response.body?.cancel().catch(() => {});
-    throw new FeedError(`Feed vratio HTTP ${response.status}. Proverite pristup u podešavanjima dobavljača.`);
-  }
-  if (Number(response.headers.get("content-length")) > MAX_JSON_FEED_BYTES) {
-    void response.body?.cancel().catch(() => {});
-    throw new FeedError("JSON feed je veći od dozvoljenog.");
+    throw new FeedError(tooLarge);
   }
   const reader = response.body?.getReader();
-  if (!reader) return { text: "", bytes: 0 };
+  if (!reader) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
   let bytes = 0;
   try {
@@ -439,20 +495,29 @@ const readJSONFeedBody = async (response: Response) => {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > MAX_JSON_FEED_BYTES) {
+      if (bytes > maxBytes) {
         void reader.cancel().catch(() => {});
-        throw new FeedError("JSON feed je veći od dozvoljenog.");
+        throw new FeedError(tooLarge);
       }
       chunks.push(value);
     }
   } finally { reader.releaseLock(); }
-  return { text: new TextDecoder().decode(Buffer.concat(chunks, bytes)), bytes };
+  return Buffer.concat(chunks, bytes);
 };
 
-export const fetchFeedDocument = async (source: SupplierSource, timeoutMs = 45000) => {
+const readJSONFeedBody = async (response: Response) => {
+  if (response.status !== 200) {
+    void response.body?.cancel().catch(() => {});
+    throw new FeedError(`Feed vratio HTTP ${response.status}. Proverite pristup u podešavanjima dobavljača.`, upstreamStatus(response.status));
+  }
+  const body = await readBoundedFeedBody(response, MAX_JSON_FEED_BYTES, "JSON feed je veći od dozvoljenog.");
+  return { text: new TextDecoder().decode(body), bytes: body.length };
+};
+
+export const fetchFeedDocument = async (source: SupplierSource, timeoutMs = 45000, deadline?: number) => {
   if (!source.url) throw new FeedError(`Izvor "${source.supplier}" nema podesen URL feeda.`);
-  if (source.supplier === "msmobile") return fetchMsMobile(source);
-  if (source.supplier === "dv") return fetchDigitalVision(source);
+  if (source.supplier === "msmobile") return fetchMsMobile(source, deadline);
+  if (source.supplier === "dv") return fetchDigitalVision(source, deadline);
   const headers: Record<string, string> = { "User-Agent": AGENT, Accept: "application/json" };
   if (source.auth_header_name && source.auth_header_value) {
     headers[source.auth_header_name] = source.auth_header_value;
@@ -467,7 +532,8 @@ export const fetchFeedDocument = async (source: SupplierSource, timeoutMs = 4500
     url.searchParams.set("apiKey", key);
     if (source.auth_header_name) delete headers[source.auth_header_name];
   }
-  const { body } = await withTimeoutBody(url.toString(), { headers, redirect: "error", cache: "no-store" }, timeoutMs, readJSONFeedBody);
+  const download = (timeout: number) => withTimeoutBody(url.toString(), { headers, redirect: "error", cache: "no-store" }, timeout, readJSONFeedBody);
+  const { body } = await (deadline === undefined ? download(timeoutMs) : withBackgroundFeedRetry(source.supplier, deadline, download));
   try {
     return { document: JSON.parse(body.text) as unknown, bytes: body.bytes };
   } catch {
@@ -543,8 +609,8 @@ export const probeFeed = async (source: SupplierSource): Promise<FeedProbe> => {
   }
 };
 
-export const readFeed = async (source: SupplierSource, timeoutMs?: number) => {
-  const { document } = await fetchFeedDocument(source, timeoutMs);
+export const readFeed = async (source: SupplierSource, timeoutMs?: number, deadline?: number) => {
+  const { document } = await fetchFeedDocument(source, timeoutMs, deadline);
   const { items: raw } = locateItems(document, source.items_path);
   const { items, skipped, mapping } = normalizeFeed(raw, source);
   if (items.length === 0) throw new FeedError("Feed nema nijedan upotrebljiv artikal.");

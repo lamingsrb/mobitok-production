@@ -195,13 +195,11 @@ function Availability({ product, detailed = false }: { product: Product; detaile
   const status = product.availability || "check";
   const naStanju = status === "available";
   if (naStanju && !detailed) return null;
-  // Nepotvrdjena dostupnost (npr. noc kada preuzimanje dobavljaca nije uspelo) kupcu se
-  // prikazuje kao obicna nedostupnost: poruka "Dostupnost se proverava" ne sme da se vidi
-  // (feedback 02.12.2026 uvece, video 4). Status ostaje u data-status za proveru.
+  const potvrda = naStanju && product.stockConfirmationRequired === true;
   return (
     <div className={naStanju ? "availability availability-available" : "availability availability-unavailable"} data-testid="availability" data-status={status}>
       <span className="availability-dot" aria-hidden="true" />
-      <span>{t(naStanju ? "Na stanju" : "Trenutno nedostupno")}</span>
+      <span>{t(potvrda ? "Dostupnost potvrđujemo pre slanja" : naStanju ? "Na stanju" : "Trenutno nedostupno")}</span>
     </div>
   );
 }
@@ -231,7 +229,9 @@ function CartReadiness() {
     {!store.catalogLoading && <button type="button" onClick={() => void store.refreshCatalog()}><RotateCcw size={15} />Pokušaj ponovo</button>}
   </div>;
   if (!issues.length && !store.catalogError) {
-    const trebaPotvrda = resolveCart(store.cart, store.products).some(line => line.quantity > AVAILABILITY_ONLY_DEFAULT && usesAvailabilityOnlyLimit(line.product));
+    const stavke = resolveCart(store.cart, store.products);
+    if (stavke.some(({ product }) => product.stockConfirmationRequired)) return <div className="cart-readiness" role="status"><p>{store.t("Dostupnost pojedinih artikala potvrđujemo pre slanja. Možeš da nastaviš sa poručivanjem.")}</p></div>;
+    const trebaPotvrda = stavke.some(line => line.quantity > AVAILABILITY_ONLY_DEFAULT && usesAvailabilityOnlyLimit(line.product));
     return trebaPotvrda ? <div className="cart-readiness" role="status"><p>{store.t("Za veću količinu potvrđujemo dostupnost pre slanja.")}</p></div> : null;
   }
   return <div className="cart-readiness" role="status">

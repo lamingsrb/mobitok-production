@@ -83,11 +83,14 @@ export async function readPublicCatalogPage(db:SupabaseClient,page=0,pageSize=25
     // upisana pri objavi, ne nula.
     const samoDostupnost=inventory?.stock===null&&inventory?.stock_status==="available";
     const stock=samoDostupnost?Math.max(0,(p.stock??0)-(source?.safety_stock??0)):inventory?.stock===null?0:Math.max(0,(inventory?.stock??p.stock)-(source?.safety_stock??0));
-    const availability:Product["availability"]=!fresh?"check":!inventory?.available||inventory?.stock_status==="unavailable"?"unavailable":samoDostupnost?(stock>0?"available":"unavailable"):inventory?.stock===null?"check":stock>0?"available":"unavailable";
+    const availability:Product["availability"]=inventory?.available===false||inventory?.stock_status==="unavailable"?"unavailable"
+      :!seen||!source?.catalog_published_at||inventory?.available!==true?"check"
+      :inventory.stock===null&&!samoDostupnost?"check":stock>0?"available":"unavailable";
     products.push({id:p.id,slug:p.slug,name:p.name,category:p.category,subcategory:p.subcategory,brand:p.brand,
       deviceBrand:p.device_brand,devices:p.devices,price:Number(p.price),image:p.image,images:p.images,
       description:p.description,specs:p.specs,stock,isDemo:p.is_demo,tags:p.tags,
-      supplier:p.supplier||undefined,stockUpdatedAt:seen,availability,leadTimeDays:source?.lead_time_days??null});
+      supplier:p.supplier||undefined,stockUpdatedAt:seen,availability,
+      ...(availability==="available"&&!fresh?{stockConfirmationRequired:true}:{}),leadTimeDays:source?.lead_time_days??null});
   }
   return {products,page,pageSize,totalCount:count??products.length,pageCount:Math.max(1,Math.ceil((count??products.length)/pageSize)),revision};
 }

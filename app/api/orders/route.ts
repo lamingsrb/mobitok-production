@@ -164,7 +164,7 @@ export async function POST(request: Request) {
             await Promise.all([
               admin
                 .from("orders")
-                .select("order_items(name,quantity,line_total)")
+                .select("order_items(name,quantity,line_total,stock_confirmation_required)")
                 .eq("reference", referenca)
                 .maybeSingle(),
               admin
