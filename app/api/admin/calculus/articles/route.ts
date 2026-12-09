@@ -12,7 +12,7 @@ const exportSchema = z.object({
   mode: z.literal("all", "Osvežite stranicu da biste izabrali dobavljača.").optional(),
   supplier: z.enum(["all", ...SUPPLIER_CATALOGS.map(({ id }) => id)], "Izaberite dobavljača.").default("all"),
   format: z.enum(["xls", "xlsx"], "Izaberite format fajla: .xls ili .xlsx."),
-  uniqueOnly: z.boolean().default(false),
+  kind: z.enum(["import", "review"]).default("import"),
 });
 const STREAM_CHUNK = 256 * 1024;
 
@@ -35,9 +35,9 @@ function streamFile(file: Uint8Array<ArrayBuffer>) {
 export async function POST(request: Request) {
   try {
     const actor = await requireAdmin(request);
-    const { supplier, format, uniqueOnly } = await parseBody(request, exportSchema, 256);
+    const { supplier, format, kind } = await parseBody(request, exportSchema, 256);
     await rateLimit(request, "calculus-article-export", 30, actor.id);
-    const result = await exportCalculusArticles({ supplier, format, uniqueOnly, signal: request.signal });
+    const result = await exportCalculusArticles({ supplier, format, kind, signal: request.signal });
     const headers = new Headers({
       "Cache-Control": "no-store",
       "X-Export-Rows": String(result.rows),

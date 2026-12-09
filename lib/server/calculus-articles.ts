@@ -15,6 +15,7 @@ import {
 // fajlu je izvorna šifra dobavljača. Potvrđene šifre za prenos porudžbina su zasebne.
 
 export type CalculusExportFormat = "xls" | "xlsx";
+export type CalculusExportKind = "import" | "review";
 type ExportSupplier = "all" | SupplierCatalog;
 export type CatalogArticle = {
   id: string;
@@ -42,6 +43,14 @@ export const CALCULUS_ARTICLE_COLUMNS: readonly SheetColumn[] = [
   { header: "Naziv u kasi", width: 85 },
   { header: "Kotrolni broj", width: 12.14 },
   { header: "Barkod stavke", width: 13.43 },
+];
+const REVIEW_COLUMNS: readonly SheetColumn[] = [
+  { header: "Šifra dobavljača", width: 23 },
+  { header: "Dobavljač", width: 19 },
+  { header: "Naziv artikla", width: 85 },
+  { header: "Razlog", width: 45 },
+  { header: "Grupa", width: 24 },
+  { header: "ID artikla", width: 29 },
 ];
 export const CALCULUS_EXPORT_CONTENT_TYPES: Readonly<Record<CalculusExportFormat, string>> = {
   xls: "application/vnd.ms-excel",
@@ -85,36 +94,67 @@ function conflictKey(code: string) {
   return /^\d+$/.test(code) ? code.replace(/^0+(?=\d)/, "") : code.toUpperCase();
 }
 
-type ExportLine = { article: CatalogArticle; code: string; name: string };
+type ExportLine = { article: CatalogArticle; code: string; name: string; key: string | null };
 
-export function planCalculusExport(articles: readonly CatalogArticle[]) {
+function printableIssueValue(value: string): string {
+  return value.slice(0, 1024).replace(/[\p{Cc}\p{Cf}\p{Cs}\uFFFE\uFFFF]/gu, (character) =>
+    "U+" + character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0"),
+  );
+}
+
+export function planCalculusExport(articles: readonly CatalogArticle[], supplier: ExportSupplier = "all") {
   const groups = new Map<string, ExportLine[]>();
-  const invalid: string[] = [];
-  for (const article of articles) {
+  const candidates = articles.map((article) => {
     const code = typeof article.supplier_sku === "string" ? article.supplier_sku : "";
     const name = cleanArticleName(article.name);
-    const validCode = code === code.trim() && SUPPLIER_CODE.test(code);
-    if (!name || !validCode) invalid.push(article.id);
-    if (!validCode) continue;
-    const key = conflictKey(code);
-    const line = { article, code, name };
-    const group = groups.get(key);
-    if (group) group.push(line);
-    else groups.set(key, [line]);
+    const key = code === code.trim() && SUPPLIER_CODE.test(code) ? conflictKey(code) : null;
+    const line = { article, code, name, key };
+    if (key !== null) {
+      const group = groups.get(key);
+      if (group) group.push(line);
+      else groups.set(key, [line]);
+    }
+    return line;
+  });
+
+  // Supplier files may be imported into the same Calculus master. Check the
+  // entire visible catalog before filtering rows, so changing the supplier
+  // cannot reintroduce a disputed code into a separate import file.
+  const selected = candidates.filter(({ article }) => supplier === "all" || article.supplier === supplier);
+  const lines: ExportLine[] = [];
+  const issues: Array<{ line: ExportLine; reasons: string[]; group: string | null }> = [];
+  for (const line of selected) {
+    const reasons: string[] = [];
+    const duplicated = line.key !== null && (groups.get(line.key)?.length ?? 0) > 1;
+    if (line.key === null) reasons.push("Nedostaje ili nije ispravna šifra");
+    if (!line.name) reasons.push("Nedostaje ispravan naziv");
+    if (duplicated) reasons.push("Ista ili slična šifra drugog artikla");
+    if (reasons.length) issues.push({ line, reasons, group: duplicated ? line.key : null });
+    else lines.push(line);
   }
-  const lines = [...groups.values()].flatMap((group) => group.length === 1 && group[0].name ? group : []);
   lines.sort((a, b) => compareText(a.code, b.code));
+  issues.sort((a, b) => compareText(a.group ?? "", b.group ?? "") ||
+    compareText(a.line.code, b.line.code) || compareText(a.line.article.id, b.line.article.id));
   return {
     rows: lines.map(({ article, code, name }) => calculusArticleRow(article, code, name)),
     conflicts: [...groups.values()].filter((group) => group.length > 1),
-    invalid,
-    skipped: articles.length - lines.length,
+    invalid: selected.filter(({ key, name }) => key === null || !name).map(({ article }) => article.id),
+    reviewRows: issues.map(({ line, reasons, group }): SheetCell[] => [
+      printableIssueValue(line.code) || null,
+      SUPPLIER_CATALOGS.find(({ id }) => id === line.article.supplier)?.label ?? "Bez dobavljača",
+      line.name || null,
+      reasons.join(" / "),
+      group,
+      printableIssueValue(line.article.id),
+    ]),
+    skipped: issues.length,
   };
 }
 
-export function calculusArticleFileName(format: CalculusExportFormat, now = new Date(), supplier: ExportSupplier = "all") {
+export function calculusArticleFileName(format: CalculusExportFormat, now = new Date(), supplier: ExportSupplier = "all", kind: CalculusExportKind = "import") {
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Belgrade" }).format(now);
-  return `mobitok-calculus-artikli-${supplier === "all" ? "" : `${supplier}-`}${day}.${format}`;
+  const prefix = kind === "review" ? "sporni-redovi" : "artikli";
+  return `mobitok-calculus-${prefix}-${supplier === "all" ? "" : `${supplier}-`}${day}.${format}`;
 }
 
 function rowLimitMessage(format: CalculusExportFormat, articles: number) {
@@ -123,21 +163,6 @@ function rowLimitMessage(format: CalculusExportFormat, articles: number) {
       `${countFormat.format(articles + 1)} sa zaglavljem. Izaberite format .xlsx.`
     : `Excel (.xlsx) prima najviše ${countFormat.format(XLSX_MAX_ROWS)} redova, a ovaj izvoz ima ` +
       `${countFormat.format(articles + 1)} sa zaglavljem.`;
-}
-
-function conflictMessage(plan: ReturnType<typeof planCalculusExport>, supplier: ExportSupplier) {
-  const parts = [`Izvoz je zaustavljen. Broj spornih redova je ${countFormat.format(plan.skipped)}.`];
-  if (plan.conflicts.length) {
-    const examples = plan.conflicts.slice(0, 3).map((group) => group.slice(0, 3).map(({ article, code }) => {
-      const label = SUPPLIER_CATALOGS.find(({ id }) => id === article.supplier)?.label ?? "bez dobavljača";
-      return `„${code}“ (${label})`;
-    }).join(" i ")).join(" / ");
-    parts.push(`Broj grupa sa istim ili sličnim šiframa je ${countFormat.format(plan.conflicts.length)}. Primeri obuhvataju ${examples}.`);
-  }
-  if (plan.invalid.length) parts.push(`Broj artikala bez ispravne šifre ili naziva je ${countFormat.format(plan.invalid.length)}.`);
-  if (supplier === "all") parts.push("Izaberite jednog dobavljača ili preuzmite samo artikle sa ispravnom, jedinstvenom šifrom.");
-  else parts.push("Možete preuzeti samo artikle sa ispravnom, jedinstvenom šifrom.");
-  return parts.join(" ");
 }
 
 // ---------------------------------------------------------------------------
@@ -187,11 +212,10 @@ async function readPages<T>(
   return failure(step, { message: "too many pages" });
 }
 
-async function readVisibleIds(db: AdminClient, deadline: AbortSignal, supplier: ExportSupplier): Promise<string[]> {
+async function readVisibleIds(db: AdminClient, deadline: AbortSignal): Promise<string[]> {
   // Uzak upit (samo ID) kroz security-barrier pogled, kao u catalog-read.ts; podaci se dopunjuju po ID-u.
   const rows = await readPages<{ id: string }>("catalog", deadline, (after, signal) => {
     let query = db.from("catalog_visible_products").select("id").order("id").limit(PAGE_SIZE);
-    if (supplier !== "all") query = query.eq("supplier", supplier);
     if (after !== null) query = query.gt("id", after);
     return query.abortSignal(signal);
   }, (row) => row.id);
@@ -249,27 +273,29 @@ export type CalculusArticleExport = {
 };
 
 /** Pravi fajl sa dobavljačkim šiframa iz vidljivog kataloga, bez izmene šifarnika. */
-export async function exportCalculusArticles({ supplier = "all", format, uniqueOnly = false, signal, now = new Date() }: {
+export async function exportCalculusArticles({ supplier = "all", format: requestedFormat, kind = "import", signal, now = new Date() }: {
   supplier?: ExportSupplier;
   format: CalculusExportFormat;
-  uniqueOnly?: boolean;
+  kind?: CalculusExportKind;
   signal?: AbortSignal;
   now?: Date;
 }): Promise<CalculusArticleExport> {
   const budget = AbortSignal.timeout(EXPORT_BUDGET_MS);
   const deadline = signal ? AbortSignal.any([signal, budget]) : budget;
   const db = getAdminClient();
-  const ids = await readVisibleIds(db, deadline, supplier);
+  const ids = await readVisibleIds(db, deadline);
   const articles = await readArticles(db, ids, deadline);
-  const selected = supplier === "all" ? articles : articles.filter((article) => article.supplier === supplier);
-  const plan = planCalculusExport(selected);
-  if (plan.skipped && !uniqueOnly) throw new HttpError(409, conflictMessage(plan, supplier));
-  const fileName = calculusArticleFileName(format, now, supplier);
+  const plan = planCalculusExport(articles, supplier);
+  const format = kind === "review" ? "xlsx" : requestedFormat;
+  const table: SheetTable = kind === "review"
+    ? { sheetName: "Sporne šifre", columns: REVIEW_COLUMNS, rows: plan.reviewRows }
+    : { sheetName: CALCULUS_SHEET_NAME, columns: CALCULUS_ARTICLE_COLUMNS, rows: plan.rows };
+  const fileName = calculusArticleFileName(format, now, supplier, kind);
   const contentType = CALCULUS_EXPORT_CONTENT_TYPES[format];
   const rows = plan.rows.length;
-  if (!rows) return { file: null, rows, skipped: plan.skipped, fileName, contentType };
-  if (rows + 1 > (format === "xls" ? XLS_MAX_ROWS : XLSX_MAX_ROWS)) throw new HttpError(422, rowLimitMessage(format, rows));
-  const table: SheetTable = { sheetName: CALCULUS_SHEET_NAME, columns: CALCULUS_ARTICLE_COLUMNS, rows: plan.rows };
+  if (!table.rows.length) return { file: null, rows, skipped: plan.skipped, fileName, contentType };
+  if (table.rows.length + 1 > (format === "xls" ? XLS_MAX_ROWS : XLSX_MAX_ROWS))
+    throw new HttpError(422, rowLimitMessage(format, table.rows.length));
   const file = format === "xls" ? buildXls(table) : buildXlsx(table, { modified: now });
   return { file, rows, skipped: plan.skipped, fileName, contentType };
 }

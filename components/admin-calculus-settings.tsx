@@ -84,7 +84,9 @@ function TransferModeForm({ enabled, settings, saving, onSave }: Pick<Props, "en
 const exportPath = "/api/admin/calculus/articles";
 type ExportSupplier = "all" | SupplierCatalog;
 type ExportFormat = "xls" | "xlsx";
+type ExportKind = "import" | "review";
 type ExportResult = { rows: number; skipped: number; file: Blob | null; name: string };
+type ExportFeedback = { error?: boolean; text: string };
 
 class ExportFailure extends Error {}
 
@@ -103,15 +105,15 @@ function exportSummary({ rows, skipped }: ExportResult) {
     `${countFormat.format(skipped)} ${pluralSr(skipped, "sporan red", "sporna reda", "spornih redova")}.` : "");
 }
 
-function exportFileName(disposition: string | null, format: ExportFormat) {
+function exportFileName(disposition: string | null, format: ExportFormat, kind: ExportKind) {
   const name = /filename="([^"]+)"/.exec(disposition ?? "")?.[1];
   if (name) return name.replace(/[^\w.-]/g, "_");
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Belgrade" }).format();
-  return `mobitok-calculus-artikli-${day}.${format}`;
+  return `mobitok-calculus-${kind === "review" ? "sporni-redovi" : "artikli"}-${day}.${format}`;
 }
 
 // Isti tok prijave kao admin API pomoćnik (Bearer token sesije), ali odgovor je fajl, ne JSON.
-function requestArticleList(supplier: ExportSupplier, format: ExportFormat, uniqueOnly: boolean) {
+function requestArticleList(supplier: ExportSupplier, format: ExportFormat, kind: ExportKind) {
   return requestWithDeadline<ExportResult>(async (signal) => {
     const current = await getClient()?.auth.getSession();
     if (current?.error) throw new ExportFailure("Prijava trenutno nije dostupna. Pokušaj ponovo.");
@@ -123,7 +125,7 @@ function requestArticleList(supplier: ExportSupplier, format: ExportFormat, uniq
       signal,
       cache: "no-store",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ supplier, format, uniqueOnly }),
+      body: JSON.stringify({ supplier, format, ...(kind === "review" && { kind }) }),
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
@@ -135,7 +137,7 @@ function requestArticleList(supplier: ExportSupplier, format: ExportFormat, uniq
     const skipped = Number(response.headers.get("X-Export-Skipped-Rows")) || 0;
     if (response.status === 204) return { rows, skipped, file: null, name: "" };
     const file = await response.blob();
-    return { rows, skipped, file, name: exportFileName(response.headers.get("Content-Disposition"), format) };
+    return { rows, skipped, file, name: exportFileName(response.headers.get("Content-Disposition"), format, kind) };
   }, { timeoutMs: 310_000 });
 }
 
@@ -154,28 +156,44 @@ function saveFile(file: Blob, name: string) {
 function ArticleExport() {
   const titleId = useId();
   const groupId = useId();
+  const reviewHelpId = useId();
   const [supplier, setSupplier] = useState<ExportSupplier>("all");
   const [format, setFormat] = useState<ExportFormat>("xls");
-  const [uniqueOnly, setUniqueOnly] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ error?: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState<ExportKind | null>(null);
+  const [feedback, setFeedback] = useState<ExportFeedback | null>(null);
+  const [reviewFeedback, setReviewFeedback] = useState<ExportFeedback | null>(null);
+  const [skipped, setSkipped] = useState(0);
 
-  async function download(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true);
+  function clearFeedback() {
     setFeedback(null);
+    setReviewFeedback(null);
+    setSkipped(0);
+  }
+
+  async function download(kind: ExportKind) {
+    if (busy) return;
+    setBusy(kind);
+    if (kind === "import") clearFeedback();
+    else setReviewFeedback(null);
     try {
-      const result = await requestArticleList(supplier, format, uniqueOnly);
+      const result = await requestArticleList(supplier, kind === "review" ? "xlsx" : format, kind);
       if (result.file) saveFile(result.file, result.name);
-      setFeedback({ text: exportSummary(result) });
+      if (kind === "import") {
+        setSkipped(result.skipped);
+        setFeedback({ text: exportSummary(result) });
+      } else {
+        setReviewFeedback({
+          text: result.file ? "Preuzet je pregled spornih redova." : "Trenutno nema spornih redova za pregled.",
+        });
+      }
     } catch (error) {
-      setFeedback({
+      const update = kind === "import" ? setFeedback : setReviewFeedback;
+      update({
         error: true,
         text: error instanceof ExportFailure ? error.message : "Veza trenutno nije dostupna. Proveri internet i pokušaj ponovo.",
       });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -183,25 +201,24 @@ function ArticleExport() {
     <section className="admin-calculus-export" aria-labelledby={titleId}>
       <header>
         <h3 id={titleId}>Šifarnik artikala za Calculus</h3>
-        <p>Fajl sadrži šifru dobavljača i naziv artikla. Ako u isti Calculus šifarnik uvozite više fajlova, proverite ponovljene šifre između fajlova.</p>
+        <p>Izvorne šifre dobavljača se ne menjaju. Fajl za uvoz se preuzima bez spornih redova, koje možete pregledati u odvojenom fajlu.</p>
       </header>
-      <form onSubmit={download} aria-busy={busy}>
+      <form onSubmit={(event) => { event.preventDefault(); void download("import"); }} aria-busy={Boolean(busy)}>
         <div className="admin-calculus-export-options">
-          <fieldset disabled={busy}>
+          <fieldset disabled={Boolean(busy)}>
             <legend>Artikli</legend>
             <label className="admin-calculus-export-supplier">
               <span>Dobavljač</span>
-              <select value={supplier} onChange={(event) => setSupplier(event.target.value as ExportSupplier)}>
+              <select value={supplier} onChange={(event) => {
+                setSupplier(event.target.value as ExportSupplier);
+                clearFeedback();
+              }}>
                 <option value="all">Svi dobavljači</option>
                 {SUPPLIER_CATALOGS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
               </select>
             </label>
-            <label className="admin-calculus-choice">
-              <input type="checkbox" checked={uniqueOnly} onChange={(event) => setUniqueOnly(event.target.checked)} />
-              <span>Izvezi samo artikle sa ispravnom, jedinstvenom šifrom</span>
-            </label>
           </fieldset>
-          <fieldset disabled={busy}>
+          <fieldset disabled={Boolean(busy)}>
             <legend>Format</legend>
             <label className="admin-calculus-choice">
               <input type="radio" name={`${groupId}-format`} value="xls" checked={format === "xls"} onChange={() => setFormat("xls")} />
@@ -214,21 +231,40 @@ function ArticleExport() {
           </fieldset>
         </div>
         <div className="admin-calculus-actions">
-          <button className="button button-dark" type="submit" disabled={busy}>
-            {busy
+          <button className="button button-dark" type="submit" disabled={Boolean(busy)}>
+            {busy === "import"
               ? <LoaderCircle className="account-spin" size={16} aria-hidden="true" />
               : <Download size={16} aria-hidden="true" />}
-            {busy ? "Priprema fajla…" : "Preuzmi šifarnik"}
+            {busy === "import" ? "Priprema fajla…" : "Preuzmi šifarnik"}
           </button>
-          {busy && <small>Za ceo katalog priprema može da potraje i do minut.</small>}
+          {busy === "import" && <small>Za ceo katalog priprema može da potraje i do minut.</small>}
         </div>
+        {feedback && (
+          <p className={feedback.error ? "admin-calculus-error" : "admin-calculus-mapping-note"} role={feedback.error ? "alert" : "status"}>
+            {feedback.error ? <TriangleAlert size={17} aria-hidden="true" /> : <CircleCheck size={17} aria-hidden="true" />}
+            {feedback.text}
+          </p>
+        )}
+        {skipped > 0 && (
+          <div className="admin-calculus-export-review">
+            <div className="admin-calculus-actions">
+              <button className="button button-light" type="button" disabled={Boolean(busy)}
+                aria-describedby={reviewHelpId} onClick={() => void download("review")}>
+                {busy === "review"
+                  ? <LoaderCircle className="account-spin" size={16} aria-hidden="true" />
+                  : <Download size={16} aria-hidden="true" />}
+                {busy === "review" ? "Priprema pregleda…" : "Preuzmi sporne redove"}
+              </button>
+              <small id={reviewHelpId}>Poseban .xlsx za proveru. Ne uvozi se u Calculus.</small>
+            </div>
+            {reviewFeedback && (
+              <p className={reviewFeedback.error ? "admin-calculus-error" : "admin-calculus-mapping-note"} role={reviewFeedback.error ? "alert" : "status"}>
+                {reviewFeedback.text}
+              </p>
+            )}
+          </div>
+        )}
       </form>
-      {feedback && (
-        <p className={feedback.error ? "admin-calculus-error" : "admin-calculus-mapping-note"} role={feedback.error ? "alert" : "status"}>
-          {feedback.error ? <TriangleAlert size={17} aria-hidden="true" /> : <CircleCheck size={17} aria-hidden="true" />}
-          {feedback.text}
-        </p>
-      )}
     </section>
   );
 }
