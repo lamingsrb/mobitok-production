@@ -35,6 +35,7 @@ import {
   Zap,
   Percent,
   Library,
+  MessageSquareWarning,
 } from "lucide-react";
 import { getClient } from "@/lib/supabase-browser";
 import { requestWithDeadline } from "@/lib/request-deadline";
@@ -53,6 +54,7 @@ import AdminDeliverySettings, { type DeliverySettings } from "./admin-delivery-s
 import { AdminCalculusSettings, type CalculusTransferSettings } from "./admin-calculus-settings";
 import { CalculusOrderTools, OrderCalculusExport, type CalculusOrderFilter, type CalculusOrderTransfer } from "./order-calculus-export";
 import AdminSiteContentPanel from "./admin-site-content";
+import AdminComplaints from "./admin-complaints";
 import AdminOrderActions from "./admin-order-actions";
 import "./account-panel.css";
 
@@ -67,6 +69,8 @@ const adminSections = [
   { id: "content", param: "pocetna", title: "Početna i izgled", icon: LayoutTemplate },
   { id: "settings", param: "cene", title: "Cene i marža", icon: Percent },
   { id: "customers", param: "kupci", title: "Poslovni kupci", icon: BriefcaseBusiness },
+  // Feedback 10.12.2026: prijave sa stranice /reklamacije.
+  { id: "complaints", param: "reklamacije", title: "Reklamacije", icon: MessageSquareWarning },
 ] as const;
 type AdminSection = typeof adminSections[number];
 
@@ -1644,6 +1648,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                   </div>
                   {(adminTab === "procurement" || adminTab === "catalog") && <CatalogUpdatesPanel api={api} />}
                   {adminTab === "procurement" && <ProcurementPanel api={api} />}
+                  {adminTab === "complaints" && <AdminComplaints api={api} />}
                   {adminTab === "catalog" && <CatalogAdminPanel api={api} />}
                   {adminTab === "content" && (
                     <AdminSiteContentPanel

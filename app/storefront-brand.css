@@ -111,7 +111,7 @@
   background: var(--brand-nav);
 }
 
-.volt-universe[data-brand="mobitok"] :is(.breadcrumb, .catalog-toolbar, .catalog-range, .product-brand, .price-caption, .home-signoff > span) {
+.volt-universe[data-brand="mobitok"] :is(.breadcrumb, .catalog-toolbar, .catalog-range, .product-brand, .price-caption) {
   color: var(--muted);
 }
 
@@ -272,7 +272,6 @@
 
 .volt-universe[data-brand="mobitok"] :is(button, a, input, select, textarea, summary):focus-visible { outline-color: var(--brand-focus); }
 .volt-universe[data-brand="mobitok"] :is(.nav-strip-links, .site-footer, .mobile-nav) :is(a, button):focus-visible { outline-color: var(--lime); }
-.volt-universe[data-brand="mobitok"] .home-signoff-logo { width: min(296px, 62vw); }
 
 @media (max-width: 700px) {
   .volt-universe[data-brand="mobitok"] .mobile-nav {

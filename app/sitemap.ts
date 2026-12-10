@@ -6,7 +6,7 @@ const SAJT = (process.env.NEXT_PUBLIC_SITE_URL || "https://mobitok.rs").replace(
 
 // Javne strane. Korpa, placanje, nalog, favoriti i admin su licne i ne idu u
 // mapu (isto pise u robots.ts).
-const STRANE = ["/", "/katalog", "/b2b", "/o-nama", "/podrska", "/dostava", "/privatnost", "/uslovi", "/vodic", "/povrat-i-reklamacije"];
+const STRANE = ["/", "/katalog", "/b2b", "/o-nama", "/podrska", "/dostava", "/privatnost", "/uslovi", "/vodic", "/povrat-i-reklamacije", "/reklamacije"];
 
 // Jedan sitemap prima najvise 50.000 adresa. Katalog sada ima oko 25.000
 // aktivnih artikala; pre nego sto predje granicu, mapu treba podeliti

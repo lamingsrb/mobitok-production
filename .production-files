@@ -4,6 +4,7 @@ app/api/admin/calculus/mappings/route.ts
 app/api/admin/calculus/route.ts
 app/api/admin/catalog-updates/route.ts
 app/api/admin/catalog/route.ts
+app/api/admin/complaints/route.ts
 app/api/admin/payments/reconcile/route.ts
 app/api/admin/payments/route.ts
 app/api/admin/payments/sandbox/route.ts
@@ -19,6 +20,7 @@ app/api/catalog/image/[supplier]/[sku]/route.ts
 app/api/catalog/items/route.ts
 app/api/catalog/meta/route.ts
 app/api/catalog/route.ts
+app/api/complaints/route.ts
 app/api/cron/calculus/route.ts
 app/api/cron/payments/route.ts
 app/api/cron/site-media-cleanup/route.ts
@@ -54,6 +56,8 @@ components/account-panel.css
 components/account-panel.tsx
 components/admin-calculus-settings.css
 components/admin-calculus-settings.tsx
+components/admin-complaints.css
+components/admin-complaints.tsx
 components/admin-delivery-settings.css
 components/admin-delivery-settings.tsx
 components/admin-order-actions.css
@@ -69,6 +73,8 @@ components/catalog-admin-panel.tsx
 components/catalog-navigation.tsx
 components/catalog-updates-panel.css
 components/catalog-updates-panel.tsx
+components/complaint-form.css
+components/complaint-form.tsx
 components/customer-order-cancel.module.css
 components/customer-order-cancel.tsx
 components/customer-request-draft.module.css

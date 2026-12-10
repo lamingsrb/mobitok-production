@@ -15,6 +15,7 @@ const routes = [
   "uslovi",
   "vodic",
   "povrat-i-reklamacije",
+  "reklamacije",
 ];
 // Svaka stranica ima svoj naslov u kartici pregledaca i u pretrazi (pregled 18.10.2026).
 // Sablon "%s | MOBITOK" je u app/layout.tsx.
@@ -33,6 +34,7 @@ const naslovi: Record<string, string> = {
   uslovi: "Uslovi korišćenja",
   vodic: "Vodič za dobar izbor",
   "povrat-i-reklamacije": "Povrat i reklamacije",
+  reklamacije: "Prijava reklamacije",
 };
 // Stalne javne stranice zadrzavaju staticko posluzivanje; proizvodi imaju svoju dinamicku rutu.
 export const revalidate = 300;

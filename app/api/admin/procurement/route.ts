@@ -27,7 +27,11 @@ export async function PATCH(request: Request) {
     const body = await parseBody(request, procurementActionSchema);
     await rateLimit(request, "admin-procurement", 120, user.id);
     const admin = getAdminClient();
-    const { data, error } = body.action === "update_procurement"
+    const { data, error } = body.action === "set_stage"
+      ? await admin.rpc("admin_set_procurement_stage", {
+          p_actor_id: user.id, p_id: body.id, p_version: body.version, p_stage: body.stage,
+        })
+      : body.action === "update_procurement"
       ? await admin.rpc("admin_update_procurement", {
           p_actor_id: user.id, p_id: body.id, p_version: body.version, p_status: body.status,
           p_supplier_reference: body.supplierReference ?? null, p_note: body.note ?? null,

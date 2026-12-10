@@ -6025,3 +6025,56 @@ html[data-zaglavlje="skriveno"] :is(.cart-page-grid, .checkout-grid) > .order-su
   .mobile-nav > a,
   .mobile-nav > button { font-size: 10px; }
 }
+
+/* Feedback 10.12.2026 (video 1, /placanje): saglasnost sa uslovima stoji u „Korpa ukupno“,
+   odmah iznad dugmeta za poručivanje, uočljiva i krupna. Slova celog koraka plaćanja su
+   krupnija. Pravila su na kraju fajla da važe i na telefonu, posle starijih sitnih vrednosti. */
+.checkout-grid .checkout-summary > .checkout-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 2px 0 16px;
+  padding: 14px 16px;
+  border: 2px solid #8fb3cc;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #0b203f;
+  font-size: 16px;
+  font-weight: 550;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.checkout-grid .checkout-summary > .checkout-consent input {
+  width: 22px;
+  height: 22px;
+  margin: 1px 0 0;
+  flex-shrink: 0;
+  accent-color: #0c5686;
+  cursor: pointer;
+}
+.checkout-grid .checkout-summary > .checkout-consent a {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.checkout-grid .checkout-summary > .checkout-consent:has(input:checked) {
+  border-color: #168044;
+  background: #f1faf4;
+}
+.checkout-grid .checkout-summary > .checkout-consent:has(input:focus-visible) {
+  outline: 3px solid #0c5686;
+  outline-offset: 3px;
+}
+.checkout-grid .order-summary.checkout-summary > .checkout-payment-summary,
+.checkout-grid .checkout-summary .checkout-payment-summary > strong { font-size: 16px !important; line-height: 1.45; }
+.checkout-grid > .checkout-summary > p { font-size: 15px; line-height: 1.55; margin-bottom: 18px; }
+.volt-universe .checkout-grid .checkout-summary > .button { font-size: 16px; min-height: 56px; }
+.checkout-grid .checkout-summary > .summary-safe { font-size: 14px; }
+.checkout-grid .checkout-form .field { font-size: 14px; }
+.checkout-grid .checkout-form .field small { font-size: 13px; }
+.checkout-grid .payment-method-help { font-size: 14px; }
+.checkout-grid .payment-method-title { font-size: 16px; }
+.checkout-grid :is(.payment-method-description, .payment-method-reservation) { font-size: 14px; }
+.checkout-grid :is(.payment-method-selection, .payment-method-availability) { font-size: 13px; }
+.checkout-grid .payment-method-bank-note { font-size: 14px; }
+.checkout-grid .payment-security-marks p { font-size: 14px; max-width: 520px; }

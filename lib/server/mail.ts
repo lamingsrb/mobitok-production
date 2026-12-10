@@ -271,8 +271,8 @@ export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
   const postupak = `${SAJT}/povrat-i-reklamacije`;
   const obrazac = obrazacOdustanka(p);
   const dostava = dostavaRecenice(p);
-  const proveraDostupnosti = p.items.some(item => item.stock_confirmation_required)
-    ? "Porudžbinu smo primili. Dostupnost pojedinih artikala potvrđujemo pre slanja." : "";
+  // Proveru kod dobavljača radi prodavnica (novaPorudzbina), kupcu je ne
+  // najavljujemo — feedback 10.12.2026.
   const otkazivanje = p.cancelOrderUrl && /^\/otkazivanje-porudzbine#MT-[A-F0-9]{10}\/[a-f0-9]{64}$/.test(p.cancelOrderUrl)
     ? `${SAJT}${p.cancelOrderUrl}` : "";
   const placanje = p.placanje && p.placanje.method !== "cod"
@@ -289,7 +289,6 @@ export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
     "",
     ...dostava,
     placanje,
-    ...(proveraDostupnosti ? [proveraDostupnosti] : []),
     ...(pitanje ? ["", pitanje] : []),
     ...(otkazivanje ? ["", `Dok porudžbina nije poslata u nabavku, možeš da je otkažeš ovde: ${otkazivanje}`] : []),
     "",
@@ -311,7 +310,7 @@ export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
 ${stavkeHtml(p.items, p.currency)}
 ${sumeHtml(p)}
 </table>
-<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0">${bez([...dostava, placanje, proveraDostupnosti].filter(Boolean).join(" "))}</p>
+<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0">${bez([...dostava, placanje].filter(Boolean).join(" "))}</p>
 ${pitanje ? `<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:12px 0 0">${pitanje}</p>` : ""}
 ${otkazivanje ? `<p style="font-size:14px;line-height:1.6;margin:12px 0 0"><a href="${bez(otkazivanje)}" rel="noreferrer" style="color:#0066cc">Otkaži porudžbinu pre nabavke</a></p>` : ""}
 <p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0">${bez(odustanak.join(" "))} <a href="${bez(postupak)}" style="color:#0066cc">Postupak, povrat i reklamacije</a>.</p>
@@ -550,4 +549,115 @@ export function bankTransferReceipt(p: BankTransferReceiptData): Omit<Mejl, "to"
 /** Only after a new exact full refund is confirmed through the manual statement RPC. */
 export function bankTransferRefundReceipt(p: BankTransferReceiptData): Omit<Mejl, "to"> {
   return bankTransferStatementReceipt(p, true);
+}
+
+// Feedback 10.12.2026: reklamacija prijavljena preko obrasca na sajtu (/reklamacije).
+export type ComplaintRemedy = "repair" | "replacement" | "price_reduction" | "refund" | "unsure";
+export const naziviResenja: Record<ComplaintRemedy, string> = {
+  repair: "Popravka",
+  replacement: "Zamena",
+  price_reduction: "Umanjenje cene",
+  refund: "Povraćaj novca",
+  unsure: "Nisam siguran/a",
+};
+export type PodaciReklamacije = {
+  reference: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  orderReference: string;
+  /** ISO datum (YYYY-MM-DD). */
+  purchaseDate: string;
+  product: string;
+  description: string;
+  remedy?: ComplaintRemedy | null;
+  // Kontakt prodavnice iz podesavanja. Kad postoji, kupac odgovara prodavnici.
+  kontakt?: string;
+};
+
+function datumKupovine(iso: string) {
+  const [godina, mesec, dan] = iso.split("-");
+  return godina && mesec && dan ? `${Number(dan)}. ${Number(mesec)}. ${godina}.` : iso;
+}
+
+function podaciReklamacije(p: PodaciReklamacije): [string, string][] {
+  return [
+    ["Evidencijski broj", p.reference],
+    ["Porudžbina ili račun", p.orderReference],
+    ["Datum kupovine", datumKupovine(p.purchaseDate)],
+    ["Artikal", p.product],
+    ["Opis problema", p.description],
+    ...(p.remedy ? [["Željeno rešenje", naziviResenja[p.remedy]] as [string, string]] : []),
+  ];
+}
+
+function tabelaReklamacije(redovi: [string, string][]) {
+  return `<table style="width:100%;border-collapse:collapse;font-size:15px;margin:0 0 24px">${redovi
+    .map(([naziv, vrednost]) =>
+      `<tr><td style="padding:6px 16px 6px 0;color:#6e6e73;vertical-align:top;white-space:nowrap">${bez(naziv)}</td><td style="padding:6px 0;white-space:pre-line">${bez(vrednost)}</td></tr>`)
+    .join("")}</table>`;
+}
+
+const ROKOVI_REKLAMACIJE =
+  "Odgovor šaljemo najkasnije u roku od 8 dana od prijema reklamacije, a reklamaciju rešavamo najkasnije u roku od 15 dana, odnosno 30 dana za tehničku robu.";
+
+/** Potvrda prijema kupcu, sa evidencijskim brojem i zakonskim rokovima. */
+export function potvrdaReklamacije(p: PodaciReklamacije): Omit<Mejl, "to"> {
+  const ime = p.fullName.split(" ")[0] || p.fullName;
+  const redovi = podaciReklamacije(p);
+  const prilog = p.kontakt
+    ? "Ako imaš fotografiju artikla ili račun, pošalji ih kao odgovor na ovaj mejl."
+    : "";
+  const slanje = "Artikal ne šalji dok ti ne odgovorimo. Javićemo ti kako i gde da ga predaš.";
+  const text = [
+    `Zdravo ${ime},`,
+    "",
+    `primili smo tvoju reklamaciju. Evidencijski broj je ${p.reference}.`,
+    "",
+    ...redovi.map(([naziv, vrednost]) => `${naziv}: ${vrednost}`),
+    "",
+    ROKOVI_REKLAMACIJE,
+    slanje,
+    ...(prilog ? ["", prilog] : []),
+    "",
+    "MOBITOK",
+  ].join("\n");
+  const html = `<!doctype html><html lang="sr"><body style="margin:0;background:#f5f5f7;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#1d1d1f">
+<div style="max-width:560px;margin:0 auto;padding:32px 24px">
+<p style="font-size:13px;letter-spacing:.12em;color:#6e6e73;margin:0 0 24px">MOBITOK</p>
+<h1 style="font-size:24px;font-weight:600;margin:0 0 8px">Primili smo tvoju reklamaciju.</h1>
+<p style="font-size:15px;color:#6e6e73;margin:0 0 24px">Evidencijski broj ${bez(p.reference)}</p>
+${tabelaReklamacije(redovi)}
+<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:0">${bez(ROKOVI_REKLAMACIJE)} ${bez(slanje)}</p>
+${prilog ? `<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:12px 0 0">${bez(prilog)}</p>` : ""}
+<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0"><a href="${bez(`${SAJT}/povrat-i-reklamacije`)}" style="color:#0066cc">Povrat i reklamacije</a></p>
+</div></body></html>`;
+  return { subject: `Reklamacija ${p.reference} je primljena`, text, html, ...(p.kontakt ? { replyTo: p.kontakt } : {}) };
+}
+
+/** Obaveštenje prodavnici; odgovor ide pravo kupcu. */
+export function novaReklamacija(p: PodaciReklamacije): Omit<Mejl, "to"> {
+  const kupac: [string, string][] = [
+    ["Kupac", p.fullName],
+    ["Telefon", p.phone],
+    ["E-mail", p.email],
+  ];
+  const redovi = podaciReklamacije(p);
+  const text = [
+    `Nova reklamacija ${p.reference}`,
+    "",
+    ...[...kupac, ...redovi].map(([naziv, vrednost]) => `${naziv}: ${vrednost}`),
+    "",
+    "Kupcu je poslata potvrda prijema sa evidencijskim brojem.",
+    "Odgovor kupcu je obavezan u roku od 8 dana od prijema. Odgovor na ovaj mejl ide kupcu.",
+  ].join("\n");
+  const html = `<!doctype html><html lang="sr"><body style="margin:0;background:#f5f5f7;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#1d1d1f">
+<div style="max-width:560px;margin:0 auto;padding:32px 24px">
+<p style="font-size:13px;letter-spacing:.12em;color:#6e6e73;margin:0 0 24px">MOBITOK</p>
+<h1 style="font-size:24px;font-weight:600;margin:0 0 8px">Nova reklamacija ${bez(p.reference)}</h1>
+<p style="font-size:15px;color:#6e6e73;margin:0 0 24px">Odgovor kupcu je obavezan u roku od 8 dana od prijema.</p>
+${tabelaReklamacije([...kupac, ...redovi])}
+<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:0">Kupcu je poslata potvrda prijema sa evidencijskim brojem. Odgovor na ovaj mejl ide kupcu.</p>
+</div></body></html>`;
+  return { subject: `Nova reklamacija ${p.reference} — ${p.product.slice(0, 60)}`, text, html, replyTo: p.email };
 }

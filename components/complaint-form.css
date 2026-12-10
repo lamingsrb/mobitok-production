@@ -1,0 +1,207 @@
+/* Feedback 10.12.2026: online prijava reklamacije (/reklamacije). Slova su
+   namerno krupnija od starih obrazaca (isti dan je stigla i primedba na sitna slova). */
+.legal-page.complaint-page {
+  max-width: 1120px;
+}
+.legal-page.complaint-page > h1 {
+  margin-bottom: 14px;
+}
+.complaint-intro {
+  max-width: 720px;
+  margin: 0 0 28px;
+  font-size: 16px;
+  line-height: 1.6;
+  color: #42566a;
+}
+.complaint-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+.complaint-form,
+.complaint-done {
+  padding: 26px;
+  border: 1px solid #d5e1ea;
+  border-radius: 16px;
+  background: #fff;
+}
+.complaint-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 16px;
+}
+.complaint-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 650;
+  color: #1e3348;
+}
+.complaint-field.full {
+  grid-column: 1 / -1;
+}
+.complaint-field :is(input, select, textarea) {
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 13px;
+  border: 1px solid #c7d5e1;
+  border-radius: 10px;
+  background: #fff;
+  color: #0b203f;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+.complaint-field textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+.complaint-field :is(input, select, textarea):focus-visible {
+  outline: 3px solid #0c5686;
+  outline-offset: 2px;
+}
+.complaint-field small {
+  font-size: 13px;
+  font-weight: 400;
+  color: #5b6d7e;
+}
+.complaint-trap {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.complaint-privacy {
+  margin: 18px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #42566a;
+}
+.complaint-privacy a,
+.complaint-steps a {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.complaint-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fff1ec;
+  color: #9a3f23;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.complaint-error svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.volt-universe .complaint-form .complaint-submit {
+  width: 100%;
+  min-height: 54px;
+  margin-top: 18px;
+  font-size: 16px;
+  gap: 10px;
+}
+.complaint-done {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  border-color: #9fd0b2;
+  background: #f3fbf6;
+}
+.complaint-done:focus {
+  outline: none;
+}
+.complaint-done > svg {
+  color: #168044;
+}
+.complaint-done h2 {
+  margin: 0;
+  font-size: 24px;
+}
+.complaint-done p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: #24384c;
+}
+.complaint-done .complaint-number {
+  font-size: 17px;
+}
+.complaint-done .complaint-number strong {
+  letter-spacing: 0.03em;
+}
+.complaint-done > .button {
+  margin-top: 8px;
+  min-height: 48px;
+  font-size: 15px;
+}
+.complaint-steps {
+  padding: 22px;
+  border-radius: 16px;
+  background: #eef4f9;
+}
+.legal-page .complaint-steps h2,
+.complaint-steps h2 {
+  margin: 0 0 14px;
+  font-size: 19px;
+}
+.complaint-steps ol {
+  display: grid;
+  gap: 14px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.complaint-steps li {
+  display: flex;
+  gap: 12px;
+}
+.complaint-steps li > span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: #fff;
+  color: #0c5686;
+}
+.complaint-steps strong {
+  display: block;
+  font-size: 15px;
+}
+.complaint-steps li p,
+.complaint-steps > p {
+  margin: 3px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #42566a;
+}
+.legal-page.complaint-page > .text-link {
+  margin-top: 25px;
+}
+@media (max-width: 860px) {
+  .complaint-layout {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .complaint-form,
+  .complaint-done {
+    padding: 18px;
+  }
+  .complaint-grid {
+    grid-template-columns: 1fr;
+  }
+  .complaint-intro {
+    font-size: 15px;
+  }
+}

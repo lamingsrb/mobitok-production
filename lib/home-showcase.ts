@@ -47,6 +47,8 @@ export const NAV_STRIP_LINKS: readonly { label: string; href: string }[] = [
   { label: "Za firme", href: "/b2b" },
   { label: "Dostava i plaćanje", href: "/dostava" },
   { label: "Kontakt", href: "/podrska" },
+  // Feedback 10.12.2026: online prijava reklamacije, posle Kontakta.
+  { label: "Reklamacije", href: "/reklamacije" },
 ];
 
 // Broj najnovijih artikala ispod banera (redovi po cetiri kartice).

@@ -4,6 +4,8 @@
 
 .home-showcase {
   padding-top: 18px;
+  /* Feedback 10.12.2026: bez slogana i velikog znaka, posle artikala odmah ide podnozje. */
+  padding-bottom: 44px;
   background: #ffffff;
 }
 .home-shell {
@@ -452,33 +454,6 @@
   font-weight: 750;
 }
 
-/* Znak MOBITOK sa stare pocetne, iznad podnozja. */
-.home-signoff {
-  padding: 56px 0 90px;
-  text-align: center;
-}
-.home-signoff > span {
-  color: #5a6e7c;
-  font-size: 11px;
-  letter-spacing: 0.2em;
-  line-height: 1.9;
-}
-.home-signoff-logo {
-  display: block;
-  width: min(640px, 72vw);
-  margin: 28px auto 22px;
-  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.4s;
-}
-.home-signoff-logo img {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.home-signoff-logo:hover {
-  transform: translateY(-4px);
-  opacity: 0.88;
-}
-
 /* Bez bocnih banera sadrzaj stoji u istoj sirini kao zaglavlje (.page-width). */
 @media (max-width: 1280px) {
   .home-shell {
@@ -582,24 +557,18 @@
   .home-showcase .home-product-grid .product-visual {
     height: 190px;
   }
-  .home-signoff {
-    padding: 34px 0 60px;
-  }
-  .home-signoff-logo {
-    width: 86vw;
-    margin: 18px auto 14px;
+  .home-showcase {
+    padding-bottom: 28px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .home-slide,
   .home-slide.is-active,
   .home-slide-button,
-  .home-hero-dots button::before,
-  .home-signoff-logo {
+  .home-hero-dots button::before {
     transition: none;
   }
-  .home-slide-link:hover .home-slide-button,
-  .home-signoff-logo:hover {
+  .home-slide-link:hover .home-slide-button {
     transform: none;
   }
 }

@@ -3,8 +3,24 @@ import { getAdminClient, HttpError } from "@/lib/server/supabase";
 
 export const procurementStatuses = ["pending", "ordered", "confirmed", "partially_received", "received", "issue", "cancelled"] as const;
 export type ProcurementStatus = (typeof procurementStatuses)[number];
+// Feedback 10.12.2026: četiri koraka jednim klikom (Pregledano, Poručeno, Poslato, Primljeno).
+export const procurementStages = ["reviewed", "ordered", "sent", "received"] as const;
+export type ProcurementStage = (typeof procurementStages)[number];
+
+/** Korak koji admin vidi za postojeći status; null znači da korak još nije izabran. */
+export function procurementStage(status: ProcurementStatus, reviewedAt: string | null | undefined): ProcurementStage | null {
+  if (status === "pending") return reviewedAt ? "reviewed" : null;
+  if (status === "ordered") return "ordered";
+  if (status === "confirmed" || status === "partially_received") return "sent";
+  if (status === "received") return "received";
+  return null;
+}
 
 export const procurementActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("set_stage"),
+    id: z.uuid(), version: z.number().int().positive(), stage: z.enum(procurementStages),
+  }).strict(),
   z.object({
     action: z.literal("update_procurement"),
     id: z.uuid(), version: z.number().int().positive(), status: z.enum(procurementStatuses),
@@ -41,9 +57,9 @@ export const procurementTransitions: Record<ProcurementStatus, ProcurementStatus
 };
 
 const nextActions: Record<ProcurementStatus, string> = {
-  pending: "Proverite lager i uslove, pošaljite pripremljen spisak dobavljaču i upišite broj njegove potvrde.",
-  ordered: "Sačekajte potvrdu dobavljača za sve stavke; zatim označite da je nabavka potvrđena.",
-  confirmed: "Pratite isporuku i uporedite primljenu robu sa stavkama pre potvrde prijema.",
+  pending: "Proverite lager i uslove, pa pošaljite pripremljen spisak dobavljaču i označite Poručeno.",
+  ordered: "Kada dobavljač pošalje robu, označite Poslato.",
+  confirmed: "Uporedite primljenu robu sa stavkama, pa označite Primljeno.",
   partially_received: "Stigao je deo robe. Upišite koliko je komada primljeno i dogovorite ostatak sa dobavljačem.",
   received: "Roba ove nabavke je primljena. Kada stignu svi artikli, pripremite isporuku kupcu.",
   issue: "Razrešite zabeležen problem sa dobavljačem i kupcem, pa upišite dogovor i odgovarajući status.",
@@ -89,7 +105,7 @@ type GroupItem = {
 type Group = {
   id: string; order_id: string; supplier: string; supplier_label: string; status: ProcurementStatus;
   version: number; supplier_reference: string; note: string; created_at: string; updated_at: string;
-  ordered_at: string | null; received_at: string | null;
+  ordered_at: string | null; received_at: string | null; reviewed_at: string | null;
   order: { id: string; reference: string; status: string; customer: Record<string, string>; payment_method: string; payment_status: string; total: number; currency: string; created_at: string; demo: boolean };
   items: GroupItem[];
 };
@@ -104,7 +120,7 @@ export function parseSupplierStatsFlag(value: string | null): boolean {
 export async function getProcurementOverview(catalogSupplier?: string, catalogQuery = "", offset = 0, includeSupplierStats = true) {
   const admin = getAdminClient();
   const [groupsResult, sourcesResult, runsResult] = await Promise.all([
-    admin.from("supplier_orders").select(`id,order_id,supplier,supplier_label,status,version,supplier_reference,note,created_at,updated_at,ordered_at,received_at,
+    admin.from("supplier_orders").select(`id,order_id,supplier,supplier_label,status,version,supplier_reference,note,created_at,updated_at,ordered_at,received_at,reviewed_at,
       order:orders!inner(id,reference,status,customer,total,currency,created_at,demo,payment_method,payment_status),
       items:order_items(id,product_id,name,quantity,received_quantity,unit_price,line_total,stock_confirmation_required,supplier_sku,supplier_unit_cost,supplier_cost_currency,supplier_price_includes_vat)`, { count: "exact" })
       .order("is_open", { ascending: false }).order("created_at").order("id").range(offset, offset + 200),
@@ -193,6 +209,10 @@ export async function getProcurementOverview(catalogSupplier?: string, catalogQu
       ...group, demo: group.order.demo, warnings,
       nextAction: paymentBlocked && !closed ? "Sačekajte potvrdu plaćanja. Ne poručujte robu od dobavljača." : closed ? "Porudžbina je zatvorena. Sačuvani podaci služe za pregled istorije." : group.order.demo ? `Simulacija toka: ${nextActions[group.status]}` : nextActions[group.status],
       allowedTransitions: closed || paymentBlocked ? [] : procurementTransitions[group.status].filter((status) => group.supplier !== "unassigned" || !["ordered", "confirmed", "partially_received", "received"].includes(status)),
+      stage: procurementStage(group.status, group.reviewed_at),
+      // Pregled je dozvoljen i dok se čeka uplata; robu ne poručujemo pre potvrde plaćanja.
+      quickStages: closed || group.status === "cancelled" ? [] : procurementStages.filter((stage) =>
+        stage === "reviewed" || (!paymentBlocked && group.supplier !== "unassigned")),
     };
   });
   let catalog = null;

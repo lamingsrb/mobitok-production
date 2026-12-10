@@ -89,6 +89,35 @@ export const b2bSchema = z
   })
   .strict();
 
+// Feedback 10.12.2026: reklamacija se prijavljuje direktno na sajtu (/reklamacije).
+export const complaintRemedies = ["repair", "replacement", "price_reduction", "refund", "unsure"] as const;
+function belgradeToday(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Belgrade", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+export const complaintSchema = z
+  .object({
+    requestKey: z.uuid({ error: "Osvežite stranicu i pokušajte ponovo." }),
+    fullName: name,
+    email: z
+      .email({ error: "Unesite ispravnu e-mail adresu." })
+      .max(254)
+      .transform((v) => v.toLowerCase()),
+    phone,
+    orderReference: z.string().trim().min(3, "Unesite broj porudžbine ili računa.").max(60, "Broj porudžbine je predugačak."),
+    purchaseDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Unesite datum kupovine.")
+      .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value), "Unesite datum kupovine.")
+      .refine((value) => value >= "2020-01-01", "Proverite datum kupovine.")
+      .refine((value) => value <= belgradeToday(), "Datum kupovine ne može biti u budućnosti."),
+    product: z.string().trim().min(2, "Unesite naziv artikla.").max(200),
+    description: z.string().trim().min(10, "Opišite problem u nekoliko reči (najmanje 10 znakova).").max(2000, "Opis može imati najviše 2000 znakova."),
+    remedy: z.enum(complaintRemedies).optional(),
+    // Polje koje ljudi ne vide; popunjava ga samo automatski spam.
+    website: z.string().max(0, "Proverite unete podatke.").optional(),
+  })
+  .strict();
+
 const deliveryCourier = z.string().trim().max(120);
 const deliveryTime = z.string().trim().max(120);
 const deliveryFee = z.number().min(0).max(100000);

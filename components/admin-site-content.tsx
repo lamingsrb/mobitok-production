@@ -397,13 +397,8 @@ export default function AdminSiteContentPanel({ api, onOpenCatalog, onOpenSettin
             <small id="site-editor-order-limit-help">{t("Potvrđena zaliha uvek ograničava broj komada. Kada tačan broj nije poznat, podrazumevano je najviše 5 komada, a veće količine treba potvrditi pre slanja.")}</small>
           </section>
 
-          <section aria-labelledby="site-editor-slogan">
-            <div className="site-editor-section-heading"><h3 id="site-editor-slogan">{t("Slogan na dnu")}</h3></div>
-            <SiteTextFields label="Prvi red slogana" value={value.slogan.first} maxLength={90} t={t}
-              onChange={first => change({ ...value, slogan: { ...value.slogan, first } })} />
-            <SiteTextFields label="Drugi red slogana" value={value.slogan.second} maxLength={90} t={t}
-              onChange={second => change({ ...value, slogan: { ...value.slogan, second } })} />
-          </section>
+          {/* Slogan na dnu početne uklonjen je po feedbacku 10.12.2026; polje ostaje u šemi
+              zbog postojećih verzija sadržaja, ali se više ne prikazuje niti uređuje. */}
 
           <details className="site-editor-row site-editor-more" id="site-editor-preparation">
             <summary><strong>{t("Traka „MOBITOK je u pripremi“")}</strong><ChevronDown size={17} aria-hidden="true" /></summary>

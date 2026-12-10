@@ -23,6 +23,7 @@ import ProductLightbox, { ProductLightboxTrigger } from "@/components/product-li
 import PaymentMethodPicker from "@/components/payment-method-picker";
 import PaymentSecurityMarks from "@/components/payment-security-marks";
 import { CustomerRequestDraft } from "@/components/customer-request-draft";
+import ComplaintForm from "@/components/complaint-form";
 import { clearCheckoutAttempt, readCheckoutAttempt, safePaymentPagePath, saveCheckoutAttempt, type CheckoutAttempt } from "@/components/payment-return-panel";
 import type { CheckoutPayment, PaymentMethod, PaymentMethodOption } from "@/lib/payment-types";
 import { requestWithDeadline } from "@/lib/request-deadline";
@@ -196,11 +197,12 @@ function Availability({ product, detailed = false }: { product: Product; detaile
   const status = product.availability || "check";
   const naStanju = status === "available";
   if (naStanju && !detailed) return null;
-  const potvrda = naStanju && product.stockConfirmationRequired === true;
+  // Poslednji potvrđen lager kupac vidi kao „Na stanju“. Proveru kod dobavljača
+  // radi prodavnica, pa ta napomena ostaje samo u adminu i mejlu prodavnici.
   return (
-    <div className={"availability" + (potvrda ? " availability-confirmation" : naStanju ? " availability-available" : " availability-unavailable")} data-testid="availability" data-status={status}>
+    <div className={"availability" + (naStanju ? " availability-available" : " availability-unavailable")} data-testid="availability" data-status={status}>
       <span className="availability-dot" aria-hidden="true" />
-      <span>{t(potvrda ? "Dostupnost potvrđujemo pre slanja" : naStanju ? "Na stanju" : "Trenutno nedostupno")}</span>
+      <span>{t(naStanju ? "Na stanju" : "Trenutno nedostupno")}</span>
     </div>
   );
 }
@@ -215,7 +217,6 @@ function CartReadiness({ locked = false }: { locked?: boolean }) {
   </div>;
   if (!issues.length && !store.catalogError) {
     const stavke = resolveCart(store.cart, store.products);
-    if (stavke.some(({ product }) => product.stockConfirmationRequired)) return <div className="cart-readiness" role="status"><p>{store.t("Dostupnost pojedinih artikala potvrđujemo pre slanja. Možeš da nastaviš sa poručivanjem.")}</p></div>;
     const trebaPotvrda = stavke.some(line => line.quantity > AVAILABILITY_ONLY_DEFAULT && usesAvailabilityOnlyLimit(line.product));
     return trebaPotvrda ? <div className="cart-readiness" role="status"><p>{store.t("Za veću količinu potvrđujemo dostupnost pre slanja.")}</p></div> : null;
   }
@@ -1163,6 +1164,7 @@ function Footer() {
             <li><Link href="/podrska">{t("Pomoć i česta pitanja")}</Link></li>
             <li><Link href="/dostava">{t("Dostava i plaćanje")}</Link></li>
             <li><Link href="/povrat-i-reklamacije">{t("Povrat i reklamacije")}</Link></li>
+            <li><Link href="/reklamacije">{t("Prijavi reklamaciju")}</Link></li>
             <li><Link prefetch={false} href="/nalog">{t("Moj nalog")}</Link></li>
             <li><Link href="/o-nama">{t("Naša priča")}</Link></li>
             <li><Link href="/vodic">{t("Vodič za dobar izbor")}</Link></li>
@@ -3319,13 +3321,6 @@ function Checkout() {
             <button type="button" onClick={() => setMethodsAttempt(value => value + 1)} disabled={pending}>{english ? "Check again" : "Proveri ponovo"}</button>
           </div>}
           {methods && !displayedMethods.some(method => method.available) && <p className="checkout-payment-notice" role="status">{english ? "Payment is temporarily unavailable. Your cart is saved; please check again later." : "Plaćanje trenutno nije dostupno. Korpa je sačuvana; proveri ponovo kasnije."}</p>}
-          <label className="checkbox-label consent-label">
-            <input type="checkbox" name="termsAccepted" required disabled={pending} />{" "}
-            <span>
-              Prihvatam <Link href="/uslovi">uslove kupovine</Link>. Kako
-              koristimo podatke piše u <Link href="/privatnost">informaciji o privatnosti</Link>.
-            </span>
-          </label>
         </div>
         <aside className="order-summary checkout-summary" aria-labelledby="checkout-summary-heading">
           <h2 id="checkout-summary-heading">{t("Korpa ukupno")}</h2>
@@ -3347,6 +3342,15 @@ function Checkout() {
               ? `Uobičajen rok isporuke: ${rok}.`
               : "Rok isporuke potvrđujemo pre slanja."}
           </p>
+          {/* Feedback 10.12.2026: saglasnost stoji odmah iznad dugmeta za poručivanje,
+              krupnije i uočljivije, da kupac ne mora da je traži na dnu forme. */}
+          <label className="checkbox-label consent-label checkout-consent">
+            <input type="checkbox" name="termsAccepted" required disabled={pending} />
+            <span>
+              Prihvatam <Link href="/uslovi">uslove kupovine</Link>. Kako
+              koristimo podatke piše u <Link href="/privatnost">informaciji o privatnosti</Link>.
+            </span>
+          </label>
           {error && (
             <div className="form-error" role="alert">
               {error}
@@ -4059,6 +4063,13 @@ function InfoPage({ kind }: { kind: string }) {
       title: "Povrat i reklamacije.",
       body: (
         <>
+          <div className="notice complaint-callout">
+            <Info size={18} />
+            <span>
+              Artikal ima nedostatak? <Link href="/reklamacije">Prijavi reklamaciju online</Link> i
+              odmah dobijaš evidencijski broj.
+            </span>
+          </div>
           <CustomerRequestDraft language={language} email={prodavnica.email}
             companyName={prodavnica.companyName} companyAddress={prodavnica.companyAddress} />
           <h2>Odustanak u roku od 14 dana</h2>
@@ -4107,14 +4118,15 @@ function InfoPage({ kind }: { kind: string }) {
           <ObrazacOdustanka />
           <h2>Reklamacije</h2>
           <p>
-            Ako artikal ima nedostatak ili ne odgovara porudžbini, prijavi
-            reklamaciju
+            Ako artikal ima nedostatak ili ne odgovara porudžbini, reklamaciju
+            najbrže prijaviš preko obrasca na stranici{" "}
+            <Link href="/reklamacije">Prijavi reklamaciju</Link>
             {imaKontakt ? (
               <>
-                {" "}na <KontaktLinkovi />
+                {" "}ili na <KontaktLinkovi />
               </>
-            ) : null}{" "}
-            i navedi broj porudžbine, opis problema i, ako možeš, fotografiju.
+            ) : null}
+            . Navedi broj porudžbine, opis problema i, ako možeš, pošalji fotografiju.
           </p>
           <ul>
             <li>Prijem reklamacije potvrđujemo bez odlaganja, uz evidencijski broj.</li>
@@ -4213,6 +4225,19 @@ function BusinessInquiry() {
     <small>Za običnu kupovinu nisu potrebni podaci firme pri registraciji. Naziv firme i PIB možeš dodati opciono.</small>
   </div>;
 }
+// Feedback 10.12.2026: online prijava reklamacije, stavka „Reklamacije“ posle Kontakta.
+function ComplaintsPage() {
+  const t = useT();
+  return (
+    <div className="page-width inner-page legal-page complaint-page">
+      <Breadcrumb items={[{ label: "Reklamacije" }]} />
+      <ComplaintForm />
+      <Link href="/povrat-i-reklamacije" className="text-link">
+        {t("Povrat i reklamacije")} <ArrowUpRight size={18} />
+      </Link>
+    </div>
+  );
+}
 type StorefrontProps = { path: string[]; children?: React.ReactNode };
 
 function Content({ path, children }: StorefrontProps) {
@@ -4232,6 +4257,7 @@ function Content({ path, children }: StorefrontProps) {
   if (path[0] === "placanje") return <Checkout />;
   if (path[0] === "vodic") return <Guide />;
   if (path[0] === "b2b") return <BusinessInquiry />;
+  if (path[0] === "reklamacije") return <ComplaintsPage />;
   if (["nalog", "admin"].includes(path[0]))
     return (
       <div className="page-width inner-page">

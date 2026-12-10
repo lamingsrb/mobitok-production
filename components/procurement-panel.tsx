@@ -46,6 +46,15 @@ type ProcurementStatus =
   | "received"
   | "issue"
   | "cancelled";
+// Feedback 10.12.2026: četiri koraka jednim klikom, pored svake nabavke.
+type ProcurementStage = "reviewed" | "ordered" | "sent" | "received";
+const stageOrder: ProcurementStage[] = ["reviewed", "ordered", "sent", "received"];
+const stageLabels: Record<ProcurementStage, string> = {
+  reviewed: "Pregledano",
+  ordered: "Poručeno",
+  sent: "Poslato",
+  received: "Primljeno",
+};
 type ProcurementItem = {
   id: string;
   product_id: string;
@@ -73,6 +82,7 @@ type ProcurementGroup = {
   updated_at: string;
   ordered_at: string | null;
   received_at: string | null;
+  reviewed_at?: string | null;
   demo: boolean;
   order: {
     id: string;
@@ -87,6 +97,8 @@ type ProcurementGroup = {
   nextAction: string;
   warnings: string[];
   allowedTransitions: ProcurementStatus[];
+  stage?: ProcurementStage | null;
+  quickStages?: ProcurementStage[];
 };
 type SupplierOverview = {
   supplier: string;
@@ -141,7 +153,8 @@ type CatalogPreview = {
 const statuses: Record<ProcurementStatus, string> = {
   pending: "Za nabavku",
   ordered: "Poručeno",
-  confirmed: "Potvrđeno",
+  // Interno stanje "confirmed" je korak Poslato: dobavljač je poslao robu.
+  confirmed: "Poslato",
   partially_received: "Delimično primljeno",
   received: "Primljeno",
   issue: "Potrebna provera",
@@ -251,12 +264,62 @@ function exportGroup(group: ProcurementGroup) {
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function Status({ status }: { status: ProcurementStatus }) {
+function Status({ status, reviewed = false }: { status: ProcurementStatus; reviewed?: boolean }) {
+  const isReviewed = status === "pending" && reviewed;
   return (
-    <span className={`proc-status is-${status}`}>
+    <span className={`proc-status is-${isReviewed ? "reviewed" : status}`}>
       <span />
-      {statuses[status] ?? status}
+      {isReviewed ? stageLabels.reviewed : statuses[status] ?? status}
     </span>
+  );
+}
+function stageIndex(group: ProcurementGroup) {
+  return group.stage ? stageOrder.indexOf(group.stage) : -1;
+}
+function StageButtons({
+  group,
+  busy,
+  onStage,
+  size = "row",
+}: {
+  group: ProcurementGroup;
+  busy: boolean;
+  onStage: (group: ProcurementGroup, stage: ProcurementStage) => void;
+  size?: "row" | "detail";
+}) {
+  const current = stageIndex(group);
+  const allowed = group.quickStages ?? [];
+  return (
+    <div
+      className={`proc-stage-bar is-${size}`}
+      role="group"
+      aria-label={`Status nabavke ${group.order.reference} · ${group.supplier_label}`}
+    >
+      {stageOrder.map((stage, index) => {
+        const done = index <= current;
+        const active = index === current;
+        return (
+          <button
+            key={stage}
+            type="button"
+            className={`proc-stage${done ? " is-done" : ""}${active ? " is-current" : ""}`}
+            aria-pressed={active}
+            disabled={busy || !allowed.includes(stage)}
+            title={
+              allowed.includes(stage)
+                ? undefined
+                : stage !== "reviewed" && group.warnings.some((warning) => warning.startsWith("Plaćanje"))
+                  ? "Najpre sačekajte potvrdu plaćanja."
+                  : "Ovaj korak trenutno nije dostupan."
+            }
+            onClick={() => onStage(group, stage)}
+          >
+            {done ? <Check size={size === "row" ? 13 : 15} aria-hidden="true" /> : <span aria-hidden="true" />}
+            {stageLabels[stage]}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -349,11 +412,60 @@ export default function ProcurementPanel({ api }: { api: Api }) {
   const realCount = data?.orders.filter((group) => !group.demo).length ?? 0;
   const demoCount = data?.orders.filter((group) => group.demo).length ?? 0;
 
+  // Jedan klik menja korak. Povratak na raniji korak (ispravka greške) traži potvrdu
+  // jer briše datum poručivanja ili prijema.
+  async function setStage(group: ProcurementGroup, stage: ProcurementStage) {
+    if (saving || group.stage === stage) return;
+    const label = stageLabels[stage];
+    if (
+      stageOrder.indexOf(stage) < stageIndex(group) &&
+      !window.confirm(`Vratiti nabavku ${group.order.reference} (${group.supplier_label}) na „${label}“?`)
+    )
+      return;
+    setSaving(group.id);
+    setError("");
+    setMessage("");
+    setMessageWarning(false);
+    try {
+      await api("/api/admin/procurement", {
+        method: "PATCH",
+        body: JSON.stringify({
+          action: "set_stage",
+          id: group.id,
+          version: group.version,
+          stage,
+        }),
+      });
+      setMessage(
+        group.demo
+          ? `Test nabavka ${group.order.reference}: ${label}. Ništa nije poslato dobavljaču.`
+          : `${group.order.reference} · ${group.supplier_label}: ${label}.`,
+      );
+      await load();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Status nije sačuvan. Osvežite podatke i pokušajte ponovo.",
+      );
+    } finally {
+      setSaving(null);
+    }
+  }
+  // Problem i otkazivanje i dalje idu kroz postojeću evidenciju, sa obaveznom napomenom.
   async function updateGroup(
     group: ProcurementGroup,
     event: FormEvent<HTMLFormElement>,
   ) {
     event.preventDefault();
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const status = submitter?.value as ProcurementStatus | undefined;
+    if (status !== "issue" && status !== "cancelled") return;
+    if (
+      status === "cancelled" &&
+      !window.confirm(`Otkazati nabavku ${group.order.reference} kod dobavljača ${group.supplier_label}?`)
+    )
+      return;
     const form = new FormData(event.currentTarget);
     setSaving(group.id);
     setError("");
@@ -366,22 +478,16 @@ export default function ProcurementPanel({ api }: { api: Api }) {
           action: "update_procurement",
           id: group.id,
           version: group.version,
-          status: form.get("status"),
-          supplierReference: String(form.get("supplierReference") || "").trim(),
+          status,
           note: String(form.get("note") || "").trim(),
-          // Polje postoji samo dok je prijem otvoren; inace kolicine ostaju kakve jesu.
-          items: form.get("items")
-            ? (JSON.parse(String(form.get("items"))) as {
-                id: string;
-                quantity: number;
-              }[])
-            : undefined,
         }),
       });
       setMessage(
         group.demo
           ? "Demo status je sačuvan. Ništa nije poslato dobavljaču."
-          : "Evidencija je sačuvana. Poruka dobavljaču se šalje kroz vaš dogovoreni kanal.",
+          : status === "cancelled"
+            ? "Nabavka je otkazana i ostaje u evidenciji pod „Svi statusi“."
+            : "Problem je zabeležen. Kada se reši, izaberite odgovarajući korak.",
       );
       await load();
     } catch (err) {
@@ -499,7 +605,7 @@ export default function ProcurementPanel({ api }: { api: Api }) {
     {
       label: "Kod dobavljača",
       value: modeOrders.filter((group) =>
-        ["ordered", "confirmed"].includes(group.status),
+        ["ordered", "confirmed", "partially_received"].includes(group.status),
       ).length,
       icon: Truck,
       kind: "ordered",
@@ -769,40 +875,50 @@ export default function ProcurementPanel({ api }: { api: Api }) {
                 </div>
                 <div className="proc-queue-list">
                   {filtered.map((group) => (
-                    <button
+                    <div
                       className={`proc-queue-item ${selected?.id === group.id ? "is-selected" : ""}`}
-                      type="button"
                       key={group.id}
-                      aria-pressed={selected?.id === group.id}
-                      onClick={() => selectGroup(group.id)}
                     >
-                      <div className="proc-queue-main">
-                        <span
-                          className={`proc-supplier-mark is-${group.supplier.toLowerCase()}`}
-                        >
-                          {supplierMark(group.supplier, group.supplier_label)}
-                        </span>
-                        <div>
-                          <strong>{group.order.reference}</strong>
-                          <span>
-                            {group.supplier_label} · {quantity(group)} kom.
+                      <button
+                        className="proc-queue-open"
+                        type="button"
+                        aria-pressed={selected?.id === group.id}
+                        onClick={() => selectGroup(group.id)}
+                      >
+                        <div className="proc-queue-main">
+                          <span
+                            className={`proc-supplier-mark is-${group.supplier.toLowerCase()}`}
+                          >
+                            {supplierMark(group.supplier, group.supplier_label)}
                           </span>
+                          <div>
+                            <strong>{group.order.reference}</strong>
+                            <span>
+                              {group.supplier_label} · {quantity(group)} kom.
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                      <Status status={group.status} />
-                      <div className="proc-queue-foot">
-                        <span>{dateTime(group.created_at)}</span>
-                        {group.warnings.length > 0 ? (
-                          <span className="proc-queue-warning">
-                            <TriangleAlert size={13} /> Proveriti
-                          </span>
-                        ) : (
-                          <span>{group.items.length} stavki</span>
-                        )}
-                        {group.demo && <b>TEST</b>}
-                        <ChevronRight size={14} />
-                      </div>
-                    </button>
+                        <Status status={group.status} reviewed={group.stage === "reviewed"} />
+                        <div className="proc-queue-foot">
+                          <span>{dateTime(group.created_at)}</span>
+                          {group.warnings.length > 0 ? (
+                            <span className="proc-queue-warning">
+                              <TriangleAlert size={13} /> Proveriti
+                            </span>
+                          ) : (
+                            <span>{group.items.length} stavki</span>
+                          )}
+                          {group.demo && <b>TEST</b>}
+                          <ChevronRight size={14} />
+                        </div>
+                      </button>
+                      {/* Feedback 10.12.2026: status se menja jednim klikom, odmah pored porudžbine. */}
+                      <StageButtons
+                        group={group}
+                        busy={saving !== null}
+                        onStage={(target, stage) => void setStage(target, stage)}
+                      />
+                    </div>
                   ))}
                 </div>
               </div>
@@ -824,6 +940,8 @@ export default function ProcurementPanel({ api }: { api: Api }) {
                     key={`${selected.id}-${selected.version}`}
                     group={selected}
                     saving={saving === selected.id}
+                    busy={saving !== null}
+                    onStage={(target, stage) => void setStage(target, stage)}
                     onSubmit={(event) => void updateGroup(selected, event)}
                     onMessage={value => { setMessage(value); setMessageWarning(false); }}
                   />
@@ -925,51 +1043,35 @@ export default function ProcurementPanel({ api }: { api: Api }) {
 function GroupDetail({
   group,
   saving,
+  busy,
+  onStage,
   onSubmit,
   onMessage,
 }: {
   group: ProcurementGroup;
   saving: boolean;
+  busy: boolean;
+  onStage: (group: ProcurementGroup, stage: ProcurementStage) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onMessage: (message: string) => void;
 }) {
-  const [status, setStatus] = useState<ProcurementStatus>(group.status);
   const [manualCopy, setManualCopy] = useState(false);
   const costs = costTotals(group);
   const closed = ["completed", "cancelled"].includes(group.order.status);
-  // Primljene kolicine se upisuju tek kad je nabavka potvrdena kod dobavljaca.
-  // Komponenta se remontira na svaku promenu verzije, pa je pocetno stanje uvek sveze.
-  const receiptOpen =
-    !closed &&
-    (group.status === "partially_received" ||
-      group.allowedTransitions.includes("partially_received") ||
-      group.allowedTransitions.includes("received"));
-  const [received, setReceived] = useState<Record<string, number>>(() =>
-    Object.fromEntries(
-      group.items.map((item) => [item.id, item.received_quantity]),
-    ),
-  );
-  const receivedTotal = group.items.reduce(
-    (sum, item) => sum + (received[item.id] ?? 0),
-    0,
-  );
-  const steps: ProcurementStatus[] = [
-    "pending",
-    "ordered",
-    "confirmed",
-    "received",
-  ];
-  // Delimican prijem deli mesto sa potvrdom: roba je na putu, posao jos traje.
-  const currentStep = steps.indexOf(
-    group.status === "partially_received" ? "confirmed" : group.status,
-  );
+  const canIssue = group.allowedTransitions.includes("issue");
+  const canCancel = group.allowedTransitions.includes("cancelled");
+  const history = [
+    group.reviewed_at ? `Pregledano ${dateTime(group.reviewed_at)}` : "",
+    group.ordered_at ? `Poručeno ${dateTime(group.ordered_at)}` : "",
+    group.received_at ? `Primljeno ${dateTime(group.received_at)}` : "",
+  ].filter(Boolean);
   async function copyList() {
     try {
       await navigator.clipboard.writeText(handoffText(group));
       onMessage(
         group.demo
           ? "Kopirana je lista TEST porudžbine. Ne šaljite je dobavljaču."
-          : "Lista je kopirana. Pošaljite je dobavljaču kroz dogovoreni kanal, pa evidentirajte poručivanje.",
+          : "Lista je kopirana. Pošaljite je dobavljaču kroz dogovoreni kanal, pa kliknite Poručeno.",
       );
     } catch {
       setManualCopy(true);
@@ -983,7 +1085,7 @@ function GroupDetail({
         </span>
         <div>
           <h3>{group.order.reference}</h3>
-          <Status status={group.status} />
+          <Status status={group.status} reviewed={group.stage === "reviewed"} />
         </div>
         <p>
           {group.supplier_label}
@@ -997,6 +1099,19 @@ function GroupDetail({
           )}
         </p>
       </div>
+      {/* Feedback 10.12.2026: umesto skale napretka, „Sledećeg koraka“ i forme sa
+          obaveznom referencom, četiri koraka se menjaju jednim klikom. */}
+      {!closed && (
+        <div className="proc-stage-detail">
+          <StageButtons group={group} busy={busy} onStage={onStage} size="detail" />
+          {saving && (
+            <span className="proc-stage-saving" role="status">
+              <LoaderCircle size={15} className="account-spin" /> Čuvanje…
+            </span>
+          )}
+          {history.length > 0 && <small>{history.join(" · ")}</small>}
+        </div>
+      )}
       <div className="proc-customer-order">
         {/* A full navigation restores the target admin tab from the URL. */}
         <a
@@ -1018,29 +1133,6 @@ function GroupDetail({
           dobavljaču.
         </div>
       )}
-      <ol className="proc-progress" aria-label="Napredak nabavke">
-        {steps.map((step, index) => (
-          <li
-            key={step}
-            className={index <= currentStep ? "is-done" : ""}
-            aria-current={group.status === step ? "step" : undefined}
-          >
-            <span>{index < currentStep ? <Check size={12} /> : index + 1}</span>
-            <small>{statuses[step]}</small>
-          </li>
-        ))}
-      </ol>
-      <div
-        className={`proc-next ${group.status === "issue" ? "is-issue" : ""}`}
-      >
-        <span>
-          <ArrowRight size={19} />
-        </span>
-        <div>
-          <strong>Sledeći korak</strong>
-          <p>{group.nextAction}</p>
-        </div>
-      </div>
       {group.warnings.length > 0 && (
         <div className="proc-warnings">
           <strong>
@@ -1077,30 +1169,7 @@ function GroupDetail({
                 </td>
                 <td>{item.quantity}</td>
                 <td className="proc-received-cell">
-                  {receiptOpen ? (
-                    <input
-                      type="number"
-                      min={0}
-                      max={item.quantity}
-                      step={1}
-                      value={received[item.id] ?? 0}
-                      aria-label={`Primljeno komada — ${item.name}`}
-                      onChange={(event) =>
-                        setReceived((prev) => ({
-                          ...prev,
-                          [item.id]: Math.max(
-                            0,
-                            Math.min(
-                              item.quantity,
-                              Number(event.target.value) || 0,
-                            ),
-                          ),
-                        }))
-                      }
-                    />
-                  ) : (
-                    <strong>{item.received_quantity}</strong>
-                  )}
+                  <strong>{item.received_quantity}</strong>
                 </td>
                 <td>
                   {money(item.supplier_unit_cost, item.supplier_cost_currency)}
@@ -1128,27 +1197,7 @@ function GroupDetail({
             <span>{item.quantity} kom.</span>
             <p className="proc-received-line">
               <span>Primljeno od {item.quantity} kom.</span>
-              {receiptOpen ? (
-                <input
-                  type="number"
-                  min={0}
-                  max={item.quantity}
-                  step={1}
-                  value={received[item.id] ?? 0}
-                  aria-label={`Primljeno komada — ${item.name}`}
-                  onChange={(event) =>
-                    setReceived((prev) => ({
-                      ...prev,
-                      [item.id]: Math.max(
-                        0,
-                        Math.min(item.quantity, Number(event.target.value) || 0),
-                      ),
-                    }))
-                  }
-                />
-              ) : (
-                <b>{item.received_quantity}</b>
-              )}
+              <b>{item.received_quantity}</b>
             </p>
             <p>
               Nabavna / kom.{" "}
@@ -1215,126 +1264,53 @@ function GroupDetail({
         <Info size={14} /> Kopiranje i preuzimanje ne šalju porudžbinu
         dobavljaču.
       </p>
+      {(group.supplier_reference || group.note) && (
+        <div className="proc-saved-note">
+          {group.supplier_reference && <p>Referenca dobavljača: {group.supplier_reference}</p>}
+          {group.note && <p>Beleška: {group.note}</p>}
+        </div>
+      )}
       {closed ? (
         <div className="proc-closed-note">
           <strong>Porudžbina je zatvorena</strong>
-          <p>Referenca: {group.supplier_reference || "Nije uneta"}</p>
-          {group.note && <p>{group.note}</p>}
+          <p>Sačuvani podaci služe za pregled istorije.</p>
         </div>
       ) : (
-        <form className="proc-update-form" onSubmit={onSubmit}>
-          <h4>Evidencija nabavke</h4>
-          {receiptOpen && (
-            <>
-              <input
-                type="hidden"
-                name="items"
-                value={JSON.stringify(
-                  group.items.map((item) => ({
-                    id: item.id,
-                    quantity: received[item.id] ?? 0,
-                  })),
-                )}
-              />
-              <p className="proc-help">
-                Primljeno {receivedTotal} od {quantity(group)} kom. Upišite
-                stvarno stigle količine u tabeli iznad, pa izaberite status.
-              </p>
-            </>
-          )}
-          <div className="proc-form-grid">
-            <label>
-              Status
-              <select
-                name="status"
-                value={status}
-                onChange={(event) =>
-                  setStatus(event.target.value as ProcurementStatus)
-                }
-              >
-                {Array.from(
-                  new Set([group.status, ...group.allowedTransitions]),
-                ).map((value) => (
-                  <option key={value} value={value}>
-                    {statuses[value]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Referenca dobavljača
-              <input
-                name="supplierReference"
-                defaultValue={group.supplier_reference ?? ""}
-                maxLength={160}
-                required={[
-                  "ordered",
-                  "confirmed",
-                  "partially_received",
-                  "received",
-                ].includes(status)}
-                placeholder="Broj porudžbine ili potvrde"
-              />
-            </label>
-          </div>
-          <label>
-            {["issue", "cancelled"].includes(status)
-              ? "Šta treba rešiti?"
-              : "Interna beleška"}
-            <textarea
-              name="note"
-              defaultValue={group.note ?? ""}
-              maxLength={2000}
-              rows={3}
-              required={["issue", "cancelled"].includes(status)}
-              minLength={
-                ["issue", "cancelled"].includes(status) ? 3 : undefined
-              }
-              placeholder="Dostupnost, dogovoreni rok, napomena za kolege…"
-            />
-          </label>
-          {status !== group.status &&
-            ["ordered", "partially_received", "received", "cancelled"].includes(
-              status,
-            ) && (
-              <label className="proc-check">
-                <input type="checkbox" required />
-                <span>
-                  {group.demo
-                    ? "Potvrđujem promenu test statusa; bez stvarne nabavke."
-                    : status === "ordered"
-                      ? "Nabavka je poslata dobavljaču kroz dogovoreni kanal."
-                      : status === "partially_received"
-                        ? "Upisane količine odgovaraju robi koja je stvarno stigla."
-                        : status === "received"
-                          ? "Sve stavke i količine ove nabavke su stvarno primljene."
-                          : "Potvrđujem otkazivanje ove nabavke; dobavljač je obavešten ako je poručivanje već obavljeno."}
-                </span>
+        (canIssue || canCancel) && (
+          <details className="proc-problem" open={group.status === "issue" ? true : undefined}>
+            <summary>
+              <TriangleAlert size={16} aria-hidden="true" />
+              Problem ili otkazivanje
+            </summary>
+            <form onSubmit={onSubmit}>
+              <label>
+                Šta treba rešiti?
+                <textarea
+                  name="note"
+                  defaultValue={group.note ?? ""}
+                  maxLength={2000}
+                  rows={3}
+                  required
+                  minLength={3}
+                  placeholder="Npr. dobavljač nema artikal, stigla je pogrešna boja…"
+                />
               </label>
-            )}
-          <button
-            className="button button-dark"
-            type="submit"
-            disabled={saving}
-          >
-            {saving ? (
-              <LoaderCircle size={16} className="account-spin" />
-            ) : (
-              <Check size={16} />
-            )}
-            {saving
-              ? "Čuvanje…"
-              : group.demo
-                ? "Sačuvaj test status"
-                : "Sačuvaj evidenciju"}
-          </button>
-          <small>
-            Poslednja izmena {dateTime(group.updated_at)}
-            {group.ordered_at
-              ? ` · Poručeno ${dateTime(group.ordered_at)}`
-              : ""}
-          </small>
-        </form>
+              <div className="proc-problem-actions">
+                {canIssue && (
+                  <button className="button" type="submit" name="status" value="issue" disabled={busy}>
+                    <TriangleAlert size={16} aria-hidden="true" />
+                    Označi problem
+                  </button>
+                )}
+                {canCancel && (
+                  <button className="button proc-cancel-button" type="submit" name="status" value="cancelled" disabled={busy}>
+                    Otkaži nabavku
+                  </button>
+                )}
+              </div>
+            </form>
+          </details>
+        )
       )}
     </>
   );

@@ -3,14 +3,14 @@
 // Pocetna strana po uzoru na primer koji je klijent poslao (feedback 02.12.2026, video IMG_4085 i slika 1):
 // bela pozadina, stalno vidljiv spisak "Sve kategorije" sa podgrupama na prelaz misa,
 // setajuci baner sa 6-7 udarnih podgrupa u sredini, dva banera sa strane i ispod redovi
-// najnovijih artikala. Od stare pocetne ostali su samo MOBITOK znak i podnozje.
+// najnovijih artikala. Od stare pocetne ostalo je samo podnozje (veliki znak i slogan
+// uklonjeni po feedbacku 10.12.2026).
 
 import { Fragment, useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "lucide-react";
 import type { Product } from "@/lib/catalog";
-import { siteLinkHref, siteMediaUrl, siteText, SITE_LOGO_KEY, type SiteBanner, type SiteContent } from "@/lib/site-content";
+import { siteLinkHref, siteMediaUrl, siteText, type SiteBanner, type SiteContent } from "@/lib/site-content";
 import { useSiteContent } from "./site-content-context";
 import { useCatalog, useStore } from "./store-context";
 import ProductCardImage from "./product-card-image";
@@ -271,8 +271,8 @@ export default function HomeShowcase({
   categoryMenu: ReactNode;
   renderProduct: (product: Product) => ReactNode;
 }) {
-  const { language, t } = useStore();
-  const { slides, sideBanners, newest, slogan, brandLogos } = useSiteContent();
+  const { t } = useStore();
+  const { slides, sideBanners, newest } = useSiteContent();
   const activeSlides = slides.filter((slide) => slide.enabled);
   return (
     <div className="home-showcase">
@@ -286,20 +286,8 @@ export default function HomeShowcase({
         {sideBanners.left.enabled && <SideBanner promo={sideBanners.left} strana="levo" />}
         {sideBanners.right.enabled && <SideBanner promo={sideBanners.right} strana="desno" />}
       </div>
-      {/* Znak i podnozje ostaju sa stare pocetne (feedback 02.12.2026: "ovo mobitok i ovi podaci dole nek ostanu"). */}
-      <div className="home-signoff page-width">
-        <span>
-          {siteText(slogan.first, language)}
-          <br />
-          {siteText(slogan.second, language)}
-        </span>
-        <Link prefetch={false} href="/katalog" className="home-signoff-logo" aria-label={t("Pogledaj MOBITOK katalog")}>
-          {siteMediaUrl(brandLogos?.[SITE_LOGO_KEY]) ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={siteMediaUrl(brandLogos?.[SITE_LOGO_KEY])} alt="MOBITOK" />
-          ) : <Image src="/images/mobitok-brand.jpg" alt="MOBITOK" width={1280} height={1189} sizes="(max-width: 460px) 62vw, 296px" />}
-        </Link>
-      </div>
+      {/* Feedback 10.12.2026: slogan i veliki znak ispod artikala su uklonjeni. Logo ostaje
+          u zaglavlju, a posle najnovijih artikala odmah ide podnožje. */}
     </div>
   );
 }
