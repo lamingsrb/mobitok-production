@@ -21,6 +21,7 @@ import { readCheckoutQuantityLimit } from "@/lib/server/site-content";
 import { catalogItems } from "@/lib/server/catalog-search";
 import { AVAILABILITY_ONLY_DEFAULT, orderableQuantity } from "@/lib/site-content";
 import { cancellationDocumentLocked, guestCancellationPath, orderUnfulfilled, orderUnpaidCod } from "@/lib/server/order-management";
+import { calculusTransferReady, processCalculusQueue } from "@/lib/server/calculus-transfer";
 
 export const runtime = "nodejs";
 
@@ -142,6 +143,13 @@ export async function POST(request: Request) {
         return guestCancellationPath(row.reference, row.cancellation_key);
       } catch { return undefined; }
     })() : undefined;
+    // Nova stvarna porudžbina pouzećem ulazi u Calculus odmah posle odgovora (red puni
+    // okidač u bazi kada je automatsko slanje uključeno); cron na 5 minuta je rezerva.
+    if (!data.idempotent && !data.demo && calculusTransferReady()) {
+      after(() => processCalculusQueue(1).then(() => undefined, () => {
+        console.error("Pokretanje Calculus reda nije uspelo. Red ostaje sačuvan.");
+      }));
+    }
     // Posle odgovora idu dva mejla: potvrda kupcu i obavestenje prodavnici na
     // kontakt adresu iz podesavanja. Odgovor na potvrdu stize prodavnici, a
     // odgovor na obavestenje kupcu. Cekanje na mejl ne usporava potvrdu

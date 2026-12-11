@@ -7,7 +7,7 @@ import { PODRAZUMEVANA_PODESAVANJA, vazecaTabelaMarze } from "@/lib/server/prici
 import { procurementError } from "@/lib/server/procurement";
 import { runCatalogUpdateWorker } from "@/lib/server/catalog-nightly";
 import { visibleCalculusExport } from "@/lib/server/calculus";
-import { calculusTransferReady, processCalculusQueue } from "@/lib/server/calculus-transfer";
+import { calculusTransferReady, processCalculusQueue, removeCancelledCalculusDocuments } from "@/lib/server/calculus-transfer";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -31,7 +31,7 @@ export async function GET(request: Request) {
         admin
           .from("orders")
           .select(
-            "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,order_items(product_id,name,quantity,unit_price,line_total,stock_confirmation_required),supplier_orders(status)",
+            "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,order_items(product_id,name,quantity,unit_price,line_total,stock_confirmation_required,supplier,supplier_label,supplier_sku),supplier_orders(status,supplier,supplier_label)",
           )
           .order("created_at", { ascending: false })
           .limit(100),
@@ -66,7 +66,7 @@ export async function GET(request: Request) {
       orderRows.length
         ? Promise.resolve(admin
           .from("calculus_order_exports")
-          .select("order_id,state,document_id,updated_at")
+          .select("order_id,state,document_id,document_number,updated_at")
           .in("order_id", orderRows.map((order) => order.id))
           .abortSignal(transferSignal))
           .catch(() => ({ data: null, error: true }))
@@ -112,9 +112,10 @@ export async function GET(request: Request) {
           const queue = queueStates.get(order.id);
           const bankBlocks = order.payment_method !== "cod" && ["authorized", "paid", "review_required", "refund_pending"].includes(order.payment_status);
           return {
-            ...order, calculus_export: calculusExports.get(order.id) ?? queuedExports.get(order.id) ?? null,
+            ...order, supplier_orders, calculus_export: calculusExports.get(order.id) ?? queuedExports.get(order.id) ?? null,
             can_edit: eligible && !hasDocument && !queue && order.status === "received" && orderUnpaidCod(order),
-            can_cancel: eligible && !hasDocument && queue !== "processing" && queue !== "completed" && !bankBlocks,
+            // Nacrt u Calculusu ne blokira otkazivanje (briše se posle otkazivanja); čeka se samo prenos u toku.
+            can_cancel: eligible && calculusExports.get(order.id)?.state !== "sending" && queue !== "processing" && !bankBlocks,
           };
         }),
         calculusEnabled,
@@ -267,6 +268,9 @@ export async function PATCH(request: Request) {
       const orderId = body.orderId;
       const referenca = String(data?.reference ?? "");
       after(() => sendOrderCancellation(orderId, referenca));
+      if (calculusTransferReady()) after(() => removeCancelledCalculusDocuments(2).then(() => undefined, () => {
+        console.error("Brisanje nacrta otkazane porudžbine iz Calculusa nije uspelo. Pokušaće se ponovo.");
+      }));
     }
     return Response.json(
       { result: data },

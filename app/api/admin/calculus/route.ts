@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { calculusTransferReady, processCalculusQueue, transferCalculusOrder } from "@/lib/server/calculus-transfer";
+import {
+  calculusTransferReady,
+  processCalculusQueue,
+  removeCalculusDocument,
+  transferCalculusOrder,
+} from "@/lib/server/calculus-transfer";
 import { apiError, parseBody, rateLimit } from "@/lib/server/http";
 import { getAdminClient, HttpError, requireAdmin } from "@/lib/server/supabase";
 import { after } from "next/server";
@@ -7,7 +12,7 @@ import { after } from "next/server";
 export const runtime = "nodejs";
 export const maxDuration = 90;
 
-const orderSchema = z.object({ orderId: z.uuid() });
+const orderSchema = z.object({ orderId: z.uuid(), action: z.enum(["send", "remove"]).default("send") });
 const settingsSchema = z.object({ automaticEnabled: z.boolean() });
 const overviewSchema = z.object({
   automatic_enabled: z.boolean(),
@@ -15,6 +20,7 @@ const overviewSchema = z.object({
   pending: z.number(),
   review: z.number(),
   exported: z.number(),
+  cancelled_documents: z.number().optional(),
 });
 const noStore = { headers: { "Cache-Control": "no-store" } };
 const unavailable = "Podešavanja prenosa trenutno nisu dostupna.";
@@ -28,7 +34,10 @@ async function overview() {
     settings: {
       automaticEnabled: settings.automatic_enabled,
       updatedAt: settings.updated_at,
-      counts: { pending: settings.pending, review: settings.review, exported: settings.exported },
+      counts: {
+        pending: settings.pending, review: settings.review, exported: settings.exported,
+        cancelledDocuments: settings.cancelled_documents ?? 0,
+      },
     },
   };
 }
@@ -68,8 +77,12 @@ export async function POST(request: Request) {
   try {
     const actor = await requireAdmin(request);
     if (!calculusTransferReady()) throw new HttpError(503, "Prenos u Calculus još nije uključen.");
-    const { orderId } = await parseBody(request, orderSchema, 256);
+    const { orderId, action } = await parseBody(request, orderSchema, 256);
     await rateLimit(request, "calculus-draft-export", 20, actor.id);
+    if (action === "remove") {
+      const result = await removeCalculusDocument(orderId, actor.id, "manual");
+      return Response.json({ ...result, state: null }, noStore);
+    }
     return Response.json(await transferCalculusOrder(orderId, actor.id), noStore);
   } catch (error) {
     return apiError(error);

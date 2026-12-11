@@ -1526,3 +1526,34 @@
     transition: none !important;
   }
 }
+
+/* Feedback 11.12.2026: kupac, adresa i štampa naloga za slanje u nabavci. */
+.proc-detail .order-ship {
+  margin: 0 0 14px;
+}
+.proc-customer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.proc-customer-actions > .button {
+  max-width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  gap: 8px;
+  border: 1px solid var(--proc-line);
+  color: var(--proc-ink);
+}
+.proc-queue-heading {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.proc-queue-heading > .proc-print-list {
+  flex-basis: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  gap: 8px;
+  border: 1px solid var(--proc-line);
+  color: var(--proc-ink);
+  font-size: 12px;
+}

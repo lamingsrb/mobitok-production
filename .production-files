@@ -62,6 +62,8 @@ components/admin-delivery-settings.css
 components/admin-delivery-settings.tsx
 components/admin-order-actions.css
 components/admin-order-actions.tsx
+components/admin-order-card.css
+components/admin-order-card.tsx
 components/admin-payment-settings.css
 components/admin-payment-settings.tsx
 components/admin-site-content-fields.tsx
@@ -86,6 +88,8 @@ components/margin-tiers-editor.tsx
 components/model-picker.tsx
 components/order-calculus-export.css
 components/order-calculus-export.tsx
+components/order-print.css
+components/order-print.tsx
 components/payment-method-picker.css
 components/payment-method-picker.tsx
 components/payment-return-panel.css

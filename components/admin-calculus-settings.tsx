@@ -9,7 +9,7 @@ import "./admin-calculus-settings.css";
 
 export type CalculusTransferSettings = {
   automaticEnabled: boolean;
-  counts: { pending: number; review: number; exported: number };
+  counts: { pending: number; review: number; exported: number; cancelledDocuments?: number };
   updatedAt: string | null;
 };
 
@@ -62,7 +62,11 @@ function TransferModeForm({ enabled, settings, saving, onSave }: Pick<Props, "en
       <label className="admin-calculus-toggle">
         <span>
           <strong id={labelId}>Automatski šalji porudžbine u Calculus</strong>
-          <small id={helpId}>Kada odgovarajuća porudžbina pređe u status „U obradi“, sajt je stavlja u red za prenos.</small>
+          <small id={helpId}>
+            Čim kupac poruči pouzećem, ili čim je uplata karticom ili IPS QR kodom potvrđena, porudžbina ulazi u Calculus
+            kao nacrt fakture maloprodaje (FA POS, FA WEB ili FA IPS) sa podacima kupca. Ako se porudžbina otkaže,
+            nezavršen nacrt se sam briše iz Calculusa.
+          </small>
         </span>
         <input type="checkbox" role="switch" checked={automatic} disabled={disabled} aria-labelledby={labelId} aria-describedby={helpId}
           onChange={(event) => setAutomatic(event.target.checked)} />
@@ -85,7 +89,10 @@ const exportPath = "/api/admin/calculus/articles";
 type ExportSupplier = "all" | SupplierCatalog;
 type ExportFormat = "xls" | "xlsx";
 type ExportKind = "import" | "review";
-type ExportResult = { rows: number; skipped: number; file: Blob | null; name: string };
+type ExportScope = "new" | "all";
+type ExportResult = { rows: number; skipped: number; file: Blob | null; name: string; batch: number | null; missing: number };
+type ArticleBatch = { id: number; kind: "baseline" | "export"; supplier: string; rows: number; note: string | null; createdAt: string };
+type ArticleRegister = { total: number; batches: ArticleBatch[] };
 type ExportFeedback = { error?: boolean; text: string };
 
 class ExportFailure extends Error {}
@@ -113,7 +120,7 @@ function exportFileName(disposition: string | null, format: ExportFormat, kind: 
 }
 
 // Isti tok prijave kao admin API pomoćnik (Bearer token sesije), ali odgovor je fajl, ne JSON.
-function requestArticleList(supplier: ExportSupplier, format: ExportFormat, kind: ExportKind) {
+function requestArticleList(supplier: ExportSupplier, format: ExportFormat, kind: ExportKind, scope: ExportScope | { batch: number }) {
   return requestWithDeadline<ExportResult>(async (signal) => {
     const current = await getClient()?.auth.getSession();
     if (current?.error) throw new ExportFailure("Prijava trenutno nije dostupna. Pokušaj ponovo.");
@@ -125,7 +132,10 @@ function requestArticleList(supplier: ExportSupplier, format: ExportFormat, kind
       signal,
       cache: "no-store",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ supplier, format, ...(kind === "review" && { kind }) }),
+      body: JSON.stringify({
+        supplier, format,
+        ...(kind === "review" ? { kind } : typeof scope === "object" ? { batch: scope.batch } : { scope }),
+      }),
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
@@ -135,9 +145,11 @@ function requestArticleList(supplier: ExportSupplier, format: ExportFormat, kind
     }
     const rows = Number(response.headers.get("X-Export-Rows")) || 0;
     const skipped = Number(response.headers.get("X-Export-Skipped-Rows")) || 0;
-    if (response.status === 204) return { rows, skipped, file: null, name: "" };
+    const batch = Number(response.headers.get("X-Export-Batch")) || null;
+    const missing = Number(response.headers.get("X-Export-Missing-Rows")) || 0;
+    if (response.status === 204) return { rows, skipped, file: null, name: "", batch, missing };
     const file = await response.blob();
-    return { rows, skipped, file, name: exportFileName(response.headers.get("Content-Disposition"), format, kind) };
+    return { rows, skipped, file, batch, missing, name: exportFileName(response.headers.get("Content-Disposition"), format, kind) };
   }, { timeoutMs: 310_000 });
 }
 
@@ -153,21 +165,79 @@ function saveFile(file: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-function ArticleExport() {
+function newArticlesSummary(result: ExportResult, register: ArticleRegister | null) {
+  if (!result.file || result.batch === null) {
+    return "Nema novih artikala od poslednjeg preuzimanja. Svi vidljivi artikli su već bili u ranijim fajlovima" +
+      (register ? ` (ukupno ${countFormat.format(register.total)} ${pluralSr(register.total, "šifra", "šifre", "šifara")}).` : ".");
+  }
+  return `Preuzet paket ${result.batch}: ${countFormat.format(result.rows)} ` +
+    `${pluralSr(result.rows, "nov artikal", "nova artikla", "novih artikala")}. Uvezite ga u Calculus; ` +
+    "sledeće preuzimanje ih neće ponoviti.";
+}
+
+function batchLabel(batch: ArticleBatch) {
+  const when = new Date(batch.createdAt);
+  const date = Number.isFinite(when.getTime()) ? dateFormat.format(when) : "";
+  const supplier = batch.supplier === "all" ? "" : ` · ${SUPPLIER_CATALOGS.find(({ id }) => id === batch.supplier)?.label ?? batch.supplier}`;
+  return batch.kind === "baseline"
+    ? `Početni presek${date ? ` · ${date}` : ""}`
+    : `Paket ${batch.id}${supplier}${date ? ` · ${date}` : ""}`;
+}
+
+function ArticleExport({ api }: { api: MappingApi }) {
   const titleId = useId();
   const groupId = useId();
   const reviewHelpId = useId();
+  const scopeHelpId = useId();
   const [supplier, setSupplier] = useState<ExportSupplier>("all");
   const [format, setFormat] = useState<ExportFormat>("xls");
-  const [busy, setBusy] = useState<ExportKind | null>(null);
+  const [scope, setScope] = useState<ExportScope>("new");
+  const [busy, setBusy] = useState<ExportKind | `batch-${number}` | null>(null);
   const [feedback, setFeedback] = useState<ExportFeedback | null>(null);
   const [reviewFeedback, setReviewFeedback] = useState<ExportFeedback | null>(null);
   const [skipped, setSkipped] = useState(0);
+  const [register, setRegister] = useState<ArticleRegister | null>(null);
+  const [registerRevision, setRegisterRevision] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api<ArticleRegister>(exportPath, { signal: controller.signal })
+      .then((result) => {
+        if (!controller.signal.aborted && Array.isArray(result?.batches)) setRegister(result);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRegister(null);
+      });
+    return () => controller.abort();
+  }, [api, registerRevision]);
 
   function clearFeedback() {
     setFeedback(null);
     setReviewFeedback(null);
     setSkipped(0);
+  }
+
+  async function downloadBatch(batch: number) {
+    if (busy) return;
+    setBusy(`batch-${batch}`);
+    clearFeedback();
+    try {
+      const result = await requestArticleList("all", format, "import", { batch });
+      if (result.file) saveFile(result.file, result.name);
+      setFeedback({
+        text: result.file
+          ? `Ponovo preuzet paket ${batch}: ${countFormat.format(result.rows)} ${pluralSr(result.rows, "artikal", "artikla", "artikala")}.` +
+            (result.missing ? ` ${countFormat.format(result.missing)} ${pluralSr(result.missing, "artikal više nije", "artikla više nisu", "artikala više nije")} na sajtu.` : "")
+          : "Artikli iz tog paketa više nisu na sajtu.",
+      });
+    } catch (error) {
+      setFeedback({
+        error: true,
+        text: error instanceof ExportFailure ? error.message : "Veza trenutno nije dostupna. Proveri internet i pokušaj ponovo.",
+      });
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function download(kind: ExportKind) {
@@ -176,11 +246,12 @@ function ArticleExport() {
     if (kind === "import") clearFeedback();
     else setReviewFeedback(null);
     try {
-      const result = await requestArticleList(supplier, kind === "review" ? "xlsx" : format, kind);
+      const result = await requestArticleList(supplier, kind === "review" ? "xlsx" : format, kind, scope);
       if (result.file) saveFile(result.file, result.name);
       if (kind === "import") {
         setSkipped(result.skipped);
-        setFeedback({ text: exportSummary(result) });
+        setFeedback({ text: scope === "new" ? newArticlesSummary(result, register) : exportSummary(result) });
+        if (scope === "new") setRegisterRevision((value) => value + 1);
       } else {
         setReviewFeedback({
           text: result.file ? "Preuzet je pregled spornih redova." : "Trenutno nema spornih redova za pregled.",
@@ -202,9 +273,28 @@ function ArticleExport() {
       <header>
         <h3 id={titleId}>Šifarnik artikala za Calculus</h3>
         <p>Izvorne šifre dobavljača se ne menjaju. Fajl za uvoz se preuzima bez spornih redova, koje možete pregledati u odvojenom fajlu.</p>
+        {register && register.total > 0 && (
+          <p className="admin-calculus-register-total" data-testid="calculus-register-total">
+            Calculusu je do sada predato {countFormat.format(register.total)} {pluralSr(register.total, "šifra", "šifre", "šifara")}.
+          </p>
+        )}
       </header>
       <form onSubmit={(event) => { event.preventDefault(); void download("import"); }} aria-busy={Boolean(busy)}>
         <div className="admin-calculus-export-options">
+          <fieldset disabled={Boolean(busy)} aria-describedby={scopeHelpId}>
+            <legend>Šta preuzimam</legend>
+            <label className="admin-calculus-choice">
+              <input type="radio" name={`${groupId}-scope`} value="new" checked={scope === "new"}
+                onChange={() => { setScope("new"); clearFeedback(); }} />
+              <span><strong>Samo novi artikli</strong> — oni koji nisu bili ni u jednom ranijem fajlu</span>
+            </label>
+            <label className="admin-calculus-choice">
+              <input type="radio" name={`${groupId}-scope`} value="all" checked={scope === "all"}
+                onChange={() => { setScope("all"); clearFeedback(); }} />
+              <span>Ceo šifarnik (za proveru; ne menja evidenciju preuzetih)</span>
+            </label>
+            <small id={scopeHelpId}>Novi artikli se pamte čim se fajl preuzme, pa se sledeći put ne ponavljaju.</small>
+          </fieldset>
           <fieldset disabled={Boolean(busy)}>
             <legend>Artikli</legend>
             <label className="admin-calculus-export-supplier">
@@ -235,9 +325,9 @@ function ArticleExport() {
             {busy === "import"
               ? <LoaderCircle className="account-spin" size={16} aria-hidden="true" />
               : <Download size={16} aria-hidden="true" />}
-            {busy === "import" ? "Priprema fajla…" : "Preuzmi šifarnik"}
+            {busy === "import" ? "Priprema fajla…" : scope === "new" ? "Preuzmi nove artikle" : "Preuzmi ceo šifarnik"}
           </button>
-          {busy === "import" && <small>Za ceo katalog priprema može da potraje i do minut.</small>}
+          {busy === "import" && <small>Provera celog kataloga može da potraje i do minut.</small>}
         </div>
         {feedback && (
           <p className={feedback.error ? "admin-calculus-error" : "admin-calculus-mapping-note"} role={feedback.error ? "alert" : "status"}>
@@ -265,6 +355,30 @@ function ArticleExport() {
           </div>
         )}
       </form>
+      {register && register.batches.length > 0 && (
+        <details className="admin-calculus-batches" data-testid="calculus-article-batches">
+          <summary>Ranije preuzeti paketi ({register.batches.length})</summary>
+          <ul>
+            {register.batches.map((batch) => (
+              <li key={batch.id}>
+                <span>
+                  <strong>{batchLabel(batch)}</strong>
+                  <small>{countFormat.format(batch.rows)} {pluralSr(batch.rows, "artikal", "artikla", "artikala")}</small>
+                </span>
+                {batch.kind === "export" && (
+                  <button className="button button-light" type="button" disabled={Boolean(busy)}
+                    onClick={() => void downloadBatch(batch.id)}>
+                    {busy === `batch-${batch.id}`
+                      ? <LoaderCircle className="account-spin" size={15} aria-hidden="true" />
+                      : <Download size={15} aria-hidden="true" />}
+                    Preuzmi ponovo
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }
@@ -462,7 +576,7 @@ export function AdminCalculusSettings({ enabled, settings, saving, error, onSave
         <span className="admin-calculus-icon"><FileCheck2 size={24} aria-hidden="true" /></span>
         <div>
           <h2 id={titleId}>Calculus</h2>
-          <p>Prenos porudžbina u nacrt za obradu u kasi.</p>
+          <p>Porudžbine ulaze u Calculus kao nacrt fakture, a odatle se fiskalizuju.</p>
         </div>
         <span className="admin-calculus-status" data-mode={enabled && settings?.automaticEnabled ? "automatic" : undefined} role="status">
           {status}
@@ -478,6 +592,14 @@ export function AdminCalculusSettings({ enabled, settings, saving, error, onSave
         </p>
       )}
 
+      {settings && (settings.counts.cancelledDocuments ?? 0) > 0 && (
+        <p className="admin-calculus-error" role="status" data-testid="calculus-cancelled-documents">
+          <TriangleAlert size={17} aria-hidden="true" />
+          {countFormat.format(settings.counts.cancelledDocuments ?? 0)} {pluralSr(settings.counts.cancelledDocuments ?? 0,
+            "otkazana porudžbina još ima", "otkazane porudžbine još imaju", "otkazanih porudžbina još ima")} dokument
+          u Calculusu koji nije mogao sam da se obriše (već završen ili proknjižen). Stornirajte ga u Calculusu.
+        </p>
+      )}
       {settings && (
         <dl className="admin-calculus-metrics" aria-label="Stanje prenosa">
           {metrics.map(({ key, label, icon: Icon }) => (
@@ -497,13 +619,14 @@ export function AdminCalculusSettings({ enabled, settings, saving, error, onSave
         onSave={onSave}
       />
       {error && <p className="admin-calculus-error" role="alert"><TriangleAlert size={17} aria-hidden="true" />{error}</p>}
-      {mappingApi && <ArticleExport />}
+      {mappingApi && <ArticleExport api={mappingApi} />}
       {mappingApi && <MappingEditor api={mappingApi} />}
 
       <footer className="admin-calculus-footer">
         <p>
-          Prenos je dostupan za porudžbine pouzećem bez popusta, sa potvrđenim šiframa artikala i iznosom dostave.
-          U ručnom režimu nacrt se šalje iz pregleda porudžbine. Fiskalni račun izdaje se u Calculus kasi.
+          Artikal se u Calculusu prepoznaje po šifri dobavljača iz preuzetog šifarnika; artikal koji još nije uvezen
+          zaustavlja prenos uz poruku na porudžbini. Dostava ide kao usluga prevoza. U ručnom režimu nacrt se šalje iz
+          pregleda porudžbine. Fiskalni račun izdaje se iz Calculusa.
         </p>
         {onOpenOrders && (
           <button type="button" className="admin-calculus-orders-link" onClick={onOpenOrders}>

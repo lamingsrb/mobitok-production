@@ -198,3 +198,18 @@
     flex: 1 1 auto;
   }
 }
+
+/* Feedback 11.12.2026: brisanje nacrta iz Calculusa (otkazivanje ili izmena porudžbine). */
+.order-calculus__remove { color: #8a1c1c; }
+.order-calculus__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid #f0c9c9;
+  border-radius: 10px;
+  background: #fff6f6;
+}
+.order-calculus__confirm p { flex: 1 1 100%; margin: 0; font-size: 13px; line-height: 1.45; }

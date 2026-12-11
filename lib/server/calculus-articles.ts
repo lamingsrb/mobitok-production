@@ -151,10 +151,14 @@ export function planCalculusExport(articles: readonly CatalogArticle[], supplier
   };
 }
 
-export function calculusArticleFileName(format: CalculusExportFormat, now = new Date(), supplier: ExportSupplier = "all", kind: CalculusExportKind = "import") {
+export function calculusArticleFileName(
+  format: CalculusExportFormat, now = new Date(), supplier: ExportSupplier = "all", kind: CalculusExportKind = "import",
+  batch: number | null = null,
+) {
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Belgrade" }).format(now);
-  const prefix = kind === "review" ? "sporni-redovi" : "artikli";
-  return `mobitok-calculus-${prefix}-${supplier === "all" ? "" : `${supplier}-`}${day}.${format}`;
+  const prefix = kind === "review" ? "sporni-redovi" : batch !== null ? "artikli-novi" : "artikli";
+  const suffix = kind !== "review" && batch !== null ? `-paket-${batch}` : "";
+  return `mobitok-calculus-${prefix}-${supplier === "all" ? "" : `${supplier}-`}${day}${suffix}.${format}`;
 }
 
 function rowLimitMessage(format: CalculusExportFormat, articles: number) {
@@ -270,13 +274,85 @@ export type CalculusArticleExport = {
   skipped: number;
   fileName: string;
   contentType: string;
+  /** Broj paketa novih artikala; null za ceo šifarnik i pregled spornih redova. */
+  batch: number | null;
+  /** Artikli iz paketa koji u međuvremenu više nisu vidljivi (ponovno preuzimanje). */
+  missing: number;
 };
 
-/** Pravi fajl sa dobavljačkim šiframa iz vidljivog kataloga, bez izmene šifarnika. */
-export async function exportCalculusArticles({ supplier = "all", format: requestedFormat, kind = "import", signal, now = new Date() }: {
+/** "all" = ceo šifarnik (ne beleži se), "new" = samo šifre koje nikad nisu bile u
+ * preuzetom paketu ili početnom preseku (beleži se), broj = ponovo isti paket. */
+export type CalculusExportScope = "all" | "new" | { batch: number };
+
+const REGISTER_PAGE = 20;
+const registerUnavailable = "Evidencija preuzetih artikala trenutno nije dostupna. Pokušajte ponovo.";
+
+/** Sve šifre koje su već predate Calculusu (početni presek + svi paketi). */
+async function readRegisteredCodes(db: AdminClient, deadline: AbortSignal) {
+  const batches = await readPages<{ id: number; codes: string[] }>("register", deadline, (after, signal) => {
+    let query = db.from("calculus_article_export_batches").select("id,codes").order("id").limit(REGISTER_PAGE);
+    if (after !== null) query = query.gt("id", Number(after));
+    return query.abortSignal(signal);
+  }, (row) => String(row.id));
+  const codes = new Set<string>();
+  for (const batch of batches) for (const code of batch.codes) codes.add(code);
+  return codes;
+}
+
+async function recordNewCodes(db: AdminClient, actor: string, supplier: ExportSupplier, codes: string[], deadline: AbortSignal) {
+  const { data, error } = await db.rpc("admin_record_calculus_article_export", {
+    p_actor_id: actor, p_supplier: supplier, p_codes: codes,
+  }).abortSignal(requestSignal(deadline));
+  if (error?.message?.includes("CALCULUS_ADMIN_REQUIRED")) throw new HttpError(403, "Potreban je administratorski pristup.");
+  if (error || !data || typeof data !== "object") {
+    console.error("calculus-articles", "record", error?.code ?? "", error?.message ?? "");
+    throw new HttpError(503, registerUnavailable);
+  }
+  const result = data as { batch: number | null; codes: unknown };
+  if (!Array.isArray(result.codes) || (result.batch !== null && !Number.isInteger(result.batch)))
+    throw new HttpError(503, registerUnavailable);
+  return { batch: result.batch, codes: new Set(result.codes.filter((code): code is string => typeof code === "string")) };
+}
+
+async function readBatch(db: AdminClient, batch: number, deadline: AbortSignal) {
+  const { data, error } = await db.from("calculus_article_export_batches").select("id,codes").eq("id", batch)
+    .abortSignal(requestSignal(deadline)).maybeSingle();
+  if (error) failure("batch", error);
+  if (!data) throw new HttpError(404, "Taj paket artikala ne postoji.");
+  return new Set<string>(data.codes as string[]);
+}
+
+export type CalculusArticleBatch = {
+  id: number; kind: "baseline" | "export"; supplier: string; rows: number; note: string | null; createdAt: string;
+};
+
+/** Poslednji paketi i ukupan broj šifara predatih Calculusu (bez samih šifara). */
+export async function listCalculusArticleBatches(limit = 8) {
+  const db = getAdminClient(AbortSignal.timeout(6000));
+  const [{ data, error }, totals] = await Promise.all([
+    db.from("calculus_article_export_batches").select("id,kind,supplier,row_count,note,created_at")
+      .order("id", { ascending: false }).limit(limit),
+    db.from("calculus_article_export_batches").select("row_count"),
+  ]);
+  if (error || totals.error) throw new HttpError(503, registerUnavailable);
+  return {
+    total: (totals.data ?? []).reduce((sum, row) => sum + Number(row.row_count ?? 0), 0),
+    batches: (data ?? []).map((row): CalculusArticleBatch => ({
+      id: row.id, kind: row.kind, supplier: row.supplier, rows: row.row_count, note: row.note, createdAt: row.created_at,
+    })),
+  };
+}
+
+/** Pravi fajl sa dobavljačkim šiframa iz vidljivog kataloga. Šifarnik se ne menja;
+ * samo izvoz novih artikala upisuje predate šifre u evidenciju paketa. */
+export async function exportCalculusArticles({
+  supplier = "all", format: requestedFormat, kind = "import", scope, actor, signal, now = new Date(),
+}: {
   supplier?: ExportSupplier;
   format: CalculusExportFormat;
   kind?: CalculusExportKind;
+  scope?: CalculusExportScope;
+  actor?: string;
   signal?: AbortSignal;
   now?: Date;
 }): Promise<CalculusArticleExport> {
@@ -287,15 +363,36 @@ export async function exportCalculusArticles({ supplier = "all", format: request
   const articles = await readArticles(db, ids, deadline);
   const plan = planCalculusExport(articles, supplier);
   const format = kind === "review" ? "xlsx" : requestedFormat;
+  let rows = plan.rows;
+  let batch: number | null = null;
+  let missing = 0;
+  if (kind === "import" && scope === "new") {
+    if (!actor) throw new HttpError(403, "Potreban je administratorski pristup.");
+    const registered = await readRegisteredCodes(db, deadline);
+    const candidates = rows.map((row) => String(row[0])).filter((code) => !registered.has(code));
+    if (candidates.length) {
+      // Baza ponovo proverava pod zaključavanjem: dva istovremena preuzimanja ne dele istu šifru.
+      const recorded = await recordNewCodes(db, actor, supplier, candidates, deadline);
+      batch = recorded.batch;
+      rows = rows.filter((row) => recorded.codes.has(String(row[0])));
+    } else {
+      rows = [];
+    }
+  } else if (kind === "import" && typeof scope === "object") {
+    const codes = await readBatch(db, scope.batch, deadline);
+    batch = scope.batch;
+    rows = rows.filter((row) => codes.has(String(row[0])));
+    missing = Math.max(0, codes.size - rows.length);
+  }
   const table: SheetTable = kind === "review"
     ? { sheetName: "Sporne šifre", columns: REVIEW_COLUMNS, rows: plan.reviewRows }
-    : { sheetName: CALCULUS_SHEET_NAME, columns: CALCULUS_ARTICLE_COLUMNS, rows: plan.rows };
-  const fileName = calculusArticleFileName(format, now, supplier, kind);
+    : { sheetName: CALCULUS_SHEET_NAME, columns: CALCULUS_ARTICLE_COLUMNS, rows };
+  const fileName = calculusArticleFileName(format, now, supplier, kind, batch);
   const contentType = CALCULUS_EXPORT_CONTENT_TYPES[format];
-  const rows = plan.rows.length;
-  if (!table.rows.length) return { file: null, rows, skipped: plan.skipped, fileName, contentType };
+  const skipped = plan.skipped;
+  if (!table.rows.length) return { file: null, rows: rows.length, skipped, fileName, contentType, batch, missing };
   if (table.rows.length + 1 > (format === "xls" ? XLS_MAX_ROWS : XLSX_MAX_ROWS))
     throw new HttpError(422, rowLimitMessage(format, table.rows.length));
   const file = format === "xls" ? buildXls(table) : buildXlsx(table, { modified: now });
-  return { file, rows, skipped: plan.skipped, fileName, contentType };
+  return { file, rows: rows.length, skipped, fileName, contentType, batch, missing };
 }

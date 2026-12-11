@@ -56,6 +56,8 @@ import { CalculusOrderTools, OrderCalculusExport, type CalculusOrderFilter, type
 import AdminSiteContentPanel from "./admin-site-content";
 import AdminComplaints from "./admin-complaints";
 import AdminOrderActions from "./admin-order-actions";
+import AdminOrderCard from "./admin-order-card";
+import { PrintButton, useOrderPrint, type PrintOrder } from "./order-print";
 import "./account-panel.css";
 
 type Mode = "account" | "b2b" | "admin";
@@ -91,6 +93,9 @@ type Order = {
   updated_at?: string;
   can_edit?: boolean;
   can_cancel?: boolean;
+  subtotal?: number | null;
+  discount_percent?: number | null;
+  supplier_orders?: { status: string; supplier?: string | null; supplier_label?: string | null }[] | null;
   customer?: { fullName?: string; email?: string; phone?: string; address?: string; city?: string; postalCode?: string; note?: string; billingCompany?: { name: string; pib: string } };
   calculus_export?: CalculusOrderTransfer | null;
   order_items?: {
@@ -100,6 +105,9 @@ type Order = {
     unit_price: number;
     line_total: number;
     stock_confirmation_required?: boolean;
+    supplier?: string | null;
+    supplier_label?: string | null;
+    supplier_sku?: string | null;
   }[];
 };
 type Application = {
@@ -233,6 +241,35 @@ function OrderAmount({ order }: { order: Order }) {
   );
 }
 
+// Feedback 11.12.2026: isti podaci za prikaz u adminu i za štampu naloga/spiska za slanje.
+function printableOrder(order: Order): PrintOrder {
+  return {
+    reference: order.reference,
+    created_at: order.created_at,
+    demo: order.demo,
+    status: order.status,
+    customer: order.customer,
+    payment_method: order.payment_method ?? null,
+    payment_status: order.payment_status ?? null,
+    subtotal: order.subtotal ?? null,
+    discount_percent: order.discount_percent ?? null,
+    total: Number(order.total),
+    delivery_fee_snapshot: order.delivery_fee_snapshot ?? null,
+    payable_total: order.payable_total ?? null,
+    items: (order.order_items ?? []).map((item) => ({
+      name: item.name,
+      quantity: item.quantity,
+      unit_price: Number(item.unit_price),
+      line_total: Number(item.line_total),
+      supplier: item.supplier ?? null,
+      supplier_label: item.supplier_label ?? null,
+      supplier_sku: item.supplier_sku ?? null,
+      stock_confirmation_required: item.stock_confirmation_required,
+    })),
+  };
+}
+const shippableOrder = (order: Order) => !["completed", "cancelled"].includes(order.status);
+
 function Notice({
   children,
   error = false,
@@ -284,6 +321,9 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const [calculusSetup, setCalculusSetup] = useState<CalculusSetup | null>(null);
   const [calculusSetupError, setCalculusSetupError] = useState("");
   const [calculusFilter, setCalculusFilter] = useState<CalculusOrderFilter>("all");
+  // Otvoreni redovi porudžbina; red iz linka (?porudzbina=) je otvoren dok ga admin ne zatvori.
+  const [openOrders, setOpenOrders] = useState<Record<string, boolean>>({});
+  const { printOrders, view: printView } = useOrderPrint();
   const [settingsStatus, setSettingsStatus] = useState<{ error: boolean; text: string } | null>(null);
   const activeUserId = useRef<string | null>(null);
   const requestId = useRef(0);
@@ -840,6 +880,41 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     }
   }
 
+  // Deletes an unfinished draft from Calculus (Status B, not finished or posted), e.g. before the
+  // order is edited; the next eligible change creates a new draft.
+  async function removeCalculusDraft(orderId: string) {
+    const actorId = session?.user.id;
+    if (!actorId || savingId) return;
+    const savingKey = `calculus-remove-${orderId}`;
+    setSavingId(savingKey);
+    setCalculusError(null);
+    try {
+      const result = await api<{ removed: boolean }>("/api/admin/calculus", {
+        method: "POST",
+        body: JSON.stringify({ orderId, action: "remove" }),
+      }, 60_000);
+      if (activeUserId.current !== actorId) return;
+      if (!result.removed) throw new ApiFailure("Nacrt nije obrisan. Osvežite pregled i proverite Calculus.", 409);
+      requestId.current += 1;
+      setDataBusy(false);
+      setAdmin((previous) => previous ? {
+        ...previous,
+        orders: previous.orders.map((order) => order.id === orderId ? { ...order, calculus_export: null } : order),
+      } : previous);
+    } catch (error) {
+      if (activeUserId.current !== actorId) return;
+      setCalculusError({
+        orderId,
+        message: error instanceof ApiFailure && error.status > 0 && error.status !== 500 && error.status !== 504
+          ? error.message
+          : "Brisanje nacrta nije potvrđeno. Osvežite pregled i proverite Calculus po broju dokumenta.",
+      });
+      await loadData();
+    } finally {
+      setSavingId((current) => current === savingKey ? null : current);
+    }
+  }
+
   async function saveCalculusSettings(automaticEnabled: boolean) {
     const actor = activeUserId.current;
     if (!actor || savingId) return;
@@ -866,6 +941,14 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
 
   const visibleAdminOrders = filterCalculusOrders(admin?.orders ?? [], calculusFilter);
   const downloadableOrders = visibleAdminOrders.filter((order) => !order.demo).length;
+  const shippableOrders = visibleAdminOrders.filter(shippableOrder);
+  const orderOpen = (order: Order) => openOrders[order.id] ?? requestedOrder === order.reference;
+  function toggleOrder(order: Order) {
+    setOpenOrders((previous) => ({ ...previous, [order.id]: !orderOpen(order) }));
+  }
+  function setAllOrdersOpen(open: boolean) {
+    setOpenOrders(Object.fromEntries(visibleAdminOrders.map((order) => [order.id, open])));
+  }
   function downloadCalculusOrders() {
     if (!downloadableOrders) return;
     const csv = new Blob([calculusOrderCsv(visibleAdminOrders)], { type: "text/csv;charset=utf-8" });
@@ -1899,40 +1982,51 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       onRefresh={() => void loadData()}
                       refreshing={dataBusy}
                     />
+                    {visibleAdminOrders.length > 0 && (
+                      <div className="admin-orders-print-bar">
+                        <div>
+                          <PrintButton
+                            label={`Štampaj spisak za slanje (${shippableOrders.length})`}
+                            disabled={!shippableOrders.length}
+                            onClick={() => printOrders(shippableOrders.map(printableOrder), "list")}
+                          />
+                          <PrintButton
+                            label={`Štampaj sve naloge (${shippableOrders.length})`}
+                            disabled={!shippableOrders.length}
+                            onClick={() => printOrders(shippableOrders.map(printableOrder), "sheet")}
+                          />
+                        </div>
+                        <div>
+                          <button className="button button-light" type="button" onClick={() => setAllOrdersOpen(true)}>Otvori sve</button>
+                          <button className="button button-light" type="button" onClick={() => setAllOrdersOpen(false)}>Zatvori sve</button>
+                        </div>
+                        <p>Štampaju se otvorene porudžbine iz prikazane liste (bez završenih i otkazanih), jedan nalog po strani.</p>
+                      </div>
+                    )}
                     {!visibleAdminOrders.length && (
                       <p className="muted">{admin.orders.length ? "Nema porudžbina sa ovim statusom prenosa." : "Još nema porudžbina."}</p>
                     )}
                     {visibleAdminOrders.map((order) => (
-                      <div className={`account-admin-order${requestedOrder === order.reference ? " is-linked-order" : ""}`} key={order.id} data-admin-order-reference={order.reference} tabIndex={-1}>
-                        <div className="account-admin-order-head">
-                          <div>
-                            <strong>{order.reference}</strong>
-                            <span>
-                              {order.customer?.fullName} ·{" "}
-                              {date(order.created_at)}
-                              {order.demo ? " · Demo" : ""}
-                            </span>
-                          </div>
-                          <OrderAmount order={order} />
-                        </div>
-                        {order.customer?.billingCompany?.name && order.customer.billingCompany.pib && (
-                          <p className="account-preview-note"><strong>{order.customer.billingCompany.name}</strong> · PIB {order.customer.billingCompany.pib}</p>
+                      <AdminOrderCard
+                        key={order.id}
+                        id={order.id}
+                        order={printableOrder(order)}
+                        status={order.status}
+                        procurement={order.supplier_orders}
+                        calculus={order.calculus_export}
+                        linked={requestedOrder === order.reference}
+                        open={orderOpen(order)}
+                        onToggle={() => toggleOrder(order)}
+                        onPrint={() => printOrders([printableOrder(order)])}
+                        paymentNote={(
+                          <>
+                            <div className="account-preview-note"><OrderPaymentInfo order={order} /></div>
+                            {bankProcessingRequired(order) && (
+                              <p className="account-preview-note">Otkazivanje i povraćaj sredstava zahtevaju posebnu bankarsku obradu.</p>
+                            )}
+                          </>
                         )}
-                        <div className="account-preview-note"><OrderPaymentInfo order={order} /></div>
-                        {bankProcessingRequired(order) && (
-                          <p className="account-preview-note">Otkazivanje i povraćaj sredstava zahtevaju posebnu bankarsku obradu.</p>
-                        )}
-                        <ul>
-                          {order.order_items?.map((item) => (
-                            <li key={item.product_id}>
-                              <span>
-                                {item.quantity} × {item.name}
-                                {item.stock_confirmation_required && <small className="account-preview-note"> · Proverite dostupnost pre slanja</small>}
-                              </span>
-                              <span>{price(item.line_total)}</span>
-                            </li>
-                          ))}
-                        </ul>
+                      >
                         <AdminOrderActions order={order} api={api} onRefresh={loadData} busy={!!savingId} cancellationBlocked={!!bankProcessingRequired(order)} />
                         <form
                           className="account-order-status-form"
@@ -1984,10 +2078,12 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                             savingId={savingId}
                             error={calculusError?.orderId === order.id ? calculusError.message : undefined}
                             send={() => void sendCalculusDraft(order.id)}
+                            remove={() => void removeCalculusDraft(order.id)}
                           />
                         )}
-                      </div>
+                      </AdminOrderCard>
                     ))}
+                    {printView}
                   </div>
                   )}
                 </div>

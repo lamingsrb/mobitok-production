@@ -1,20 +1,28 @@
 import { z } from "zod";
 import {
+  CALCULUS_MANUAL_MAPPINGS_SINCE,
+  calculusCodeUsable,
+  calculusDraftRemovable,
   calculusExportRow,
+  deleteCalculusDocument,
   loadCalculusDraftConfig,
   prepareCalculusDraft,
+  readCalculusDocument,
+  resolveCalculusDraft,
   visibleCalculusExport,
   writeCalculusDraft,
+  type CalculusConfig,
 } from "./calculus";
 import { getAdminClient, HttpError } from "./supabase";
 
 const claimSchema = calculusExportRow.extend({ claimed: z.boolean() });
-const stateFields = "state,document_id,updated_at";
+const stateFields = "state,document_id,document_number,updated_at";
 const unavailable = "Evidencija prenosa u Calculus trenutno nije dostupna.";
-const ineligible = "Možete preneti stvarnu porudžbinu za pouzeće koja je u obradi.";
+const ineligible = "U Calculus se šalje stvarna porudžbina koja je primljena ili u obradi: pouzećem, ili plaćena karticom ili IPS QR uplatom.";
 const adminRequired = "Potreban je administratorski pristup.";
 type ExportRow = z.infer<typeof calculusExportRow>;
-type Config = ReturnType<typeof loadCalculusDraftConfig>;
+const orderFields =
+  "reference,status,demo,currency,payment_method,payment_status,customer,total,discount_percent,delivery_fee_snapshot,payable_total,order_items(product_id,name,quantity,unit_price,line_total,supplier_sku)";
 
 export function calculusTransferReady() {
   if (process.env.CALCULUS_DRAFT_EXPORT_ENABLED !== "true") return false;
@@ -26,17 +34,31 @@ export function calculusTransferReady() {
   }
 }
 
-async function readExport(orderId: string) {
-  const { data, error } = await getAdminClient(AbortSignal.timeout(4000))
-    .from("calculus_order_exports").select(stateFields).eq("order_id", orderId).maybeSingle();
-  if (error) throw new HttpError(503, unavailable);
-  return data ? calculusExportRow.parse(data) : null;
+// Mirrors public._calculus_order_eligible in the database.
+export function calculusOrderEligible(order: {
+  demo?: boolean | null; currency?: string | null; status?: string | null;
+  payment_method?: string | null; payment_status?: string | null;
+}) {
+  return order.demo === false && order.currency === "RSD" && (order.status === "received" || order.status === "reviewing") && (
+    (order.payment_method === "cod" && order.payment_status === "unpaid") ||
+    ((order.payment_method === "card" || order.payment_method === "ips_qr") && order.payment_status === "paid")
+  );
 }
 
-async function saveExport(orderId: string, state: ExportRow["state"], documentId: string | null) {
+async function readExport(orderId: string) {
+  const { data, error } = await getAdminClient(AbortSignal.timeout(4000))
+    .from("calculus_order_exports").select(`${stateFields},actor_id`).eq("order_id", orderId).maybeSingle();
+  if (error) throw new HttpError(503, unavailable);
+  return data ? { ...calculusExportRow.parse(data), actor_id: String(data.actor_id) } : null;
+}
+
+async function saveExport(orderId: string, state: ExportRow["state"], documentId: string | null, documentNumber?: string | null) {
   const { data, error } = await getAdminClient(AbortSignal.timeout(3000))
     .from("calculus_order_exports")
-    .update({ state, document_id: documentId, updated_at: new Date().toISOString() })
+    .update({
+      state, document_id: documentId, updated_at: new Date().toISOString(),
+      ...(documentNumber === undefined ? {} : { document_number: documentNumber }),
+    })
     .eq("order_id", orderId).eq("state", "sending").select(stateFields).single();
   if (error || !data) throw new HttpError(503, unavailable);
   return calculusExportRow.parse(data);
@@ -47,29 +69,33 @@ export async function transferCalculusOrder(orderId: string, actorId: string, co
   if (previous) return visibleCalculusExport(previous);
 
   const db = getAdminClient(AbortSignal.timeout(5000));
-  const { data: order, error: orderError } = await db.from("orders")
-    .select("reference,status,demo,currency,payment_method,payment_status,total,discount_percent,delivery_fee_snapshot,payable_total,order_items(product_id,name,quantity,unit_price,line_total)")
-    .eq("id", orderId).maybeSingle();
+  const { data: order, error: orderError } = await db.from("orders").select(orderFields).eq("id", orderId).maybeSingle();
   if (orderError) throw new HttpError(503, "Porudžbina trenutno nije dostupna.");
   if (!order) throw new HttpError(404, "Porudžbina ne postoji.");
-  if (order.demo !== false || order.status !== "reviewing" || order.currency !== "RSD" ||
-    order.payment_method !== "cod" || order.payment_status !== "unpaid")
-    throw new HttpError(409, ineligible);
+  if (!calculusOrderEligible(order)) throw new HttpError(409, ineligible);
 
+  // A confirmed manual mapping wins; otherwise the code is the supplier code that the
+  // article export wrote into the Calculus catalog (calculus-articles.ts).
+  const codes: Record<string, { code: string; tax?: string | null }> = {};
+  for (const item of order.order_items) {
+    if (calculusCodeUsable(item.supplier_sku))
+      Object.defineProperty(codes, item.product_id, { value: { code: item.supplier_sku }, enumerable: true, configurable: true });
+  }
   const productIds = order.order_items.map((item) => item.product_id);
-  const productCodes = { ...config.settings.products };
   if (productIds.length) {
     const { data: mappings, error } = await getAdminClient(AbortSignal.timeout(4000))
-      .from("calculus_article_mappings").select("product_id,article_code,tax_code").in("product_id", productIds);
+      .from("calculus_article_mappings").select("product_id,article_code,tax_code").in("product_id", productIds)
+      .gte("updated_at", CALCULUS_MANUAL_MAPPINGS_SINCE);
     if (error) throw new HttpError(503, "Šifre artikala za Calculus trenutno nisu dostupne.");
     // Define own keys even when a legacy product ID is a JavaScript property name.
     for (const row of mappings ?? []) {
-      Object.defineProperty(productCodes, row.product_id, {
+      Object.defineProperty(codes, row.product_id, {
         value: { code: row.article_code, tax: row.tax_code }, enumerable: true, configurable: true,
       });
     }
   }
-  const draft = prepareCalculusDraft(order, { ...config.settings, products: productCodes });
+  const prepared = prepareCalculusDraft(order, config.settings, codes);
+  const draft = await resolveCalculusDraft(config, prepared, Date.now() + 45_000);
   const { data, error } = await getAdminClient(AbortSignal.timeout(4000))
     .rpc("claim_calculus_order_export", { p_order_id: orderId, p_actor_id: actorId });
   if (error?.message === "CALCULUS_ORDER_NOT_FOUND") throw new HttpError(404, "Porudžbina ne postoji.");
@@ -81,18 +107,79 @@ export async function transferCalculusOrder(orderId: string, actorId: string, co
 
   let documentId: string | null = null;
   try {
-    const id = await writeCalculusDraft(config, draft, async (id) => {
+    const written = await writeCalculusDraft(config, draft, async (id) => {
       documentId = id;
       await saveExport(orderId, "sending", id);
     });
-    return visibleCalculusExport(await saveExport(orderId, "exported", id));
+    return visibleCalculusExport(await saveExport(orderId, "exported", written.documentId, written.documentNumber));
   } catch {
     const review = await saveExport(orderId, "review_required", documentId).catch(() => null);
     if (review) return visibleCalculusExport(review);
     const recorded = await readExport(orderId).catch(() => null);
     if (recorded?.state === "exported") return visibleCalculusExport(recorded);
-    return { state: "review_required" as const, document_id: documentId, updated_at: new Date().toISOString() };
+    return { state: "review_required" as const, document_id: documentId, document_number: null, updated_at: new Date().toISOString() };
   }
+}
+
+// Removes the shop's own draft from Calculus (cancelled order, or before an order edit)
+// and frees the order for a new transfer. A document that staff already completed,
+// posted or booked in Calculus is never deleted from here.
+export async function removeCalculusDocument(
+  orderId: string, actorId: string, reason: "cancelled" | "manual", config = loadCalculusDraftConfig(),
+) {
+  const current = await readExport(orderId);
+  if (!current) return { removed: false, document_number: null };
+  if (current.state === "sending" && Date.now() - Date.parse(current.updated_at) < 120_000)
+    throw new HttpError(409, "Prenos u Calculus je upravo u toku. Pokušajte ponovo za minut.");
+  if (!current.document_id)
+    throw new HttpError(409, "Prenos nema sačuvan ID dokumenta. Pronađite nacrt u Calculusu po referenci porudžbine i obrišite ga ručno.");
+  if (reason === "cancelled") {
+    const { data: order, error } = await getAdminClient(AbortSignal.timeout(4000))
+      .from("orders").select("status").eq("id", orderId).maybeSingle();
+    if (error) throw new HttpError(503, "Porudžbina trenutno nije dostupna.");
+    if (order?.status !== "cancelled") throw new HttpError(409, "Porudžbina nije otkazana.");
+  }
+
+  const deadline = Date.now() + 45_000;
+  const document = await readCalculusDocument(config, current.document_id, deadline);
+  const number = document?.number || current.document_number || current.document_id;
+  if (document) {
+    if (!calculusDraftRemovable(document, config.settings))
+      throw new HttpError(409, `Dokument ${number} je već završen, proknjižen ili nije nacrt prodavnice. Stornirajte ga u Calculusu.`);
+    await deleteCalculusDocument(config, current.document_id, deadline);
+    if (await readCalculusDocument(config, current.document_id, deadline))
+      throw new HttpError(502, `Calculus nije potvrdio brisanje dokumenta ${number}. Proverite ga u Calculusu.`);
+  }
+  const { error } = await getAdminClient(AbortSignal.timeout(4000)).rpc("release_calculus_order_export", {
+    p_actor_id: actorId, p_order_id: orderId, p_document_id: current.document_id, p_reason: reason,
+  });
+  if (error?.message === "CALCULUS_ADMIN_REQUIRED") throw new HttpError(403, adminRequired);
+  if (error) throw new HttpError(503, unavailable);
+  return { removed: true, document_number: number };
+}
+
+// Cancelled orders whose draft is still in Calculus. A document that cannot be removed
+// is marked for review so staff see it and the job does not retry it every run.
+export async function removeCancelledCalculusDocuments(limit: number, config = loadCalculusDraftConfig()) {
+  const { data, error } = await getAdminClient(AbortSignal.timeout(4000))
+    .from("calculus_order_exports")
+    .select("order_id,actor_id,document_id,orders!inner(status)")
+    .eq("state", "exported").eq("orders.status", "cancelled").not("document_id", "is", null)
+    .order("updated_at").limit(limit);
+  if (error) throw new HttpError(503, unavailable);
+  let removed = 0;
+  for (const row of data ?? []) {
+    try {
+      if ((await removeCalculusDocument(row.order_id, row.actor_id, "cancelled", config)).removed) removed += 1;
+    } catch (failure) {
+      if (failure instanceof HttpError && failure.status === 409) {
+        await getAdminClient(AbortSignal.timeout(3000)).from("calculus_order_exports")
+          .update({ state: "review_required", updated_at: new Date().toISOString() })
+          .eq("order_id", row.order_id).eq("state", "exported");
+      }
+    }
+  }
+  return removed;
 }
 
 const queuedOrder = z.object({
@@ -121,9 +208,9 @@ export async function processCalculusQueue(limit: number) {
         state = "skipped";
       } else if (error instanceof HttpError && (error.status === 403 || error.status === 409)) {
         state = "blocked";
-        issue = error.message;
+        issue = error.message.slice(0, 240);
       } else {
-        issue = "Privremeni problem sa obradom prenosa.";
+        issue = "Privremeni problem sa vezom prema Calculusu.";
         state = job.attempt_count >= 3 ? "blocked" : "pending";
         if (state === "pending") delay = 120 * job.attempt_count;
       }
@@ -138,3 +225,5 @@ export async function processCalculusQueue(limit: number) {
   }
   return processed;
 }
+
+export type { CalculusConfig };

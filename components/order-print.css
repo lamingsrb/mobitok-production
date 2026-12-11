@@ -1,0 +1,320 @@
+/* Feedback 11.12.2026: kupac i isporuka na ekranu + štampa naloga i spiska za slanje. */
+
+.order-ship {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+  color: #1d2923;
+}
+.order-ship-who,
+.order-ship-pay {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid #e3e8e0;
+  border-radius: 14px;
+  background: #fff;
+}
+.order-ship-who h4 {
+  margin: 0 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6c766e;
+}
+.order-ship-name {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.order-ship-company {
+  font-size: 13px;
+  color: #3d4a41;
+  overflow-wrap: anywhere;
+}
+.order-ship-address {
+  display: flex;
+  gap: 8px;
+  margin: 2px 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.order-ship-address > svg,
+.order-ship-contact > svg {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  color: #30583f;
+}
+.order-ship-address > span {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.order-ship-contact {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #1f5a37;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.order-ship-note {
+  margin: 4px 0 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #fff8e6;
+  color: #5d4307;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.order-ship-pay {
+  background: #f6f8f2;
+}
+.order-ship-pay > span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #4f5c52;
+}
+.order-ship-pay > small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #59645b;
+}
+.order-ship-pay > strong {
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.order-ship-pay.is-collect {
+  border-color: #c9dd8f;
+  background: #f5fbe2;
+}
+.order-ship-pay.is-settled {
+  border-color: #bfe0c9;
+  background: #eef8f1;
+}
+.order-ship-pay.is-hold {
+  border-color: #efc7b4;
+  background: #fdf1eb;
+}
+.order-ship-pay.is-hold > small:first-of-type {
+  color: #8a2f0c;
+  font-weight: 650;
+}
+
+/* Sadržaj za štampu postoji samo dok traje štampa iz admina. */
+.mh-print-root {
+  display: none;
+}
+
+@media print {
+  html.mh-printing,
+  html.mh-printing body {
+    background: #fff !important;
+    color: #000 !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+  html.mh-printing body > *:not(.mh-print-root) {
+    display: none !important;
+  }
+  /* Globalni stilovi boje pasuse sivo; nalog se štampa crnim. */
+  html.mh-printing .mh-print-root,
+  html.mh-printing .mh-print-root * {
+    color: #000 !important;
+  }
+  html.mh-printing .mh-print-root {
+    display: block !important;
+    font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+    font-size: 10.5pt;
+    line-height: 1.35;
+    color: #000;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+}
+
+.mh-print-root * {
+  box-sizing: border-box;
+}
+.mh-print-root h2 {
+  margin: 0 0 2mm;
+  font-size: 8.5pt;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mh-print-root p {
+  margin: 0 0 1mm;
+}
+.order-print-sheet {
+  break-after: page;
+  page-break-after: always;
+}
+.order-print-sheet:last-child {
+  break-after: auto;
+  page-break-after: auto;
+}
+.order-print-demo {
+  margin: 0 0 4mm !important;
+  padding: 2mm 3mm;
+  border: 2px solid #000;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.06em;
+}
+.order-print-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8mm;
+  padding-bottom: 3mm;
+  margin-bottom: 5mm;
+  border-bottom: 2px solid #000;
+}
+.order-print-header > div {
+  display: grid;
+  gap: 0.5mm;
+}
+.order-print-brand {
+  font-size: 16pt;
+  letter-spacing: 0.04em;
+}
+.order-print-ref {
+  text-align: right;
+}
+.order-print-ref strong {
+  font-size: 15pt;
+  letter-spacing: 0.02em;
+}
+.order-print-ref span {
+  font-size: 9pt;
+}
+.order-print-parties {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 6mm;
+  margin-bottom: 5mm;
+}
+.order-print-recipient {
+  font-size: 12pt;
+  line-height: 1.4;
+}
+.order-print-name {
+  font-size: 16pt;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.order-print-address {
+  font-size: 13pt;
+}
+.order-print-collect {
+  padding: 3mm 4mm;
+  border: 2px solid #000;
+  border-radius: 2mm;
+  align-self: start;
+}
+.order-print-amount {
+  font-size: 19pt;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.order-print-instruction {
+  font-weight: 700;
+}
+.order-print-collect.is-hold {
+  border-style: dashed;
+}
+.order-print-note {
+  margin: 0 0 4mm !important;
+  padding: 2mm 3mm;
+  border: 1px solid #000;
+  font-size: 11pt;
+}
+.order-print-items {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9.5pt;
+}
+.order-print-items th,
+.order-print-items td {
+  padding: 1.6mm 2mm;
+  border-bottom: 1px solid #555;
+  text-align: left;
+  vertical-align: top;
+}
+.order-print-items th {
+  border-bottom: 1.5px solid #000;
+  font-size: 8pt;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.order-print-items .is-num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.order-print-items td > b,
+.order-print-items td > span {
+  display: block;
+}
+.order-print-items tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.order-print-flag {
+  font-weight: 700;
+}
+.order-print-totals {
+  display: grid;
+  justify-content: end;
+  gap: 1mm;
+  margin: 3mm 0 0;
+}
+.order-print-totals > div {
+  display: grid;
+  grid-template-columns: 42mm 36mm;
+  gap: 4mm;
+}
+.order-print-totals dt,
+.order-print-totals dd {
+  margin: 0;
+}
+.order-print-totals dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.order-print-totals .is-total {
+  padding-top: 1.5mm;
+  border-top: 1.5px solid #000;
+  font-size: 12pt;
+  font-weight: 700;
+}
+.order-print-list .order-print-totals > div {
+  grid-template-columns: 82mm 36mm;
+}
+.order-print-sign {
+  display: flex;
+  justify-content: space-between;
+  gap: 8mm;
+  margin-top: 10mm;
+  font-size: 9.5pt;
+}

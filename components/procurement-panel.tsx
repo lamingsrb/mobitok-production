@@ -30,6 +30,17 @@ import {
 } from "lucide-react";
 import { prikazIznosa } from "@/lib/pricing";
 import SupplierSourceEditor from "./supplier-source-editor";
+import {
+  PrintButton,
+  ShippingDetails,
+  addressLines,
+  orderAmountDue,
+  paymentInstruction,
+  paymentMethodName,
+  useOrderPrint,
+  type PrintOrder,
+  type ShippingCustomer,
+} from "./order-print";
 import "./procurement-panel.css";
 
 type Api = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -88,10 +99,16 @@ type ProcurementGroup = {
     id: string;
     reference: string;
     status: string;
-    customer?: { fullName?: string };
+    customer?: ShippingCustomer;
     total: number;
     currency: string;
     created_at: string;
+    payment_method?: string | null;
+    payment_status?: string | null;
+    subtotal?: number | null;
+    discount_percent?: number | null;
+    delivery_fee_snapshot?: number | null;
+    payable_total?: number | null;
   };
   items: ProcurementItem[];
   nextAction: string;
@@ -211,12 +228,55 @@ function handoffText(group: ProcurementGroup) {
     "Molimo potvrdu dostupnosti, konačne cene i roka isporuke.",
   ].join("\n");
 }
+// Feedback 11.12.2026: nalog za slanje prikazuje celu porudžbinu kupca, sa artiklima
+// svih dobavljača, a ne samo deo koji se nabavlja kod izabranog dobavljača.
+function printableOrder(group: ProcurementGroup, groups: ProcurementGroup[]): PrintOrder {
+  const related = groups.filter((candidate) => candidate.order_id === group.order_id);
+  const parts = related.some((candidate) => candidate.id === group.id) ? related : [group, ...related];
+  return {
+    reference: group.order.reference,
+    created_at: group.order.created_at,
+    demo: group.demo,
+    status: group.order.status,
+    customer: group.order.customer,
+    payment_method: group.order.payment_method ?? null,
+    payment_status: group.order.payment_status ?? null,
+    subtotal: group.order.subtotal ?? null,
+    discount_percent: group.order.discount_percent ?? null,
+    total: Number(group.order.total),
+    delivery_fee_snapshot: group.order.delivery_fee_snapshot ?? null,
+    payable_total: group.order.payable_total ?? null,
+    items: parts.flatMap((part) => part.items.map((item) => ({
+      name: item.name,
+      quantity: item.quantity,
+      unit_price: Number(item.unit_price),
+      line_total: Number(item.line_total),
+      supplier: part.supplier,
+      supplier_label: part.supplier_label,
+      supplier_sku: item.supplier_sku,
+      stock_confirmation_required: item.stock_confirmation_required,
+    }))),
+  };
+}
+function uniqueOrders(groups: ProcurementGroup[], all: ProcurementGroup[]) {
+  const seen = new Set<string>();
+  return groups.filter((group) => {
+    if (seen.has(group.order_id)) return false;
+    seen.add(group.order_id);
+    return true;
+  }).map((group) => printableOrder(group, all));
+}
 function csvCell(value: unknown) {
   const raw = String(value ?? "");
   const safe = /^[\s\uFEFF]*[=+\-@\t\r\n]/.test(raw) ? `'${raw}` : raw;
   return `"${safe.replaceAll('"', '""')}"`;
 }
 function exportGroup(group: ProcurementGroup) {
+  const shipping = printableOrder(group, [group]);
+  const payment = paymentInstruction(shipping);
+  const customer = group.order.customer;
+  const recipient = [customer?.fullName, customer?.billingCompany?.name, ...addressLines(customer)]
+    .filter(Boolean).join(", ");
   const rows: unknown[][] = [
     [
       group.demo ? "TEST PORUDŽBINA — NE SLATI DOBAVLJAČU" : "LISTA ZA NABAVKU",
@@ -231,6 +291,12 @@ function exportGroup(group: ProcurementGroup) {
       "Nabavna cena/kom",
       "Valuta",
       "PDV uključen",
+      "Cena za kupca/kom",
+      "Kupac",
+      "Adresa za slanje",
+      "Telefon",
+      "Plaćanje",
+      "Za naplatu",
     ],
     ...group.items.map((item) => [
       group.order.reference,
@@ -245,6 +311,12 @@ function exportGroup(group: ProcurementGroup) {
         : item.supplier_price_includes_vat
           ? "Da"
           : "Ne",
+      item.unit_price,
+      customer?.fullName ?? "",
+      recipient,
+      customer?.phone ?? "",
+      `${paymentMethodName(group.order.payment_method)} — ${payment.label}`,
+      payment.collect === null ? `Ne slati (${orderAmountDue(shipping)} RSD)` : `${payment.collect} RSD`,
     ]),
   ];
   const blob = new Blob(
@@ -341,6 +413,7 @@ export default function ProcurementPanel({ api }: { api: Api }) {
   const [offset, setOffset] = useState(0);
   const requestId = useRef(0);
   const detailRef = useRef<HTMLElement>(null);
+  const { printOrders, view: printView } = useOrderPrint();
 
   const load = useCallback(async () => {
     const current = ++requestId.current;
@@ -397,6 +470,8 @@ export default function ProcurementPanel({ api }: { api: Api }) {
       const haystack = [
         group.order.reference,
         group.order.customer?.fullName,
+        group.order.customer?.city,
+        group.order.customer?.phone,
         group.supplier_label,
         ...group.items.flatMap((item) => [item.name, item.supplier_sku]),
       ]
@@ -868,6 +943,11 @@ export default function ProcurementPanel({ api }: { api: Api }) {
                 <div className="proc-queue-heading">
                   <h3>Lista nabavke</h3>
                   <span>{filtered.length} zadataka</span>
+                  <PrintButton
+                    className="button button-light proc-print-list"
+                    label="Štampaj spisak za slanje"
+                    onClick={() => printOrders(uniqueOrders(filtered, data.orders), "list")}
+                  />
                 </div>
                 <div className="proc-queue-columns" aria-hidden="true">
                   <span>Porudžbina / dobavljač</span>
@@ -939,6 +1019,8 @@ export default function ProcurementPanel({ api }: { api: Api }) {
                   <GroupDetail
                     key={`${selected.id}-${selected.version}`}
                     group={selected}
+                    shipping={printableOrder(selected, data.orders)}
+                    onPrint={() => printOrders([printableOrder(selected, data.orders)])}
                     saving={saving === selected.id}
                     busy={saving !== null}
                     onStage={(target, stage) => void setStage(target, stage)}
@@ -1036,12 +1118,15 @@ export default function ProcurementPanel({ api }: { api: Api }) {
           </div>
         )
       )}
+      {printView}
     </div>
   );
 }
 
 function GroupDetail({
   group,
+  shipping,
+  onPrint,
   saving,
   busy,
   onStage,
@@ -1049,6 +1134,8 @@ function GroupDetail({
   onMessage,
 }: {
   group: ProcurementGroup;
+  shipping: PrintOrder;
+  onPrint: () => void;
   saving: boolean;
   busy: boolean;
   onStage: (group: ProcurementGroup, stage: ProcurementStage) => void;
@@ -1112,16 +1199,21 @@ function GroupDetail({
           {history.length > 0 && <small>{history.join(" · ")}</small>}
         </div>
       )}
+      {/* Feedback 11.12.2026: kome i gde ide paket i koliko se naplaćuje, bez odlaska u Porudžbine. */}
+      <ShippingDetails order={shipping} title="Kupac i adresa za slanje" />
       <div className="proc-customer-order">
-        {/* A full navigation restores the target admin tab from the URL. */}
-        <a
-          className="button button-light"
-          href={`/admin?sekcija=porudzbine&porudzbina=${encodeURIComponent(group.order.reference)}`}
-        >
-          <Package size={16} aria-hidden="true" />
-          Otvori porudžbinu
-          <ArrowRight size={16} aria-hidden="true" />
-        </a>
+        <div className="proc-customer-actions">
+          {/* A full navigation restores the target admin tab from the URL. */}
+          <a
+            className="button button-light"
+            href={`/admin?sekcija=porudzbine&porudzbina=${encodeURIComponent(group.order.reference)}`}
+          >
+            <Package size={16} aria-hidden="true" />
+            Otvori porudžbinu
+            <ArrowRight size={16} aria-hidden="true" />
+          </a>
+          <PrintButton onClick={onPrint} />
+        </div>
         <p>
           Porudžbinu kupca otkažite u Porudžbinama. Ovde menjate samo nabavku kod dobavljača.
           Otkazane nabavke ostaju u evidenciji pod „Svi statusi“.
@@ -1157,6 +1249,7 @@ function GroupDetail({
               <th scope="col">Kom.</th>
               <th scope="col">Primljeno</th>
               <th scope="col">Nabavna / kom.</th>
+              <th scope="col">Kupac plaća / kom.</th>
             </tr>
           </thead>
           <tbody>
@@ -1180,6 +1273,10 @@ function GroupDetail({
                         ? "sa PDV-om"
                         : "bez PDV-a"}
                   </small>
+                </td>
+                <td>
+                  {money(item.unit_price, "RSD")}
+                  <small>sa PDV-om</small>
                 </td>
               </tr>
             ))}
@@ -1211,6 +1308,9 @@ function GroupDetail({
                     ? "sa PDV-om"
                     : "bez PDV-a"}
               </small>
+            </p>
+            <p>
+              Kupac plaća / kom. <b>{money(item.unit_price, "RSD")}</b>
             </p>
           </div>
         ))}

@@ -29,17 +29,19 @@ export function orderUnpaidCod(order: OrderGate) {
   return order.payment_method === "cod" && order.payment_status === "unpaid";
 }
 
+// Od 11.12.2026 nacrt u Calculusu ne sprečava otkazivanje: posle otkazivanja aplikacija
+// briše nezavršen nacrt (calculus-transfer.ts). Čeka se samo prenos koji je upravo u toku.
 export function cancellationDocumentLocked(documents: unknown, queue: unknown) {
-  const exists = Array.isArray(documents) ? documents.length > 0 : Boolean(documents);
+  const exportRows = Array.isArray(documents) ? documents : documents ? [documents] : [];
   const queueRows = Array.isArray(queue) ? queue : queue ? [queue] : [];
-  return exists || queueRows.some(row => row?.state === "processing" || row?.state === "completed");
+  return exportRows.some(row => row?.state === "sending") || queueRows.some(row => row?.state === "processing");
 }
 
 export function orderManagementError(message: string, customer = false): never {
   if (message.includes("NOT_FOUND")) throw new HttpError(404, "Porudžbina nije pronađena ili veza nije važeća.");
   if (customer && /CUSTOMER_CANCELLATION_UNAVAILABLE|PROCUREMENT_IN_PROGRESS|ORDER_DOCUMENT_EXISTS/.test(message))
     throw new HttpError(409, "Ovu porudžbinu više ne možeš otkazati preko sajta. Kontaktiraj MOBITOK sa brojem porudžbine.");
-  if (message.includes("ORDER_DOCUMENT_EXISTS")) throw new HttpError(409, "Porudžbina je preneta ili se prenosi u Calculus. Prvo proverite dokument u Calculusu.");
+  if (message.includes("ORDER_DOCUMENT_EXISTS")) throw new HttpError(409, "Porudžbina ima nacrt u Calculusu ili se upravo prenosi. Za izmenu prvo kliknite „Obriši nacrt iz Calculusa“ na porudžbini; posle izmene nacrt se pravi ponovo.");
   if (message.includes("ORDER_EDIT_CONFLICT")) throw new HttpError(409, "Porudžbina je u međuvremenu promenjena. Osvežite podatke pa pokušajte ponovo.");
   if (message.includes("ORDER_EDIT_NOT_ALLOWED")) throw new HttpError(409, "Porudžbinu više nije moguće izmeniti. Proverite status nabavke, plaćanja i prenosa u Calculus.");
   if (message.includes("ORDER_EDIT_INVALID")) throw new HttpError(400, "Proverite podatke i količine. Najmanje jedan artikal mora ostati u porudžbini.");

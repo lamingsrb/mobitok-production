@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CALCULUS_MANUAL_MAPPINGS_SINCE } from "@/lib/server/calculus";
 import { apiError, parseBody, rateLimit } from "@/lib/server/http";
 import { getAdminClient, HttpError, requireAdmin } from "@/lib/server/supabase";
 
@@ -42,6 +43,7 @@ export async function GET(request: Request) {
     } else {
       const { data, error } = await db.from("calculus_article_mappings")
         .select("article_code,tax_code,products!inner(id,name,supplier_sku)")
+        .gte("updated_at", CALCULUS_MANUAL_MAPPINGS_SINCE)
         .order("updated_at", { ascending: false }).limit(30);
       if (error) throw new HttpError(503, unavailable);
       const products = (data ?? []).flatMap((row) => {
@@ -53,7 +55,8 @@ export async function GET(request: Request) {
     const selected = [...byId.values()].slice(0, 20);
     if (!selected.length) return Response.json({ products: [] }, noStore);
     const { data: mappings, error } = await db.from("calculus_article_mappings")
-      .select("product_id,article_code,tax_code").in("product_id", selected.map((item) => item.id));
+      .select("product_id,article_code,tax_code").in("product_id", selected.map((item) => item.id))
+      .gte("updated_at", CALCULUS_MANUAL_MAPPINGS_SINCE);
     if (error) throw new HttpError(503, unavailable);
     const byProduct = new Map(mappings?.map((mapping) => [mapping.product_id, mapping]));
     return Response.json({ products: selected.map((item) => present(item, byProduct.get(item.id))) }, noStore);

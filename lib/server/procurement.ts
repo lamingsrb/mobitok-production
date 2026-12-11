@@ -106,7 +106,11 @@ type Group = {
   id: string; order_id: string; supplier: string; supplier_label: string; status: ProcurementStatus;
   version: number; supplier_reference: string; note: string; created_at: string; updated_at: string;
   ordered_at: string | null; received_at: string | null; reviewed_at: string | null;
-  order: { id: string; reference: string; status: string; customer: Record<string, string>; payment_method: string; payment_status: string; total: number; currency: string; created_at: string; demo: boolean };
+  order: {
+    id: string; reference: string; status: string; customer: Record<string, unknown>; payment_method: string; payment_status: string;
+    total: number; subtotal: number | null; discount_percent: number | null; delivery_fee_snapshot: number | null; payable_total: number | null;
+    currency: string; created_at: string; demo: boolean;
+  };
   items: GroupItem[];
 };
 
@@ -121,7 +125,7 @@ export async function getProcurementOverview(catalogSupplier?: string, catalogQu
   const admin = getAdminClient();
   const [groupsResult, sourcesResult, runsResult] = await Promise.all([
     admin.from("supplier_orders").select(`id,order_id,supplier,supplier_label,status,version,supplier_reference,note,created_at,updated_at,ordered_at,received_at,reviewed_at,
-      order:orders!inner(id,reference,status,customer,total,currency,created_at,demo,payment_method,payment_status),
+      order:orders!inner(id,reference,status,customer,total,subtotal,discount_percent,delivery_fee_snapshot,payable_total,currency,created_at,demo,payment_method,payment_status),
       items:order_items(id,product_id,name,quantity,received_quantity,unit_price,line_total,stock_confirmation_required,supplier_sku,supplier_unit_cost,supplier_cost_currency,supplier_price_includes_vat)`, { count: "exact" })
       .order("is_open", { ascending: false }).order("created_at").order("id").range(offset, offset + 200),
     admin.from("supplier_sources").select("supplier,label,enabled,url,kind,catalog_enabled,price_currency,price_includes_vat,price_field,price_basis_updated_at,fulfillment_mode,stock_is_quantity,stock_max_age_hours,safety_stock,lead_time_days,priority"),

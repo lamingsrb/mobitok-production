@@ -11,12 +11,14 @@ import {
   LoaderCircle,
   RefreshCw,
   Send,
+  Trash2,
 } from "lucide-react";
 import "./order-calculus-export.css";
 
 export type CalculusOrderTransfer = {
   state: "queued" | "sending" | "review_required" | "exported" | "blocked";
   document_id: string | null;
+  document_number?: string | null;
   updated_at?: string | null;
   issue?: string | null;
 };
@@ -54,8 +56,8 @@ const states = {
     icon: CircleAlert,
   },
   exported: {
-    label: "Nacrt sačuvan",
-    description: "Nacrt je sačuvan u Calculusu. Proverite dokument pre izdavanja fiskalnog računa u kasi.",
+    label: "Nacrt u Calculusu",
+    description: "Nacrt fakture sa podacima kupca je u Calculusu. Proverite ga i fiskalizujte iz Calculusa.",
     icon: CheckCircle2,
   },
   blocked: {
@@ -118,24 +120,36 @@ export function CalculusOrderTools({ filter, onFilter, shown, total, downloadabl
   );
 }
 
-export function OrderCalculusExport({ order, savingId, enabled = true, error, send }: {
+// Isto pravilo kao public._calculus_order_eligible u bazi.
+function transferEligible(order: TransferOrder) {
+  return !order.demo && order.currency === "RSD" && (order.status === "received" || order.status === "reviewing") && (
+    (order.payment_method === "cod" && order.payment_status === "unpaid") ||
+    ((order.payment_method === "card" || order.payment_method === "ips_qr") && order.payment_status === "paid"));
+}
+
+export function OrderCalculusExport({ order, savingId, enabled = true, error, send, remove }: {
   order: TransferOrder;
   savingId: string | null;
   enabled?: boolean;
   error?: string;
   send: () => void;
+  remove?: () => void;
 }) {
   const [copyFeedback, setCopyFeedback] = useState("");
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const transfer = order.calculus_export;
-  const eligible = !order.demo && order.status === "reviewing" && order.currency === "RSD" &&
-    order.payment_method === "cod" && order.payment_status === "unpaid";
+  const eligible = transferEligible(order);
   const sending = savingId === `calculus-${order.id}`;
+  const removing = savingId === `calculus-remove-${order.id}`;
+  const removable = Boolean(enabled && remove && transfer?.document_id &&
+    (transfer.state === "exported" || transfer.state === "review_required"));
   const manualAvailable = enabled && eligible && (!transfer || transfer.state === "queued" || transfer.state === "blocked");
   if (!transfer && (!enabled || (!eligible && !error))) return null;
 
   const state = sending ? "sending" : transfer?.state ?? "ready";
   const { label, description, icon: Icon } = states[state];
   const documentId = transfer?.document_id;
+  const documentNumber = transfer?.document_number;
   const updatedAt = transfer?.updated_at;
   const timestamp = updatedAt && Number.isFinite(Date.parse(updatedAt))
     ? timestampFormat.format(new Date(updatedAt))
@@ -162,10 +176,15 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
           : state === "queued" && !enabled
             ? "Porudžbina je u redu za prenos. Slanje je trenutno isključeno."
             : state === "blocked" && transfer?.issue ? transfer.issue : description}
-        {documentId && <> ID dokumenta {documentId}.</>}
+        {documentNumber
+          ? <> Dokument <strong data-testid="calculus-document-number">{documentNumber}</strong> (ID {documentId}).</>
+          : documentId && <> ID dokumenta {documentId}.</>}
       </p>
       {order.status === "cancelled" && transfer && transfer.state !== "blocked" && transfer.state !== "queued" && (
-        <p className="order-calculus__warning">Porudžbina je otkazana u prodavnici. Proverite stanje nacrta u Calculusu pre rada na kasi.</p>
+        <p className="order-calculus__warning">
+          Porudžbina je otkazana. Nezavršen nacrt se sam briše iz Calculusa u roku od nekoliko minuta; ako je dokument
+          već završen ili proknjižen, stornirajte ga u Calculusu.
+        </p>
       )}
       {timestamp && <p className="order-calculus__time">Ažurirano <time dateTime={updatedAt ?? undefined}>{timestamp}</time></p>}
       {(transfer || manualAvailable) && (
@@ -190,13 +209,33 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
           )}
           {documentId && (
             <button className="button order-calculus__copy" type="button"
-              onClick={() => void copy(documentId, "ID dokumenta je kopiran.")}>
-              <Copy size={15} aria-hidden="true" /> Kopiraj ID
+              onClick={() => void copy(documentNumber || documentId, documentNumber ? "Broj dokumenta je kopiran." : "ID dokumenta je kopiran.")}>
+              <Copy size={15} aria-hidden="true" /> {documentNumber ? "Kopiraj broj dokumenta" : "Kopiraj ID"}
+            </button>
+          )}
+          {removable && !confirmRemove && (
+            <button className="button order-calculus__remove" type="button" disabled={!!savingId}
+              onClick={() => setConfirmRemove(true)}>
+              <Trash2 size={15} aria-hidden="true" /> Obriši nacrt iz Calculusa
             </button>
           )}
         </div>
       )}
-      <p className="order-calculus__copy-feedback" aria-live="polite">{copyFeedback}</p>
+      {removable && confirmRemove && (
+        <div className="order-calculus__confirm" role="group" aria-label="Potvrda brisanja nacrta">
+          <p>
+            Nacrt {documentNumber || documentId} se briše iz Calculusa samo ako još nije završen ni proknjižen.
+            Posle izmene porudžbine nacrt se pravi ponovo.
+          </p>
+          <button className="button button-dark" type="button" disabled={!!savingId} aria-busy={removing}
+            onClick={() => { setConfirmRemove(false); remove?.(); }}>
+            {removing ? <LoaderCircle size={15} className="account-spin" aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />}
+            Potvrdi brisanje
+          </button>
+          <button className="button" type="button" onClick={() => setConfirmRemove(false)}>Odustani</button>
+        </div>
+      )}
+      <p className="order-calculus__copy-feedback" aria-live="polite">{removing ? "Brisanje nacrta iz Calculusa…" : copyFeedback}</p>
       {error && error !== transfer?.issue && <p className="order-calculus__warning" role="alert">{error}</p>}
     </div>
   );

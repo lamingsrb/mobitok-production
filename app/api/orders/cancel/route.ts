@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { z } from "zod";
 import { apiError, parseBody, rateLimit } from "@/lib/server/http";
+import { calculusTransferReady, removeCancelledCalculusDocuments } from "@/lib/server/calculus-transfer";
 import { ORDER_REFERENCE, orderManagementError, sendOrderCancellation } from "@/lib/server/order-management";
 import { getAdminClient, getRequestUser, HttpError } from "@/lib/server/supabase";
 
@@ -25,6 +26,10 @@ export async function POST(request: Request) {
     if (data?.status !== "cancelled") throw new HttpError(503, "Proveri status porudžbine pre novog pokušaja.");
     if (data.changed && !data.demo && typeof data.id === "string") {
       after(() => sendOrderCancellation(data.id, body.reference));
+      // Nezavršen nacrt otkazane porudžbine se briše iz Calculusa; cron je rezervni prolaz.
+      if (calculusTransferReady()) after(() => removeCancelledCalculusDocuments(2).then(() => undefined, () => {
+        console.error("Brisanje nacrta otkazane porudžbine iz Calculusa nije uspelo. Pokušaće se ponovo.");
+      }));
     }
     return Response.json({ status: "cancelled", changed: data.changed === true }, {
       headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
