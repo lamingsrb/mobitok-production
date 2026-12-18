@@ -35,7 +35,6 @@ import {
   PrintButton,
   ShippingDetails,
   addressLines,
-  orderAmountDue,
   paymentInstruction,
   paymentMethodName,
   useOrderPrint,
@@ -317,7 +316,7 @@ function exportGroup(group: ProcurementGroup) {
       recipient,
       customer?.phone ?? "",
       `${paymentMethodName(group.order.payment_method)} — ${payment.label}`,
-      payment.collect === null ? `Ne slati (${orderAmountDue(shipping)} RSD)` : `${payment.collect} RSD`,
+      payment.collect === null ? "Ne slati" : `${payment.collect} RSD`,
     ]),
   ];
   const blob = new Blob(

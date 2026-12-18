@@ -1,6 +1,6 @@
 import { apiError, parseBody, rateLimit } from "@/lib/server/http";
 import { requireAdmin } from "@/lib/server/supabase";
-import { executeFulfillmentAction, fulfillmentActionSchema, fulfillmentProcurementOverview } from "@/lib/server/fulfillment";
+import { executeFulfillmentAction, fulfillmentActionSchema, fulfillmentCodDueOverview, fulfillmentProcurementOverview } from "@/lib/server/fulfillment";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -10,6 +10,9 @@ export async function GET(request: Request) {
   try {
     const actor = await requireAdmin(request);
     await rateLimit(request, "fulfillment-read", 120, actor.id);
+    if (new URL(request.url).searchParams.get("view") === "cod_due") {
+      return Response.json(await fulfillmentCodDueOverview(actor.id), noStore);
+    }
     return Response.json(await fulfillmentProcurementOverview(actor.id), noStore);
   } catch (error) {
     return apiError(error);

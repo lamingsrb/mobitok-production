@@ -99,3 +99,38 @@ export function calculusOrderCsv(orders: readonly ReportOrder[]): string {
   });
   return `\ufeff${[heading, ...rows].join("\r\n")}\r\n`;
 }
+
+export type CodDueRow = {
+  reference: string;
+  stage: "shipped" | "delivered";
+  shipment_provider: string | null;
+  shipment_number: string | null;
+  shipped_at: string | null;
+  delivered_at: string | null;
+  payable_total: Amount;
+  currency: string;
+};
+
+export function codDueCsv(rows: readonly CodDueRow[]): string {
+  const heading = csvLine([
+    "Referenca porudžbine",
+    "Kurir",
+    "Broj pošiljke",
+    "Faza",
+    "Predato kuriru",
+    "Isporučeno",
+    "Očekivana otkupnina",
+    "Valuta",
+  ]);
+  const lines = rows.map(row => csvLine([
+    row.reference,
+    row.shipment_provider ?? "",
+    row.shipment_number ?? "",
+    row.stage === "delivered" ? "Isporučeno" : "Predato kuriru",
+    date(row.shipped_at),
+    date(row.delivered_at),
+    amount(row.payable_total),
+    row.currency,
+  ]));
+  return "\ufeff" + [heading, ...lines].join("\r\n") + "\r\n";
+}

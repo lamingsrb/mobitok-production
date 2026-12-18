@@ -1694,3 +1694,30 @@
     right: 8px;
   }
 }
+
+.order-cod-report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 0;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line, #d9e1e7);
+}
+.order-cod-report .button {
+  min-height: 44px;
+  max-width: 100%;
+}
+.order-cod-report small {
+  flex: 1 1 240px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #526776;
+}
+.order-cod-report p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.order-cod-report p[role="alert"] { color: #b42318; }

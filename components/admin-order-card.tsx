@@ -11,7 +11,6 @@ import {
   PrintButton,
   ShippingDetails,
   addressLines,
-  orderAmountDue,
   orderDateTime,
   paymentInstruction,
   paymentMethodName,
@@ -92,6 +91,7 @@ export default function AdminOrderCard({
   const detailsId = `admin-order-details-${id}`;
   const customer = order.customer;
   const payment = paymentInstruction(order);
+  const displayAmount = payment.tone === "settled" ? order.payable_total : payment.collect;
   const shipping = procurementState(procurement);
   const recipient = addressLines(customer).join(", ");
   return (
@@ -124,7 +124,7 @@ export default function AdminOrderCard({
         </div>
         <div className={`admin-order-due is-${payment.tone}`}>
           <small>{payment.tone === "collect" ? "Za naplatu" : payment.tone === "settled" ? "Plaćeno" : "Ne slati"}</small>
-          <strong>{rsd(payment.collect || orderAmountDue(order))}</strong>
+          <strong>{typeof displayAmount === "number" && Number.isFinite(displayAmount) && displayAmount >= 0 ? rsd(displayAmount) : "—"}</strong>
         </div>
       </div>
       <div className="admin-order-recipient">

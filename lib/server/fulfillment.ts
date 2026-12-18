@@ -25,6 +25,13 @@ export const fulfillmentActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("receipt"), requestId: identifier, supplier, ...receiptFields, items: z.array(receiptItem).min(1).max(500) }),
   z.object({ action: z.literal("edit_receipt"), receiptId: identifier, version, ...receiptFields, items: z.array(receiptItem.omit({ groupVersion: true, quantity: true })).max(500).default([]) }),
   z.object({ action: z.literal("stage"), orderId: identifier, version, stage: z.enum(["packed", "shipped", "delivered"]) }),
+  z.object({
+    action: z.literal("shipment"), orderId: identifier, version,
+    provider: z.string().trim().min(1).max(60).refine(value => !/[\p{Cc}]/u.test(value), "Unesite naziv kurirske službe."),
+    shipmentNumber: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9./_-]{2,59}$/, "Unesite važeći broj pošiljke.").transform(value => value.toUpperCase()),
+    weightGrams: z.number().int().min(1).max(1000000).nullable(),
+  }),
+  z.object({ action: z.literal("shipment_return"), orderId: identifier, version, note: z.string().trim().min(3).max(500).refine(value => !/[\p{Cc}]/u.test(value), "Upišite razlog povrata u jednom redu.") }),
   z.object({ action: z.literal("manual"), kind: z.enum(["ukm", "otp"]), targetId: identifier, note: z.string().trim().min(3).max(2000) }),
   z.object({ action: z.literal("retry"), kind: z.enum(["ukm", "otp"]), targetId: identifier }),
   z.object({ action: z.literal("fiscal_tracking"), enabled: z.boolean() }),
@@ -33,6 +40,12 @@ type Action = z.infer<typeof fulfillmentActionSchema>;
 type AdminClient = ReturnType<typeof getAdminClient>;
 
 const failureMessages: Record<string, [number, string]> = {
+  INVALID_SHIPMENT: [400, "Proverite naziv kurirske službe, broj pošiljke i masu."],
+  SHIPMENT_NOT_READY: [409, "Najpre evidentirajte prijem, pakovanje, fiskalni račun i potrebno plaćanje."],
+  SHIPMENT_LOCKED: [409, "Podaci o pošiljci su zaključani nakon predaje kuriru. Proverite istoriju i javite se administratoru."],
+  SHIPMENT_DUPLICATE: [409, "Ovaj broj pošiljke već je povezan sa drugom porudžbinom. Proverite broj kod kurira."],
+  INVALID_SHIPMENT_RETURN: [400, "Upišite razlog povrata kurira (3–500 znakova)."],
+  SHIPMENT_RETURN_NOT_READY: [409, "Povrat kurira može se evidentirati za pošiljku koja je predata kuriru i još nije isporučena."],
   IDEMPOTENCY_CONFLICT: [409, "Ovaj prijem je već evidentiran sa drugačijim podacima. Osvežite prikaz prijema."],
   RECEIPT_COST_REASON_REQUIRED: [400, "Unesite razlog za izmenjenu ili nepotvrđenu nabavnu cenu."],
   RECEIPT_ALREADY_SENT: [409, "Prijem je već obrađen u Calculusu. Izmenu uskladite sa knjigovođom."],
@@ -57,6 +70,10 @@ async function rpc<T = unknown>(db: AdminClient, method: string, args: Record<st
   const { data, error } = await db.rpc(method, args).abortSignal(AbortSignal.timeout(12_000));
   if (error) fulfillmentError(error.message);
   return data as T;
+}
+
+export function fulfillmentCodDueOverview(actorId: string) {
+  return rpc(getAdminClient(), "fulfillment_cod_due_overview", { p_actor_id: actorId });
 }
 
 export function fulfillmentProcurementOverview(actorId: string) {
@@ -91,6 +108,15 @@ export async function executeFulfillmentAction(actorId: string, body: Action) {
     case "stage":
       return rpc(db, "admin_set_fulfillment_stage", {
         ...actor, p_order_id: body.orderId, p_version: body.version, p_stage: body.stage,
+      });
+    case "shipment":
+      return rpc(db, "admin_record_shipment", {
+        ...actor, p_order_id: body.orderId, p_version: body.version, p_provider: body.provider,
+        p_shipment_number: body.shipmentNumber, p_weight_grams: body.weightGrams,
+      });
+    case "shipment_return":
+      return rpc(db, "admin_record_shipment_return", {
+        ...actor, p_order_id: body.orderId, p_version: body.version, p_note: body.note,
       });
     case "manual":
       return rpc(db, "admin_mark_calculus_manual", { ...actor, p_kind: body.kind, p_target_id: body.targetId, p_note: body.note });

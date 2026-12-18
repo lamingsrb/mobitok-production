@@ -2,7 +2,10 @@
 
 import { useId, useState } from "react";
 import { CheckCircle2, Clipboard, CircleAlert, LoaderCircle, PackageCheck, Truck } from "lucide-react";
-import { orderDateTime, paymentMethodName, rsd } from "./order-print";
+import {
+  dispatchRows, orderDateTime, paymentInstruction, paymentMethodName, PrintButton, rsd,
+  type DispatchPrintData, type ShippingCustomer,
+} from "./order-print";
 import "./order-fulfillment.css";
 
 export type FulfillmentStage = "awaiting_goods" | "ready_to_pack" | "packed" | "fiscalized" | "label_created" |
@@ -28,7 +31,13 @@ export type OrderFulfillmentState = {
   otp_document_id?: string | null;
   otp_document_number?: string | null;
   otp_error?: string | null;
+  shipment_provider?: string | null;
   shipment_number?: string | null;
+  shipment_weight_grams?: number | null;
+  canRecordShipment?: boolean;
+  canReturnShipment?: boolean;
+  shipment_returned_at?: string | null;
+  shipment_return_note?: string | null;
   shipped_at?: string | null;
   delivered_at?: string | null;
   canPack: boolean;
@@ -44,6 +53,8 @@ type FulfillmentOrder = {
   status: string;
   demo: boolean;
   currency: string;
+  total: number;
+  customer?: ShippingCustomer;
   payable_total?: number | null;
   payment_method?: string | null;
   payment_status?: string | null;
@@ -79,6 +90,7 @@ const shippingFilters = [
   { value: "fiscal", label: "Za fiskalizaciju" },
   { value: "dispatch", label: "Za adresnicu i predaju" },
   { value: "sent", label: "Poslato" },
+  { value: "returned", label: "Vraćeno od kurira" },
 ] as const;
 
 export type ShippingFilter = typeof shippingFilters[number]["value"];
@@ -95,6 +107,7 @@ export function filterShippingOrders<T extends FulfillmentOrder>(orders: readonl
     const stage = order.fulfillment?.stage;
     if (!stage || order.demo || order.status === "cancelled") return false;
     if (filter === "sent") return stage === "shipped" || stage === "delivered";
+    if (filter === "returned") return stage === "returned";
     if (order.status === "completed") return false;
     if (filter === "goods") return stage === "awaiting_goods";
     if (filter === "packing") return stage === "ready_to_pack";
@@ -155,7 +168,162 @@ function Milestones({ order, fulfillment }: { order: FulfillmentOrder; fulfillme
   );
 }
 
-export default function OrderFulfillment({ order, automation, busy, locked, error, onStage, onManual, onRetry }: {
+export type ShipmentSubmission = {
+  provider: string;
+  shipmentNumber: string;
+  weightGrams: number | null;
+};
+
+function providerCode(value: string) {
+  const trimmed = value.trim();
+  return /^post[ _-]express$/i.test(trimmed) ? "post_express" : trimmed;
+}
+
+function providerName(value?: string | null) {
+  return value && providerCode(value) === "post_express" ? "Post Express" : value || "Post Express";
+}
+
+function prepareDispatch(order: FulfillmentOrder, provider: string, weightGrams: number | null, shipmentNumber: string | null): DispatchPrintData | null {
+  const { fullName, address, postalCode, city, phone } = order.customer ?? {};
+  const payment = paymentInstruction(order);
+  if (!fullName?.trim() || !address?.trim() || !postalCode?.trim() || !city?.trim() || !phone?.trim() ||
+    order.currency !== "RSD" || typeof order.payable_total !== "number" || !Number.isFinite(order.payable_total) ||
+    order.payable_total < 0 || !provider || payment.collect === null) return null;
+  return {
+    reference: order.reference, recipient: fullName.trim(), address: address.trim(), postalCode: postalCode.trim(),
+    city: city.trim(), phone: phone.trim(), paymentMethod: paymentMethodName(order.payment_method),
+    collect: payment.collect, provider: providerName(provider), weightGrams, shipmentNumber,
+  };
+}
+
+function CopyText({ value, label, disabled = false }: { value: string; label: string; disabled?: boolean }) {
+  const [feedback, setFeedback] = useState<"copied" | "fallback" | null>(null);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setFeedback("copied");
+    } catch {
+      setFeedback("fallback");
+    }
+  }
+  return (
+    <div className="order-fulfillment-copy">
+      <button type="button" className="button button-light" disabled={disabled} onClick={() => void copy()}>
+        <Clipboard size={15} aria-hidden="true" /> {label}
+      </button>
+      {feedback === "copied" && <small role="status">Kopirano.</small>}
+      {feedback === "fallback" && (
+        <label className="order-fulfillment-copy-fallback">
+          Označite i kopirajte tekst
+          <textarea className="field" readOnly value={value} onFocus={(event) => event.currentTarget.select()} />
+        </label>
+      )}
+    </div>
+  );
+}
+
+function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onShipment, onPrintDispatch }: {
+  order: FulfillmentOrder;
+  fulfillment: OrderFulfillmentState;
+  allowPreparation: boolean;
+  locked: boolean;
+  onShipment: (shipment: ShipmentSubmission) => Promise<boolean>;
+  onPrintDispatch: (data: DispatchPrintData) => void;
+}) {
+  const titleId = useId();
+  const canRecord = fulfillment.canRecordShipment === true;
+  const [editing, setEditing] = useState(!fulfillment.shipment_number);
+  const [provider, setProvider] = useState(providerName(fulfillment.shipment_provider));
+  const [weight, setWeight] = useState(fulfillment.shipment_weight_grams?.toString() ?? "");
+  const [tracking, setTracking] = useState(fulfillment.shipment_number ?? "");
+  const normalizedProvider = providerCode(provider);
+  const enteredWeight = weight.trim() ? Number(weight) : null;
+  const validWeight = enteredWeight === null ||
+    (/^\d{1,7}$/.test(weight.trim()) && Number.isInteger(enteredWeight) && enteredWeight >= 1 && enteredWeight <= 1_000_000);
+  const validProvider = normalizedProvider.length > 0 && normalizedProvider.length <= 60 &&
+    !/[\u0000-\u001F\u007F-\u009F]/.test(normalizedProvider);
+  const enteredTracking = tracking.trim();
+  const validTracking = /^[A-Za-z0-9][A-Za-z0-9./_-]{2,59}$/.test(enteredTracking);
+  const savedTracking = fulfillment.shipment_number &&
+    normalizedProvider.toLowerCase() === providerCode(fulfillment.shipment_provider ?? "").toLowerCase() &&
+    enteredTracking.toUpperCase() === fulfillment.shipment_number.toUpperCase() ? fulfillment.shipment_number : null;
+  const dispatch = allowPreparation && validProvider && validWeight
+    ? prepareDispatch(order, normalizedProvider, enteredWeight, savedTracking) : null;
+  const editingForm = canRecord && editing;
+  const clipboardText = dispatch
+    ? ["Nalog za slanje — MOBITOK", ...dispatchRows(dispatch).map(([label, value]) => label + ": " + value)].join("\n")
+    : "";
+
+  if (!allowPreparation && !canRecord) return null;
+  return (
+    <section className="order-shipment-preparation" aria-labelledby={titleId}>
+      <h5 id={titleId}>{allowPreparation ? "Nalog za slanje" : "Naknadna evidencija pošiljke"}</h5>
+      {allowPreparation && (
+        <>
+          <p className="order-fulfillment-note">Podaci za unos u portal kurira. Izradite zvaničnu adresnicu kod izabrane službe.</p>
+          {dispatch ? (
+            <dl className="order-shipment-preview">
+              {dispatchRows(dispatch).filter(([label]) => ["Primalac", "Ulica i broj", "Poštanski broj", "Mesto", "Telefon", "Otkupnina"].includes(label))
+                .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+            </dl>
+          ) : <p className="order-fulfillment-warning" role="status">Za pripremu naloga proverite adresu, telefon, plaćanje, iznos porudžbine i unete podatke pošiljke.</p>}
+        </>
+      )}
+      {editingForm ? (
+        <form className="order-shipment-form" onSubmit={async (event) => {
+          event.preventDefault();
+          if (locked || !validProvider || !validWeight || !validTracking) return;
+          if (await onShipment({ provider: normalizedProvider, shipmentNumber: enteredTracking.toUpperCase(), weightGrams: enteredWeight })) setEditing(false);
+        }}>
+          <div className="order-shipment-fields">
+            <label>Kurirska služba
+              <input className="field" type="text" maxLength={60} required value={provider} onChange={(event) => setProvider(event.target.value)}
+                aria-invalid={!validProvider} disabled={locked} />
+            </label>
+            <label>Masa paketa (g, opciono)
+              <input className="field" inputMode="numeric" maxLength={7} pattern="[0-9]{1,7}" value={weight}
+                onChange={(event) => setWeight(event.target.value)} aria-invalid={!validWeight} disabled={locked} placeholder="npr. 250" />
+            </label>
+          </div>
+          {!validWeight && <small className="order-fulfillment-warning">Upišite ceo broj grama od 1 do 1.000.000 ili ostavite polje prazno.</small>}
+          {allowPreparation && dispatch && (
+            <div className="order-shipment-actions">
+              <CopyText key={clipboardText} value={clipboardText} label="Kopiraj podatke za kurira" disabled={locked} />
+              <PrintButton label="Štampaj podatke za kurira" disabled={locked} onClick={() => onPrintDispatch(dispatch)} />
+            </div>
+          )}
+          <label>Broj pošiljke sa adresnice
+            <input className="field" type="text" required maxLength={60} value={tracking}
+              onChange={(event) => setTracking(event.target.value)} aria-invalid={Boolean(enteredTracking) && !validTracking}
+              disabled={locked} autoCapitalize="characters" spellCheck={false} placeholder="Broj koji je dodelio kurir" />
+          </label>
+          {enteredTracking && !validTracking && <small className="order-fulfillment-warning">Broj pošiljke mora početi slovom ili cifrom i imati 3–60 dozvoljenih znakova (slova, cifre, . / _ -).</small>}
+          <div className="order-shipment-actions">
+            <button type="submit" className="button button-dark" disabled={locked || !validProvider || !validWeight || !validTracking}>Sačuvaj broj pošiljke</button>
+            {fulfillment.shipment_number && <button type="button" className="button button-light" disabled={locked} onClick={() => {
+              setProvider(providerName(fulfillment.shipment_provider)); setWeight(fulfillment.shipment_weight_grams?.toString() ?? "");
+              setTracking(fulfillment.shipment_number ?? ""); setEditing(false);
+            }}>Odustani</button>}
+          </div>
+        </form>
+      ) : (
+        <div className="order-shipment-actions">
+          {allowPreparation && dispatch && (
+            <>
+              <CopyText key={clipboardText} value={clipboardText} label="Kopiraj podatke za kurira" disabled={locked} />
+              <PrintButton label="Štampaj podatke za kurira" disabled={locked} onClick={() => onPrintDispatch(dispatch)} />
+            </>
+          )}
+          {canRecord && <button type="button" className="button button-light" disabled={locked} onClick={() => setEditing(true)}>
+            Izmeni podatke pošiljke
+          </button>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function OrderFulfillment({ order, automation, busy, locked, error, onStage, onManual, onRetry, onShipment, onShipmentReturn, onPrintDispatch }: {
   order: FulfillmentOrder;
   automation?: CalculusAutomation;
   busy: boolean;
@@ -164,11 +332,16 @@ export default function OrderFulfillment({ order, automation, busy, locked, erro
   onStage: (stage: FulfillmentStageAction) => void;
   onManual: (note: string) => Promise<boolean>;
   onRetry: () => void;
+  onShipment: (shipment: ShipmentSubmission) => Promise<boolean>;
+  onShipmentReturn: (note: string) => Promise<boolean>;
+  onPrintDispatch: (data: DispatchPrintData) => void;
 }) {
   const titleId = useId();
   const [manual, setManual] = useState(false);
   const [note, setNote] = useState("");
   const [copyFeedback, setCopyFeedback] = useState("");
+  const [returnForm, setReturnForm] = useState(false);
+  const [returnNote, setReturnNote] = useState("");
   const fulfillment = order.fulfillment;
   if (!fulfillment || order.demo) return null;
   const fiscalized = fiscalEvidence(order);
@@ -187,6 +360,16 @@ export default function OrderFulfillment({ order, automation, busy, locked, erro
     !["posted", "manual"].includes(fulfillment.otp_state);
   const shipping = active && ["packed", "fiscalized", "label_created"].includes(fulfillment.stage);
   const waitingForManualLabel = shipping && !fulfillment.shipment_number;
+  const allowShipmentPreparation = shipping && fiscalized && (fulfillment.canShip || fulfillment.canRecordShipment === true);
+  const canEnterShipment = fulfillment.canRecordShipment === true;
+  const canReturnShipment = fulfillment.stage === "shipped" && fulfillment.canReturnShipment === true;
+  const preparedReturnNote = returnNote.replace(/\s+/g, " ").trim();
+  const validReturnNote = preparedReturnNote.length >= 3 && preparedReturnNote.length <= 500 &&
+    !/[\u0000-\u001F\u007F-\u009F]/.test(preparedReturnNote);
+  const notice = fulfillment.shipment_number && fulfillment.shipment_provider && fulfillment.shipped_at &&
+    ["shipped", "delivered"].includes(fulfillment.stage)
+    ? `Poštovani, porudžbina ${order.reference} je predata kurirskoj službi ${providerName(fulfillment.shipment_provider)}. Broj pošiljke: ${fulfillment.shipment_number}. Hvala na kupovini! MOBITOK.`
+    : null;
   async function copyForCashier() {
     if (!currentDocument) return;
     try {
@@ -217,7 +400,10 @@ export default function OrderFulfillment({ order, automation, busy, locked, erro
           <strong data-testid="fulfillment-otp-state">{otpLabel[fulfillment.otp_state]}</strong>
           {fulfillment.otp_document_number && <small>{fulfillment.otp_document_number}</small>}
         </div>
-        {fulfillment.shipment_number && <div><span>Broj pošiljke</span><strong>{fulfillment.shipment_number}</strong></div>}
+        {fulfillment.shipment_number && <div><span>Broj pošiljke</span><strong>{fulfillment.shipment_number}</strong>
+          {fulfillment.shipment_provider && <small>{providerName(fulfillment.shipment_provider)}</small>}
+          {fulfillment.shipment_weight_grams != null && <small>Masa paketa {fulfillment.shipment_weight_grams} g</small>}
+        </div>}
       </div>
       {fiscalNumber && !fiscalized && (
         <p className="order-fulfillment-warning"><CircleAlert size={16} aria-hidden="true" /> Fiskalni račun pripada drugom dokumentu. Proverite trenutno povezanu fakturu.</p>
@@ -288,9 +474,15 @@ export default function OrderFulfillment({ order, automation, busy, locked, erro
           {copyFeedback && <p aria-live="polite">{copyFeedback}</p>}
         </div>
       )}
+      {(allowShipmentPreparation || canEnterShipment) && (
+        <ShipmentPreparation key={JSON.stringify([fulfillment.shipment_provider, fulfillment.shipment_number, fulfillment.shipment_weight_grams])}
+          order={order} fulfillment={fulfillment} allowPreparation={allowShipmentPreparation}
+          locked={locked} onShipment={onShipment} onPrintDispatch={onPrintDispatch} />
+      )}
+      {notice && <CopyText key={notice} value={notice} label="Kopiraj poruku kupcu o slanju" disabled={locked} />}
       {shipping && fiscalized && (
         <div className="order-fulfillment-dispatch">
-          {waitingForManualLabel && <p className="order-fulfillment-note">Pripremite adresnicu u Post Express-u pre predaje paketa.</p>}
+          {waitingForManualLabel && <p className="order-fulfillment-note">Pripremite adresnicu u Post Express-u ili kod izabrane kurirske službe pre predaje paketa.</p>}
           {!fulfillment.canShip && (
             <p className="order-fulfillment-warning">Predaja čeka potvrdu prijema robe, fiskalnog računa i uslova plaćanja.</p>
           )}
@@ -302,6 +494,40 @@ export default function OrderFulfillment({ order, automation, busy, locked, erro
         <button type="button" className="button button-dark order-fulfillment-primary" disabled={locked} onClick={() => onStage("delivered")}>
           <CheckCircle2 size={16} aria-hidden="true" /> Isporučeno
         </button>
+      )}
+      {canReturnShipment && !returnForm && (
+        <button type="button" className="button button-light order-fulfillment-secondary" disabled={locked} onClick={() => setReturnForm(true)}>
+          Kurir vratio paket
+        </button>
+      )}
+      {canReturnShipment && returnForm && (
+        <form className="order-fulfillment-manual" onSubmit={async (event) => {
+          event.preventDefault();
+          if (locked || !validReturnNote) return;
+          if (await onShipmentReturn(preparedReturnNote)) { setReturnNote(""); setReturnForm(false); }
+        }}>
+          <p className="order-fulfillment-note">Potvrdite kada je kurir zaista vratio paket. Naplata, status porudžbine i prijem robe ostaju za posebnu obradu.</p>
+          <label>Napomena o vraćenom paketu
+            <textarea className="field" required minLength={3} maxLength={500} value={returnNote}
+              aria-invalid={Boolean(returnNote.trim()) && !validReturnNote} onChange={(event) => setReturnNote(event.target.value)} disabled={locked} placeholder="Potvrđeni datum, razlog ili podatak sa evidencije kurira." />
+          </label>
+          <div>
+            <button type="submit" className="button button-dark" disabled={locked || !validReturnNote}>Potvrdi povrat paketa</button>
+            <button type="button" className="button button-light" disabled={locked} onClick={() => { setReturnNote(""); setReturnForm(false); }}>Odustani</button>
+          </div>
+        </form>
+      )}
+      {fulfillment.stage === "returned" && (
+        <section className="order-fulfillment-checklist" aria-label="Obrada vraćenog paketa">
+          <h5>Obrada vraćenog paketa</h5>
+          {fulfillment.shipment_returned_at && <p>Povrat evidentiran {orderDateTime(fulfillment.shipment_returned_at)}</p>}
+          {fulfillment.shipment_return_note && <p><strong>Napomena:</strong> {fulfillment.shipment_return_note}</p>}
+          <ol>
+            <li>Proverite fizički prijem i stanje vraćene robe.</li>
+            <li>Uskladite otpremnicu i stanje magacina u Calculusu po uputstvu knjigovođe.</li>
+            <li>Proverite naplatu i eventualni storno ili povraćaj novca sa knjigovođom.</li>
+          </ol>
+        </section>
       )}
       {busy && <p className="order-fulfillment-note" role="status"><LoaderCircle size={15} className="account-spin" aria-hidden="true" /> Čuvanje evidencije…</p>}
       {error && <p className="order-fulfillment-warning" role="alert"><CircleAlert size={16} aria-hidden="true" />{error}</p>}

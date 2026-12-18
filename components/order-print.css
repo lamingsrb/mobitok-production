@@ -318,3 +318,16 @@
   margin-top: 10mm;
   font-size: 9.5pt;
 }
+
+.order-print-dispatch-note { margin-bottom: 5mm !important; }
+.order-print-dispatch-fields { margin: 0; }
+.order-print-dispatch-fields > div {
+  display: grid;
+  grid-template-columns: 45mm minmax(0, 1fr);
+  gap: 5mm;
+  padding: 2.5mm 0;
+  border-bottom: 1px solid #bbb;
+  break-inside: avoid;
+}
+.order-print-dispatch-fields dt { font-weight: 600; }
+.order-print-dispatch-fields dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }

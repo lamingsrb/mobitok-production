@@ -41,7 +41,7 @@ import { getClient } from "@/lib/supabase-browser";
 import { requestWithDeadline } from "@/lib/request-deadline";
 import { configuredSupabaseUrl } from "@/lib/supabase-config";
 import type { PaymentMethod, PaymentStatus } from "@/lib/payment-types";
-import { calculusOrderCsv, filterCalculusOrders } from "@/lib/calculus-order-report";
+import { calculusOrderCsv, codDueCsv, filterCalculusOrders, type CodDueRow } from "@/lib/calculus-order-report";
 import { ispravnaTabelaMarze, prikazIznosa, type MarginTier } from "@/lib/pricing";
 import { useStore } from "./store-context";
 import { AccountOrderCancel } from "./customer-order-cancel";
@@ -348,10 +348,12 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const [calculusSetupError, setCalculusSetupError] = useState("");
   const [calculusFilter, setCalculusFilter] = useState<CalculusOrderFilter>("all");
   const [shippingFilter, setShippingFilter] = useState<ShippingFilter>("all");
+  const [codReportBusy, setCodReportBusy] = useState(false);
+  const [codReportResult, setCodReportResult] = useState<{ error: boolean; text: string } | null>(null);
   const [fulfillmentError, setFulfillmentError] = useState<{ orderId: string; message: string } | null>(null);
   // Otvoreni redovi porudžbina; red iz linka (?porudzbina=) je otvoren dok ga admin ne zatvori.
   const [openOrders, setOpenOrders] = useState<Record<string, boolean>>({});
-  const { printOrders, view: printView } = useOrderPrint();
+  const { printOrders, printDispatch, view: printView } = useOrderPrint();
   const [settingsStatus, setSettingsStatus] = useState<{ error: boolean; text: string } | null>(null);
   const activeUserId = useRef<string | null>(null);
   const requestId = useRef(0);
@@ -1046,6 +1048,8 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
 
   async function changeOrderFulfillment(orderId: string, body:
     { action: "stage"; orderId: string; version: number; stage: FulfillmentStageAction } |
+    { action: "shipment"; orderId: string; version: number; provider: string; shipmentNumber: string; weightGrams: number | null } |
+    { action: "shipment_return"; orderId: string; version: number; note: string } |
     { action: "manual" | "retry"; kind: "otp"; targetId: string; note?: string }
   ): Promise<boolean> {
     const actor = activeUserId.current;
@@ -1061,17 +1065,17 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       if (actor !== activeUserId.current) return false;
       requestId.current += 1;
       setDataBusy(false);
-      if (body.action === "stage" && result.stage && typeof result.version === "number") {
+      if ((body.action === "stage" || body.action === "shipment" || body.action === "shipment_return") && result.stage && typeof result.version === "number") {
         // The RPC returns the committed row. Eligibility is re-read with the list.
         setAdmin((previous) => previous ? {
           ...previous,
           orders: previous.orders.map((order) => order.id === orderId && order.fulfillment ? {
             ...order,
             fulfillment: { ...order.fulfillment, ...result,
-              canPack: false, canShip: false, canDeliver: false, canManual: false, canRetry: false },
+              canPack: false, canShip: false, canDeliver: false, canManual: false, canRetry: false, canRecordShipment: false, canReturnShipment: false },
           } : order),
         } : previous);
-      } else if (body.action !== "stage") {
+      } else if (body.action === "manual" || body.action === "retry") {
         setAdmin((previous) => previous ? {
           ...previous,
           orders: previous.orders.map((order) => order.id === orderId && order.fulfillment ? {
@@ -1109,18 +1113,42 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   function setAllOrdersOpen(open: boolean) {
     setOpenOrders(Object.fromEntries(visibleAdminOrders.map((order) => [order.id, open])));
   }
-  function downloadCalculusOrders() {
-    if (!downloadableOrders) return;
-    const csv = new Blob([calculusOrderCsv(visibleAdminOrders)], { type: "text/csv;charset=utf-8" });
+  function downloadAdminCsv(label: string, content: string) {
+    const csv = new Blob([content], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(csv);
     const link = document.createElement("a");
     const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Belgrade" }).format();
     link.href = url;
-    link.download = `MOBITOK-Calculus-${date}.csv`;
+    link.download = `MOBITOK-${label}-${date}.csv`;
     document.body.append(link);
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function downloadCalculusOrders() {
+    if (downloadableOrders) downloadAdminCsv("Calculus", calculusOrderCsv(visibleAdminOrders));
+  }
+  async function downloadCodDue() {
+    const actor = activeUserId.current;
+    if (!actor || codReportBusy) return;
+    setCodReportBusy(true);
+    setCodReportResult(null);
+    try {
+      const rows = await api<CodDueRow[]>("/api/admin/fulfillment?view=cod_due");
+      if (actor !== activeUserId.current) return;
+      if (!Array.isArray(rows)) throw new Error("Pregled otkupnina trenutno nije dostupan.");
+      if (rows.length) {
+        downloadAdminCsv("Otkupnine", codDueCsv(rows));
+        setCodReportResult({ error: false, text: `Preuzeto: ${rows.length} porudžbina za usklađivanje.` });
+      } else {
+        setCodReportResult({ error: false, text: "Nema otvorenih otkupnina za usklađivanje." });
+      }
+    } catch (error) {
+      if (actor !== activeUserId.current) return;
+      setCodReportResult({ error: true, text: error instanceof Error ? error.message : "Pregled otkupnina nije dostupan." });
+    } finally {
+      setCodReportBusy(false);
+    }
   }
 
   const displayName =
@@ -2146,7 +2174,17 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       refreshing={dataBusy}
                     />
                     {(admin.calculusAutomation || admin.orders.some((order) => order.fulfillment)) && (
-                      <ShippingOrderFilter orders={calculusFilteredOrders} filter={shippingFilter} onFilter={setShippingFilter} />
+                      <>
+                        <ShippingOrderFilter orders={calculusFilteredOrders} filter={shippingFilter} onFilter={setShippingFilter} />
+                        <div className="order-cod-report">
+                          <button className="button button-light" type="button" disabled={codReportBusy} onClick={() => void downloadCodDue()}>
+                            {codReportBusy ? <LoaderCircle className="account-spin" size={16} aria-hidden="true" /> : <FileCheck2 size={16} aria-hidden="true" />}
+                            Preuzmi otkupnine za usklađivanje
+                          </button>
+                          <small>Pregled svih predatih ili isporučenih porudžbina sa još neevidentiranom otkupninom.</small>
+                          {codReportResult && <p role={codReportResult.error ? "alert" : "status"}>{codReportResult.text}</p>}
+                        </div>
+                      </>
                     )}
                     {visibleAdminOrders.length > 0 && (
                       <div className="admin-orders-print-bar">
@@ -2202,6 +2240,13 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                             error={fulfillmentError?.orderId === order.id ? fulfillmentError.message : undefined}
                             onStage={(stage) => void changeOrderFulfillment(order.id, {
                               action: "stage", orderId: order.id, version: order.fulfillment!.version, stage,
+                            })}
+                            onPrintDispatch={printDispatch}
+                            onShipment={(shipment) => changeOrderFulfillment(order.id, {
+                              action: "shipment", orderId: order.id, version: order.fulfillment!.version, ...shipment,
+                            })}
+                            onShipmentReturn={(note) => changeOrderFulfillment(order.id, {
+                              action: "shipment_return", orderId: order.id, version: order.fulfillment!.version, note,
                             })}
                             onManual={(note) => changeOrderFulfillment(order.id, { action: "manual", kind: "otp", targetId: order.id, note })}
                             onRetry={() => void changeOrderFulfillment(order.id, { action: "retry", kind: "otp", targetId: order.id })}

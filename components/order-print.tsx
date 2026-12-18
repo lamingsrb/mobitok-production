@@ -48,6 +48,36 @@ export type PrintOrder = {
 };
 type PrintMode = "sheet" | "list";
 
+export type DispatchPrintData = {
+  reference: string;
+  recipient: string;
+  address: string;
+  postalCode: string;
+  city: string;
+  phone: string;
+  paymentMethod: string;
+  collect: number;
+  provider: string;
+  weightGrams: number | null;
+  shipmentNumber: string | null;
+};
+
+export function dispatchRows(data: DispatchPrintData): [string, string][] {
+  return [
+    ["Porudžbina", data.reference],
+    ["Kurirska služba", data.provider],
+    ["Primalac", data.recipient],
+    ["Ulica i broj", data.address],
+    ["Poštanski broj", data.postalCode],
+    ["Mesto", data.city],
+    ["Telefon", data.phone],
+    ["Način plaćanja", data.paymentMethod],
+    ["Otkupnina", rsd(data.collect)],
+    ...(data.weightGrams === null ? [] : [["Masa paketa", data.weightGrams + " g"] as [string, string]]),
+    ...(data.shipmentNumber ? [["Broj pošiljke", data.shipmentNumber] as [string, string]] : []),
+  ];
+}
+
 const known = (value: number | null | undefined): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
 export const rsd = (value: number) => `${prikazIznosa(value)} RSD`;
@@ -80,23 +110,27 @@ export function orderAmountDue(order: PrintOrder) {
  * Šta kurir naplaćuje: ceo iznos kod pouzeća, ništa kad je plaćanje potvrđeno.
  * Uplata karticom ili QR kodom koja još nije potvrđena znači da paket ne sme da ode.
  */
-export function paymentInstruction(order: PrintOrder): {
+export function paymentInstruction(order: Pick<PrintOrder, "payment_method" | "payment_status" | "payable_total" | "total" | "demo">): {
   label: string;
   short: string;
   collect: number | null;
   tone: "collect" | "settled" | "hold";
 } {
-  const method = order.payment_method || "cod";
-  const status = order.payment_status || "unpaid";
-  if (["refunded", "refund_pending"].includes(status))
+  const method = order.payment_method || (order.demo ? "cod" : null);
+  const status = order.payment_status || (order.demo ? "unpaid" : null);
+  if (status && ["refunded", "refund_pending"].includes(status))
     return { label: "Povraćaj novca — ne slati", short: "povraćaj", collect: null, tone: "hold" };
-  if (status === "paid")
+  if (status === "paid" && method && Object.hasOwn(methodNames, method))
     return { label: `Plaćeno ${method === "cod" ? "" : `(${paymentMethodName(method).toLowerCase()}) `}— ne naplaćivati`, short: "plaćeno", collect: 0, tone: "settled" };
-  if (method === "cod")
-    return { label: "Naplatiti pri preuzimanju", short: "naplata pri preuzimanju", collect: orderAmountDue(order), tone: "collect" };
-  if (status === "authorized")
-    return { label: "Sredstva rezervisana karticom — kurir ne naplaćuje", short: "rezervisano", collect: 0, tone: "settled" };
-  return { label: `${paymentMethodName(method)} — uplata još nije potvrđena, ne slati`, short: "čeka uplatu", collect: null, tone: "hold" };
+  if (method === "cod" && status === "unpaid") {
+    const collect = known(order.payable_total) ? order.payable_total : order.demo && known(order.total) ? order.total : null;
+    if (collect !== null)
+      return { label: "Naplatiti pri preuzimanju", short: "naplata pri preuzimanju", collect, tone: "collect" };
+    return { label: "Otkupnina nije potvrđena — ne slati", short: "čeka iznos", collect: null, tone: "hold" };
+  }
+  if (method === "card" && status === "authorized")
+    return { label: "Sredstva rezervisana karticom — sačekati potvrdu naplate", short: "rezervisano", collect: null, tone: "hold" };
+  return { label: `${method ? paymentMethodName(method) : "Plaćanje"} — uplata još nije potvrđena, ne slati`, short: "čeka uplatu", collect: null, tone: "hold" };
 }
 
 export function supplierName(item: Pick<PrintOrderItem, "supplier" | "supplier_label">) {
@@ -149,7 +183,7 @@ export function ShippingDetails({ order, title = "Kupac i isporuka" }: { order: 
       <div className={`order-ship-pay is-${payment.tone}`} data-testid="shipping-payment">
         <span>{paymentMethodName(order.payment_method)}</span>
         <small>{payment.label}</small>
-        <strong>{rsd(payment.collect ?? orderAmountDue(order))}</strong>
+        <strong>{payment.collect === null ? "NE SLATI" : rsd(payment.collect)}</strong>
         {known(order.delivery_fee_snapshot) && (
           <small>{order.delivery_fee_snapshot > 0 ? `Uključena dostava ${rsd(order.delivery_fee_snapshot)}` : "Dostava bez naplate"}</small>
         )}
@@ -174,7 +208,7 @@ export function OrderTotals({ order, className = "order-print-totals" }: { order
         <div><dt>Popust {prikazIznosa(order.discount_percent!)}%</dt><dd>−{rsd(totals.discount)}</dd></div>
       )}
       <div><dt>Dostava</dt><dd>{totals.delivery === null ? "nije zabeležena" : rsd(totals.delivery)}</dd></div>
-      <div className="is-total"><dt>Ukupno</dt><dd>{rsd(totals.due)}</dd></div>
+      <div className="is-total"><dt>Ukupno</dt><dd>{known(order.payable_total) || order.demo ? rsd(totals.due) : "Nije potvrđeno"}</dd></div>
     </dl>
   );
 }
@@ -244,6 +278,23 @@ function Sheet({ order, printedAt }: { order: PrintOrder; printedAt: Date }) {
         <span>Spakovao: ____________________</span>
         <span>Predato kuriru: ____________________</span>
       </footer>
+    </article>
+  );
+}
+
+function DispatchSheet({ data, printedAt }: { data: DispatchPrintData; printedAt: Date }) {
+  return (
+    <article className="order-print-sheet order-print-dispatch" data-reference={data.reference}>
+      <header className="order-print-header">
+        <div><b className="order-print-brand">MOBITOK</b><span>Nalog za slanje</span></div>
+        <div className="order-print-ref"><strong>{data.reference}</strong><span>Odštampano {orderDateTime(printedAt)}</span></div>
+      </header>
+      <p className="order-print-dispatch-note">Pripremni podaci za unos u portal kurirske službe i izradu njihove adresnice.</p>
+      <dl className="order-print-dispatch-fields">
+        {dispatchRows(data).map(([label, value]) => (
+          <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+        ))}
+      </dl>
     </article>
   );
 }
@@ -324,7 +375,10 @@ function List({ orders, printedAt }: { orders: PrintOrder[]; printedAt: Date }) 
  * Obična štampa strane (Ctrl+P) ostaje nepromenjena.
  */
 export function useOrderPrint() {
-  const [job, setJob] = useState<{ orders: PrintOrder[]; mode: PrintMode; at: Date } | null>(null);
+  const [job, setJob] = useState<
+    { kind: "orders"; orders: PrintOrder[]; mode: PrintMode; at: Date } |
+    { kind: "dispatch"; data: DispatchPrintData; at: Date } | null
+  >(null);
   useEffect(() => {
     if (!job) return;
     const root = document.documentElement;
@@ -342,19 +396,24 @@ export function useOrderPrint() {
     };
   }, [job]);
   const printOrders = useCallback((orders: PrintOrder[], mode: PrintMode = "sheet") => {
-    if (orders.length) setJob({ orders, mode, at: new Date() });
+    if (orders.length) setJob({ kind: "orders", orders, mode, at: new Date() });
+  }, []);
+  const printDispatch = useCallback((data: DispatchPrintData) => {
+    setJob({ kind: "dispatch", data, at: new Date() });
   }, []);
   const view = job
     ? createPortal(
-        <div className="mh-print-root" data-testid="order-print" data-mode={job.mode}>
-          {job.mode === "list"
-            ? <List orders={job.orders} printedAt={job.at} />
-            : job.orders.map((order) => <Sheet key={order.reference} order={order} printedAt={job.at} />)}
+        <div className="mh-print-root" data-testid="order-print" data-mode={job.kind === "dispatch" ? "dispatch" : job.mode}>
+          {job.kind === "dispatch"
+            ? <DispatchSheet data={job.data} printedAt={job.at} />
+            : job.mode === "list"
+              ? <List orders={job.orders} printedAt={job.at} />
+              : job.orders.map((order) => <Sheet key={order.reference} order={order} printedAt={job.at} />)}
         </div>,
         document.body,
       )
     : null;
-  return { printOrders, view };
+  return { printOrders, printDispatch, view };
 }
 
 export function PrintButton({ onClick, label = "Štampaj nalog za slanje", className = "button button-light", disabled = false }: {

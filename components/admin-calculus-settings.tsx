@@ -580,7 +580,7 @@ function AutomationControls({ enabled, automation, saving, blocked, onSave }: {
   const locked = blocked || saving || (!enabled && !savedTracking);
   const unavailable = [
     { name: "Prijem robe i UKM", checked: automation.receiptsEnabled,
-      reason: "Čeka potvrdu Calculusa za ulaznu kalkulaciju i prijemnicu, knjigovođu i testnu firmu." },
+      reason: "Čeka potvrđeni postupak UKM i prijemnice, knjigovođu, bezbednu vezu i probu u testnoj firmi." },
     { name: "Pakovanje i otpremnica", checked: automation.packingEnabled,
       reason: "Čeka potvrdu datuma dokumenata, provere lagera i računovodstvenog postupka." },
     { name: "Detalji isporuke u Calculusu", checked: automation.deliveryDetailsEnabled,
@@ -620,6 +620,45 @@ function AutomationControls({ enabled, automation, saving, blocked, onSave }: {
             <span className="admin-calculus-switch" aria-hidden="true" />
           </label>
         ))}
+      </div>
+    </section>
+  );
+}
+
+function ServiceConnections() {
+  const titleId = useId();
+  return (
+    <section className="admin-calculus-connections" aria-labelledby={titleId}>
+      <h3 id={titleId}>Povezivanje servisa</h3>
+      <div className="admin-calculus-connection-grid">
+        <article>
+          <header>
+            <h4>Post Express (WSP)</h4>
+            <span className="admin-calculus-connection-status">Čeka potvrdu ugovora</span>
+          </header>
+          <p>Priprema i ručna evidencija pošiljke dostupne su na porudžbini. Za automatsku adresnicu i praćenje potrebno je da Pošta potvrdi:</p>
+          <ul>
+            <li>B2B ugovor, registrovan WSP nalog i testni pristup.</li>
+            <li>Ugovorenu uslugu, način prijema i plaćanje poštarine.</li>
+            <li>Račun, model i poziv na broj za otkupninu, povrat broja pošiljke i štampu nalepnice.</li>
+          </ul>
+          <a href="https://www.posta.rs/wsp-help/uvod/registracija-korisnika.aspx" target="_blank" rel="noreferrer noopener">Uputstvo Pošte za povezivanje <span aria-hidden="true">↗</span></a>
+        </article>
+        <article>
+          <header>
+            <h4>SEF – ulazne fakture</h4>
+            <span className="admin-calculus-connection-status">Čeka dogovor</span>
+          </header>
+          <p>Prvo je potrebna potvrda da li ulazne e-fakture preuzima Calculus. Za direktno poređenje faktura i prijema potrebno je odobrenje knjigovođe i API pristup.</p>
+          <a href="https://efaktura.gov.rs/tekst/382/uputstvo-za-povezivanje-na-sef-putem-api-a.php" target="_blank" rel="noreferrer noopener">Uputstvo SEF-a za povezivanje <span aria-hidden="true">↗</span></a>
+        </article>
+        <article>
+          <header>
+            <h4>Naplata otkupnine</h4>
+            <span className="admin-calculus-connection-status">Čeka podatke za uparivanje</span>
+          </header>
+          <p>U Porudžbinama izaberite „Preuzmi otkupnine za usklađivanje“ za sve poslate i isporučene porudžbine za koje priliv otkupnine još nije evidentiran. Automatska potvrda priliva zahteva bankarski izvod i proverenu vezu između isplate kurira i porudžbine.</p>
+        </article>
       </div>
     </section>
   );
@@ -698,6 +737,7 @@ export function AdminCalculusSettings({ enabled, settings, warehouse, saving, au
         <AutomationControls key={String(settings.automation.fiscalTrackingEnabled)} enabled={enabled}
           automation={settings.automation} saving={automationSaving} blocked={saving} onSave={onSaveFiscalTracking} />
       )}
+      <ServiceConnections />
       {error && <p className="admin-calculus-error" role="alert"><TriangleAlert size={17} aria-hidden="true" />{error}</p>}
       {mappingApi && <ArticleExport api={mappingApi} />}
       {mappingApi && <MappingEditor api={mappingApi} />}
