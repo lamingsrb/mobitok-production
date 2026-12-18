@@ -42,6 +42,9 @@ export const CALCULUS_METHOD_PARAMS = {
   PodaciKomitenta: ["sifra", "naziv", "pib", "ID", "email", "tel", "pf", "uslov"],
   PodaciOrgJed: ["sifra", "naziv", "tip", "ID"],
   SviVezaniDokumentiOperDok: ["iddok"],
+  PodaciStavkiDokumenta: ["iddok"],
+  FormMagDokPoProdDok: ["iddok", "prof"],
+  KnjizenjeOperDok: ["kljuc", "proknjizen", "magknj"],
   PodaciDokumenata: [
     "id", "siftipdok", "prefvrstadok", "broj", "oddatuma", "dodatuma", "komitent", "magacin", "kreator", "valuta", "uslov",
   ],
@@ -61,6 +64,27 @@ const draftSettings = z.object({
   currencyCode: xmlField,
   documentTypes: z.object({ cod: xmlField, card: xmlField, ips_qr: xmlField }),
   delivery: z.object({ code: xmlField, name: xmlField, tax: xmlField }),
+  // These optional confirmations are deliberately absent from the existing FA configuration.
+  // Production enablement requires vendor/accountant approval of the dates and posting workflow.
+  purchase: z.object({
+    documentType: z.literal("UKM"),
+    dateSource: z.enum(["receipt", "invoice"]),
+    draftCalculationConfirmed: z.literal(true),
+    suppliers: z.record(xmlField, z.object({ customerId: calculusId })),
+    taxRates: z.record(xmlField, z.number().min(0).max(100)),
+    formReceiptConfirmed: z.literal(true).optional(),
+    linkedFieldsConfirmed: z.literal(true).optional(),
+    warehousePostingConfirmed: z.literal(true).optional(),
+  }).optional().catch(undefined),
+  packing: z.object({
+    // The vendor must confirm which date FormMagDokPoProdDok uses, without altering the FA.
+    formDateSource: z.enum(["fa", "packing"]),
+    datesConfirmed: z.literal(true),
+    linkedFieldsConfirmed: z.literal(true),
+    warehousePostingConfirmed: z.literal(true),
+    stockProcedureConfirmed: z.literal(true),
+    taxRates: z.record(xmlField, z.number().min(0).max(100)),
+  }).optional().catch(undefined),
 });
 export type CalculusDraftSettings = z.infer<typeof draftSettings>;
 

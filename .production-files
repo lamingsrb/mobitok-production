@@ -139,6 +139,7 @@ lib/request-deadline.ts
 lib/server/bank-transfer-qr.ts
 lib/server/btm-export-legacy.ts
 lib/server/calculus-articles.ts
+lib/server/calculus-fulfillment-writes.ts
 lib/server/calculus-transfer.ts
 lib/server/calculus.ts
 lib/server/catalog-admin.ts

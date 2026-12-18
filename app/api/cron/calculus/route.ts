@@ -3,6 +3,7 @@ import { calculusTransferReady, processCalculusQueue, removeCancelledCalculusDoc
 import { apiError } from "@/lib/server/http";
 import { HttpError } from "@/lib/server/supabase";
 import { processFiscalChecks } from "@/lib/server/fiscal-tracking";
+import { processCalculusFulfillmentJobs } from "@/lib/server/calculus-fulfillment-writes";
 
 export const runtime = "nodejs";
 export const maxDuration = 180;
@@ -20,14 +21,21 @@ export async function GET(request: Request) {
     // Bound recovery work by the function deadline. Alternate cancellation priority
     // so an unusually slow FA queue cannot indefinitely postpone cancellation review.
     const deadline = startedAt + 175_000;
-    const cancellationsFirst = Math.floor(startedAt / 300_000) % 2 === 0;
+    const slot = Math.floor(startedAt / 300_000) % 4;
+    const cancellationsFirst = slot === 0 || slot === 1;
+    let fulfillmentTransfers = 0;
+    // The disabled DB flags make these calls return before any Calculus request.
+    // Dedicated slots preserve opportunities for existing FA and cancellation jobs.
+    if (enabled && (slot === 0 || slot === 2)) {
+      fulfillmentTransfers = await processCalculusFulfillmentJobs(slot === 0 ? "ukm" : "otp", 1, undefined, deadline - 10_000).catch(() => 0);
+    }
     let removed = 0;
-    if (enabled && cancellationsFirst)
+    if (enabled && cancellationsFirst && deadline - Date.now() >= 60_000)
       removed = await removeCancelledCalculusDocuments(1).catch(() => 0);
     const processed = enabled ? await processCalculusQueue(3, deadline) : 0;
     if (enabled && !cancellationsFirst && deadline - Date.now() >= 60_000)
       removed = await removeCancelledCalculusDocuments(1).catch(() => 0);
-    return Response.json({ processed, removed, fiscal }, {
+    return Response.json({ processed, removed, fiscal, fulfillmentTransfers }, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
