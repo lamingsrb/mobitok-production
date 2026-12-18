@@ -5,6 +5,7 @@ app/api/admin/calculus/route.ts
 app/api/admin/catalog-updates/route.ts
 app/api/admin/catalog/route.ts
 app/api/admin/complaints/route.ts
+app/api/admin/fulfillment/route.ts
 app/api/admin/payments/reconcile/route.ts
 app/api/admin/payments/route.ts
 app/api/admin/payments/sandbox/route.ts
@@ -88,6 +89,8 @@ components/margin-tiers-editor.tsx
 components/model-picker.tsx
 components/order-calculus-export.css
 components/order-calculus-export.tsx
+components/order-fulfillment.css
+components/order-fulfillment.tsx
 components/order-print.css
 components/order-print.tsx
 components/payment-method-picker.css
@@ -96,6 +99,8 @@ components/payment-return-panel.css
 components/payment-return-panel.tsx
 components/payment-security-marks.css
 components/payment-security-marks.tsx
+components/procurement-fulfillment.css
+components/procurement-fulfillment.tsx
 components/procurement-panel.css
 components/procurement-panel.tsx
 components/product-card-image.tsx
@@ -152,6 +157,8 @@ lib/server/charger-attributes.ts
 lib/server/compress-supplier-photo.ts
 lib/server/device-extract.ts
 lib/server/device-specs.ts
+lib/server/fiscal-tracking.ts
+lib/server/fulfillment.ts
 lib/server/http.ts
 lib/server/image-request.ts
 lib/server/mail.ts

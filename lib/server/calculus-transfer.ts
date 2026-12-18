@@ -179,6 +179,11 @@ export async function removeCalculusDocument(
     throw new HttpError(409, "Prenos u Calculus je upravo u toku. Pokušajte ponovo za minut.");
   if (!current.document_id)
     throw new HttpError(409, "Prenos nema sačuvan ID dokumenta. Pronađite nacrt u Calculusu po referenci porudžbine i obrišite ga ručno.");
+  const { data: fulfillment, error: fulfillmentError } = await getAdminClient(AbortSignal.timeout(4000))
+    .from("order_fulfillments").select("fiscal_number").eq("order_id", orderId).maybeSingle();
+  if (fulfillmentError) throw new HttpError(503, "Evidencija fiskalizacije nije dostupna. Brisanje nije dozvoljeno.");
+  if (fulfillment?.fiscal_number)
+    throw new HttpError(409, "Dokument ima potvrđen fiskalni račun. Stornirajte ga u Calculusu po uputstvu knjigovođe.");
   const order = await readOrderIdentity(orderId);
   if (reason === "cancelled" && order.status !== "cancelled") throw new HttpError(409, "Porudžbina nije otkazana.");
 
@@ -241,10 +246,10 @@ const queuedOrder = z.object({
   order_id: z.uuid(), actor_id: z.uuid(), lease_token: z.uuid(), attempt_count: z.number().int().positive(),
 });
 
-export async function processCalculusQueue(limit: number) {
+export async function processCalculusQueue(limit: number, deadline = Number.POSITIVE_INFINITY) {
   const config = loadCalculusDraftConfig();
   let processed = 0;
-  while (processed < limit) {
+  while (processed < limit && deadline - Date.now() >= 140_000) {
     const { data, error } = await getAdminClient(AbortSignal.timeout(4000)).rpc("lease_calculus_transfer");
     if (error) throw new HttpError(503, unavailable);
     if (!data) break;

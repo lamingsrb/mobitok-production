@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { prikazIznosa } from "@/lib/pricing";
 import SupplierSourceEditor from "./supplier-source-editor";
+import ProcurementFulfillment from "./procurement-fulfillment";
 import {
   PrintButton,
   ShippingDetails,
@@ -361,6 +362,7 @@ function StageButtons({
 }) {
   const current = stageIndex(group);
   const allowed = group.quickStages ?? [];
+  const realReceiptRecorded = !group.demo && group.items.some((item) => item.received_quantity > 0);
   return (
     <div
       className={`proc-stage-bar is-${size}`}
@@ -370,16 +372,26 @@ function StageButtons({
       {stageOrder.map((stage, index) => {
         const done = index <= current;
         const active = index === current;
+        const receiptEntry = stage === "received" && !group.demo;
+        const canReceive = !["completed", "cancelled"].includes(group.order.status) &&
+          ["ordered", "confirmed", "partially_received"].includes(group.status) &&
+          group.items.some((item) => item.received_quantity < item.quantity) &&
+          !group.warnings.some((warning) => warning.startsWith("Plaćanje"));
+        const issueRecovery = group.status === "issue" && !group.demo;
+        const available = !issueRecovery && (receiptEntry ? canReceive : !realReceiptRecorded && allowed.includes(stage));
         return (
           <button
             key={stage}
             type="button"
             className={`proc-stage${done ? " is-done" : ""}${active ? " is-current" : ""}`}
             aria-pressed={active}
-            disabled={busy || !allowed.includes(stage)}
+            disabled={busy || !available}
             title={
-              allowed.includes(stage)
-                ? undefined
+              available
+                ? receiptEntry ? "Otvori evidenciju prijema robe" : undefined
+                : issueRecovery ? "Najpre označite da je problem rešen."
+                : !receiptEntry && realReceiptRecorded ? "Prijem je evidentiran. Raniji koraci su zaključani."
+                : receiptEntry && group.status === "received" ? "Sva roba je evidentirana kao primljena."
                 : stage !== "reviewed" && group.warnings.some((warning) => warning.startsWith("Plaćanje"))
                   ? "Najpre sačekajte potvrdu plaćanja."
                   : "Ovaj korak trenutno nije dostupan."
@@ -401,7 +413,16 @@ export default function ProcurementPanel({ api }: { api: Api }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [messageWarning, setMessageWarning] = useState(false);
-  const [view, setView] = useState<"queue" | "suppliers">("queue");
+  const [view, setView] = useState<"queue" | "suppliers" | "purchase" | "receipts">("queue");
+  const [receiptFocusId, setReceiptFocusId] = useState<string | null>(null);
+  const [fulfillmentRefresh, setFulfillmentRefresh] = useState(0);
+  const [fulfillmentSaving, setFulfillmentSaving] = useState(false);
+  const clearReceiptFocus = useCallback(() => setReceiptFocusId(null), []);
+  const fulfillmentChanged = useCallback(() => {
+    setOffset(0);
+    setSelectedId(null);
+    setMobileDetail(false);
+  }, []);
   const [orderMode, setOrderMode] = useState<"real" | "demo">("real");
   const [filter, setFilter] = useState("active");
   const [supplier, setSupplier] = useState("all");
@@ -417,6 +438,11 @@ export default function ProcurementPanel({ api }: { api: Api }) {
 
   const load = useCallback(async () => {
     const current = ++requestId.current;
+    if (view === "purchase" || view === "receipts") {
+      setBusy(false);
+      setError("");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -491,6 +517,14 @@ export default function ProcurementPanel({ api }: { api: Api }) {
   // jer briše datum poručivanja ili prijema.
   async function setStage(group: ProcurementGroup, stage: ProcurementStage) {
     if (saving || group.stage === stage) return;
+    if (!group.demo && stage !== "received" && group.items.some((item) => item.received_quantity > 0)) return;
+    if (stage === "received" && !group.demo) {
+      setSelectedId(null);
+      setMobileDetail(false);
+      setReceiptFocusId(group.id);
+      setView("receipts");
+      return;
+    }
     const label = stageLabels[stage];
     if (
       stageOrder.indexOf(stage) < stageIndex(group) &&
@@ -523,6 +557,25 @@ export default function ProcurementPanel({ api }: { api: Api }) {
           ? err.message
           : "Status nije sačuvan. Osvežite podatke i pokušajte ponovo.",
       );
+    } finally {
+      setSaving(null);
+    }
+  }
+  async function resolveIssue(group: ProcurementGroup) {
+    if (saving || group.demo || group.status !== "issue") return;
+    setSaving(group.id);
+    setError("");
+    setMessage("");
+    setMessageWarning(false);
+    try {
+      await api("/api/admin/procurement", {
+        method: "PATCH",
+        body: JSON.stringify({ action: "resolve_issue", id: group.id, version: group.version }),
+      });
+      setMessage("Problem je rešen. Evidentirane količine prijema su sačuvane.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Problem nije označen kao rešen. Osvežite podatke i pokušajte ponovo.");
     } finally {
       setSaving(null);
     }
@@ -562,7 +615,7 @@ export default function ProcurementPanel({ api }: { api: Api }) {
           ? "Demo status je sačuvan. Ništa nije poslato dobavljaču."
           : status === "cancelled"
             ? "Nabavka je otkazana i ostaje u evidenciji pod „Svi statusi“."
-            : "Problem je zabeležen. Kada se reši, izaberite odgovarajući korak.",
+            : "Problem je zabeležen. Kada se reši, izaberite „Problem rešen“.",
       );
       await load();
     } catch (err) {
@@ -756,14 +809,24 @@ export default function ProcurementPanel({ api }: { api: Api }) {
           <button
             type="button"
             aria-pressed={view === "queue"}
+            disabled={fulfillmentSaving}
             onClick={() => setView("queue")}
           >
             <ClipboardList size={17} />
             Radni pregled
           </button>
+          <button type="button" aria-pressed={view === "purchase"} disabled={fulfillmentSaving}
+            onClick={() => setView("purchase")}>
+            <Copy size={17} /> Za poručivanje
+          </button>
+          <button type="button" aria-pressed={view === "receipts"} disabled={fulfillmentSaving}
+            onClick={() => { setReceiptFocusId(null); setView("receipts"); }}>
+            <Package size={17} /> Prijem robe
+          </button>
           <button
             type="button"
             aria-pressed={view === "suppliers"}
+            disabled={fulfillmentSaving}
             onClick={() => setView("suppliers")}
           >
             <Settings2 size={17} />
@@ -773,8 +836,11 @@ export default function ProcurementPanel({ api }: { api: Api }) {
         <button
           type="button"
           className="proc-icon-button"
-          disabled={busy}
-          onClick={() => void load()}
+          disabled={busy || fulfillmentSaving}
+          onClick={() => {
+            if (view === "purchase" || view === "receipts") setFulfillmentRefresh((value) => value + 1);
+            else void load();
+          }}
           aria-label="Osveži pregled nabavke"
         >
           <RefreshCw size={18} className={busy ? "account-spin" : ""} />
@@ -798,7 +864,11 @@ export default function ProcurementPanel({ api }: { api: Api }) {
           <p>{message}</p>
         </div>
       )}
-      {(busy && !data) || (view === "suppliers" && (busy || !supplierStatsReady) && !error) ? (
+      {view === "purchase" || view === "receipts" ? (
+        <ProcurementFulfillment api={api} view={view} refreshVersion={fulfillmentRefresh}
+          focusGroupId={receiptFocusId} onFocusHandled={clearReceiptFocus}
+          onChanged={fulfillmentChanged} onBusyChange={setFulfillmentSaving} />
+      ) : (busy && !data) || (view === "suppliers" && (busy || !supplierStatsReady) && !error) ? (
         <div className="proc-empty" role="status">
           <LoaderCircle size={28} className="account-spin" />
           <h3>Pripremamo pregled nabavke…</h3>
@@ -1025,6 +1095,7 @@ export default function ProcurementPanel({ api }: { api: Api }) {
                     busy={saving !== null}
                     onStage={(target, stage) => void setStage(target, stage)}
                     onSubmit={(event) => void updateGroup(selected, event)}
+                    onResolve={() => void resolveIssue(selected)}
                     onMessage={value => { setMessage(value); setMessageWarning(false); }}
                   />
                 </section>
@@ -1131,6 +1202,7 @@ function GroupDetail({
   busy,
   onStage,
   onSubmit,
+  onResolve,
   onMessage,
 }: {
   group: ProcurementGroup;
@@ -1140,6 +1212,7 @@ function GroupDetail({
   busy: boolean;
   onStage: (group: ProcurementGroup, stage: ProcurementStage) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onResolve: () => void;
   onMessage: (message: string) => void;
 }) {
   const [manualCopy, setManualCopy] = useState(false);
@@ -1191,6 +1264,11 @@ function GroupDetail({
       {!closed && (
         <div className="proc-stage-detail">
           <StageButtons group={group} busy={busy} onStage={onStage} size="detail" />
+          {group.status === "issue" && !group.demo && (
+            <button className="button button-light" type="button" disabled={busy} onClick={onResolve}>
+              <Check size={17} aria-hidden="true" /> Problem rešen
+            </button>
+          )}
           {saving && (
             <span className="proc-stage-saving" role="status">
               <LoaderCircle size={15} className="account-spin" /> Čuvanje…

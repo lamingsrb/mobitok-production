@@ -1,0 +1,51 @@
+.procful { display: grid; gap: 12px; min-width: 0; }
+.procful h3 { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 18px; }
+.procful > p { margin: 0; color: var(--proc-muted); font-size: 13px; }
+.procful-card { display: grid; gap: 12px; min-width: 0; border: 1px solid var(--proc-line); border-radius: 12px; background: #fff; padding: 16px; }
+.procful-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.procful-card-head h4 { margin: 0; font-size: 16px; }
+.procful small, .procful-muted { color: var(--proc-muted); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.procful-selection { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.procful-selection label { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; font-size: 13px; }
+.procful-selection input[type=checkbox] { width: 18px; height: 18px; min-height: 0; padding: 0; }
+.procful-table { min-width: 0; overflow-x: auto; }
+.procful-table table { border-collapse: collapse; width: 100%; font-size: 13px; text-align: left; }
+.procful-table th, .procful-table td { vertical-align: top; padding: 10px 7px; border-bottom: 1px solid var(--proc-line); }
+.procful-table th { color: var(--proc-muted); font-weight: 600; }
+.procful-table td:first-child { min-width: 150px; }
+.procful-table td:nth-child(2), .procful-table td:nth-child(3), .procful-table td:nth-child(4) { white-space: nowrap; }
+.procful-table small, .procful-history-item small { display: block; }
+.procful-table td { overflow-wrap: anywhere; }
+.procful-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.procful-copy { display: grid; gap: 5px; align-items: center; min-width: 0; }
+.procful-order-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.procful-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.procful-field { display: grid; gap: 5px; font-size: 12px; font-weight: 600; min-width: 0; }
+.procful-line { display: grid; gap: 8px; min-width: 0; border: 1px solid var(--proc-line); background: #f8faf7; border-radius: 10px; padding: 12px; }
+.procful-line legend { padding: 0 4px; font-size: 12px; font-weight: 650; }
+.procful-line code { overflow-wrap: anywhere; }
+.procful-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.procful-editor form { display: grid; gap: 14px; }
+.procful-state { color: var(--proc-green); font-weight: 650; font-size: 12px; padding: 5px 8px; border: 1px solid var(--proc-line); background: #edf5e8; border-radius: 8px; }
+.procful-card > p, .procful-warning, .procful-success { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.procful-warning { color: #963e2c; }
+.procful-success { color: #3f6237; }
+.procful-empty { border: 1px solid var(--proc-line); border-radius: 12px; padding: 16px; }
+.procful-history-items summary { cursor: pointer; min-height: 40px; display: list-item; color: var(--proc-green); font-size: 13px; font-weight: 600; }
+.procful-history-item { padding: 8px 0; border-top: 1px solid var(--proc-line); }
+.procful-receipt-groups { display: grid; gap: 8px; }
+.procful-receipt-groups > div { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.procful-receipt-groups > div > span { font-size: 13px; }
+@media (max-width: 760px) {
+  .procful-card { padding: 12px; gap: 10px; }
+  .procful-card-head { align-items: flex-start; }
+  .procful-grid, .procful-lines, .procful-order-form { grid-template-columns: minmax(0, 1fr); }
+  .procful-card .button { min-height: 44px; max-width: 100%; white-space: normal; }
+  .procful-table { max-width: 100%; }
+  .procful-table table, .procful-table tbody { display: block; }
+  .procful-table thead { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .procful-table tr { display: grid; grid-template-columns: minmax(0, 1fr); border-bottom: 1px solid var(--proc-line); padding: 8px 0; }
+  .procful-table td { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 0; white-space: normal !important; text-align: right; }
+  .procful-table td:first-child { display: block; min-width: 0; text-align: left; }
+  .procful-table td[data-label]::before { content: attr(data-label); color: var(--proc-muted); flex: 0 1 48%; text-align: left; }
+}

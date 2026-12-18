@@ -5,12 +5,14 @@ import { ArrowRight, CircleCheck, Clock3, Download, FileCheck2, Info, LoaderCirc
 import { requestWithDeadline } from "@/lib/request-deadline";
 import { SUPPLIER_CATALOGS, type SupplierCatalog } from "@/lib/supplier-source-types";
 import { getClient } from "@/lib/supabase-browser";
+import type { CalculusAutomation } from "./order-fulfillment";
 import "./admin-calculus-settings.css";
 
 export type CalculusTransferSettings = {
   automaticEnabled: boolean;
   counts: { pending: number; review: number; exported: number; cancelledDocuments?: number };
   updatedAt: string | null;
+  automation?: CalculusAutomation;
 };
 
 export type CalculusWarehouse = { id: string; code: string; name: string };
@@ -20,6 +22,8 @@ type Props = {
   settings: CalculusTransferSettings | null;
   warehouse?: CalculusWarehouse | null;
   saving: boolean;
+  automationSaving?: boolean;
+  onSaveFiscalTracking?: (enabled: boolean) => void;
   error?: string;
   onSave: (automaticEnabled: boolean) => void;
   onOpenOrders?: () => void;
@@ -563,7 +567,66 @@ function MappingEditor({ api }: { api: MappingApi }) {
   );
 }
 
-export function AdminCalculusSettings({ enabled, settings, warehouse, saving, error, onSave, onOpenOrders, mappingApi }: Props) {
+function AutomationControls({ enabled, automation, saving, blocked, onSave }: {
+  enabled: boolean;
+  automation: CalculusAutomation;
+  saving: boolean;
+  blocked: boolean;
+  onSave: (enabled: boolean) => void;
+}) {
+  const titleId = useId();
+  const savedTracking = automation.fiscalTrackingEnabled;
+  const [tracking, setTracking] = useState(savedTracking);
+  const locked = blocked || saving || (!enabled && !savedTracking);
+  const unavailable = [
+    { name: "Prijem robe i UKM", checked: automation.receiptsEnabled,
+      reason: "Čeka potvrdu Calculusa za ulaznu kalkulaciju i prijemnicu, knjigovođu i testnu firmu." },
+    { name: "Pakovanje i otpremnica", checked: automation.packingEnabled,
+      reason: "Čeka potvrdu datuma dokumenata, provere lagera i računovodstvenog postupka." },
+    { name: "Detalji isporuke u Calculusu", checked: automation.deliveryDetailsEnabled,
+      reason: "Čeka potvrđeni šifarnik kurirskih službi i pravilo popunjavanja dostave." },
+    { name: "Mejl kupcu o slanju", checked: automation.shipmentEmailEnabled,
+      reason: "Čeka dogovor o dostavi fiskalnog računa i poruci kupcu." },
+  ];
+  return (
+    <section className="admin-calculus-automation" aria-labelledby={titleId}>
+      <h3 id={titleId}>Automatizacija isporuke</h3>
+      <form className="admin-calculus-mode" onSubmit={(event) => {
+        event.preventDefault();
+        if (!locked && tracking !== savedTracking) onSave(tracking);
+      }}>
+        <label className="admin-calculus-toggle">
+          <span>
+            <strong>Praćenje fiskalizacije</strong>
+            <small>Automatski čita broj fiskalnog računa iz Calculusa i prikazuje ga na porudžbini. Fiskalni račun izdaje se u kasi.</small>
+          </span>
+          <input type="checkbox" role="switch" aria-label="Praćenje fiskalizacije" checked={tracking}
+            disabled={locked} onChange={(event) => setTracking(event.target.checked)} />
+          <span className="admin-calculus-switch" aria-hidden="true" />
+        </label>
+        <div className="admin-calculus-actions">
+          <button type="submit" className="button button-dark" disabled={locked || tracking === savedTracking}>
+            {saving && <LoaderCircle size={16} className="account-spin" aria-hidden="true" />}
+            {saving ? "Čuvanje…" : "Sačuvaj praćenje"}
+          </button>
+          <small>{savedTracking ? "Praćenje je uključeno." : "Praćenje je isključeno."}</small>
+        </div>
+      </form>
+      <div className="admin-calculus-mode admin-calculus-unavailable-automation">
+        {unavailable.map(({ name, checked, reason }) => (
+          <label className="admin-calculus-toggle" key={name}>
+            <span><strong>{name}</strong><small>{reason}</small></span>
+            <input type="checkbox" role="switch" aria-label={name} checked={checked} disabled />
+            <span className="admin-calculus-switch" aria-hidden="true" />
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function AdminCalculusSettings({ enabled, settings, warehouse, saving, automationSaving = false,
+  onSaveFiscalTracking, error, onSave, onOpenOrders, mappingApi }: Props) {
   const titleId = useId();
   const status = !enabled
     ? "Čeka aktivaciju"
@@ -628,9 +691,13 @@ export function AdminCalculusSettings({ enabled, settings, warehouse, saving, er
         key={String(settings?.automaticEnabled)}
         enabled={enabled}
         settings={settings}
-        saving={saving}
+        saving={saving || automationSaving}
         onSave={onSave}
       />
+      {settings?.automation && onSaveFiscalTracking && (
+        <AutomationControls key={String(settings.automation.fiscalTrackingEnabled)} enabled={enabled}
+          automation={settings.automation} saving={automationSaving} blocked={saving} onSave={onSaveFiscalTracking} />
+      )}
       {error && <p className="admin-calculus-error" role="alert"><TriangleAlert size={17} aria-hidden="true" />{error}</p>}
       {mappingApi && <ArticleExport api={mappingApi} />}
       {mappingApi && <MappingEditor api={mappingApi} />}

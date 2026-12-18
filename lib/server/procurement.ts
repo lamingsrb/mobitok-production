@@ -17,6 +17,7 @@ export function procurementStage(status: ProcurementStatus, reviewedAt: string |
 }
 
 export const procurementActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("resolve_issue"), id: z.uuid(), version: z.number().int().positive() }).strict(),
   z.object({
     action: z.literal("set_stage"),
     id: z.uuid(), version: z.number().int().positive(), stage: z.enum(procurementStages),
@@ -68,6 +69,9 @@ const nextActions: Record<ProcurementStatus, string> = {
 
 export function procurementError(message: string): never {
   const messages: Record<string, [number, string]> = {
+    ORDER_CLOSED_OR_PAYMENT_REQUIRED: [409, "Porudžbina je zatvorena ili plaćanje još nije potvrđeno."],
+    FULFILLMENT_RECEIPT_REQUIRED: [409, "Evidentirajte stvarno primljene količine u Centru nabavke, na kartici Prijem robe."],
+    FULFILLMENT_DELIVERY_REQUIRED: [409, "Porudžbinu završite tek posle evidentirane isporuke kupcu."],
     PAYMENT_NOT_PAID: [409, "Najpre potvrdite priliv QR uplate prema bankarskom izvodu."],
     PAYMENT_NOT_AUTHORIZED: [409, "Najpre sačekajte potvrdu rezervacije sredstava iz banke."],
     PAYMENT_CAPTURE_REQUIRED: [409, "Konačna naplata mora biti potvrđena u banci pre završetka porudžbine."],

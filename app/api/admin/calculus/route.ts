@@ -10,6 +10,8 @@ import { loadCalculusDraftConfig, resolveCalculusWarehouse } from "@/lib/server/
 import { apiError, parseBody, rateLimit } from "@/lib/server/http";
 import { getAdminClient, HttpError, requireAdmin } from "@/lib/server/supabase";
 import { after } from "next/server";
+import { calculusFulfillmentSettings } from "@/lib/server/fulfillment";
+import { recordInspectedFiscalEvidence } from "@/lib/server/fiscal-tracking";
 
 export const runtime = "nodejs";
 export const maxDuration = 90;
@@ -32,13 +34,15 @@ async function overview() {
   if (error) throw new HttpError(503, unavailable);
   const settings = overviewSchema.parse(data);
   const enabled = calculusTransferReady();
-  const warehouse = enabled
-    ? await resolveCalculusWarehouse(loadCalculusDraftConfig(), Date.now() + 8000).catch(() => null)
-    : null;
+  const [warehouse, automation] = await Promise.all([
+    enabled ? resolveCalculusWarehouse(loadCalculusDraftConfig(), Date.now() + 8000).catch(() => null) : null,
+    calculusFulfillmentSettings().catch(() => null),
+  ]);
   return {
     enabled,
     warehouse,
     settings: {
+      automation,
       automaticEnabled: settings.automatic_enabled,
       updatedAt: settings.updated_at,
       counts: {
@@ -95,7 +99,9 @@ export async function POST(request: Request) {
     const { orderId, action } = await parseBody(request, orderSchema, 256);
     if (action === "inspect") {
       await rateLimit(request, "calculus-document-inspection", 40, actor.id);
-      return Response.json(await inspectCalculusOrder(orderId, loadCalculusDraftConfig()), noStore);
+      const result = await inspectCalculusOrder(orderId, loadCalculusDraftConfig());
+      await recordInspectedFiscalEvidence(orderId, result);
+      return Response.json(result, noStore);
     }
     await rateLimit(request, "calculus-draft-export", 20, actor.id);
     if (action === "remove") {

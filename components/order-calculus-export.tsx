@@ -41,6 +41,7 @@ type TransferOrder = {
   payment_method?: string;
   payment_status?: string;
   calculus_export?: CalculusOrderTransfer | null;
+  fulfillment?: { fiscal_document_id?: string | null; fiscal_number?: string | null } | null;
 };
 
 const states = {
@@ -154,10 +155,12 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
   const inspecting = savingId === `calculus-inspect-${order.id}`;
   const inspection = transfer?.inspection;
   const verifiedDocument = Boolean(inspection?.exists && inspection.referenceMatches !== false);
-  const fiscalNumber = verifiedDocument ? inspection?.fiscalNumber : null;
+  const storedFiscalNumber = transfer?.document_id && transfer.document_id === order.fulfillment?.fiscal_document_id
+    ? order.fulfillment?.fiscal_number : null;
+  const fiscalNumber = (verifiedDocument ? inspection?.fiscalNumber : null) || storedFiscalNumber;
   const linkedCount = verifiedDocument ? inspection?.linkedCount : null;
   const removable = Boolean(enabled && remove && transfer?.document_id &&
-    (transfer.state === "exported" || transfer.state === "review_required") &&
+    (transfer.state === "exported" || transfer.state === "review_required") && !fiscalNumber &&
     (!inspection || (verifiedDocument && inspection.removable && inspection.fiscalKnown && !fiscalNumber && linkedCount === 0)));
   const manualAvailable = enabled && eligible && (!transfer || transfer.state === "queued" || transfer.state === "blocked");
   if (!transfer && (!enabled || (!eligible && !error))) return null;
@@ -188,7 +191,7 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
     <div className="account-calculus-export order-calculus" data-calculus-state={state}>
       <div className="order-calculus__head">
         <strong><FileSpreadsheet size={17} aria-hidden="true" />Calculus</strong>
-        <span className="order-calculus__badge"><Icon size={14} aria-hidden="true" />{fiscalNumber ? "Fiskalizovano" : label}</span>
+        <span className="order-calculus__badge"><Icon size={14} aria-hidden="true" />{inspection && !verifiedDocument ? "Potrebna provera" : fiscalNumber ? "Fiskalizovano" : label}</span>
       </div>
       <p className="order-calculus__status" role="status">
         {state === "queued" && !eligible
@@ -196,7 +199,8 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
           : state === "queued" && !enabled
             ? "Porudžbina je u redu za prenos. Slanje je trenutno isključeno."
             : state === "blocked" && transfer?.issue ? transfer.issue
-              : fiscalNumber ? "Fiskalni račun je evidentiran u Calculusu." : description}
+              : inspection && !verifiedDocument ? "Dokument zahteva proveru u Calculusu."
+                : fiscalNumber ? "Fiskalni račun je evidentiran u Calculusu." : description}
         {documentNumber
           ? <> Dokument <strong data-testid="calculus-document-number">{documentNumber}</strong> (ID {documentId}).</>
           : documentId && <> ID dokumenta {documentId}.</>}

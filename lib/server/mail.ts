@@ -359,6 +359,35 @@ ${pitanje ? `<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:12px 
   return { subject: `Porudžbina ${p.reference} je otkazana`, text, html };
 }
 
+export type PodaciPoslatePorudzbine = {
+  reference: string;
+  fullName: string;
+  fiscalNumber: string;
+  shipmentNumber?: string | null;
+};
+
+// Shipment email is prepared for activation after the invoice-delivery policy is agreed.
+// Fiscal proof and actual courier handover are prerequisites.
+export function obavestenjePoslatePorudzbine(
+  enabled: boolean, stage: string, p: PodaciPoslatePorudzbine,
+): Omit<Mejl, "to"> | null {
+  if (!enabled || stage !== "shipped" || !p.fiscalNumber.trim()) return null;
+  const ime = p.fullName.trim().split(" ")[0] || "Zdravo";
+  const pozdrav = ime === "Zdravo" ? "Zdravo," : `Zdravo ${ime},`;
+  const lines = [
+    pozdrav,
+    `Porudžbina ${p.reference} je spakovana i predata kuriru.`,
+    `Broj fiskalnog računa: ${p.fiscalNumber}`,
+    ...(p.shipmentNumber ? [`Broj pošiljke: ${p.shipmentNumber}`] : []),
+    "MOBITOK",
+  ];
+  return {
+    subject: `Porudžbina ${p.reference} je spakovana i poslata`,
+    text: lines.join("\n\n"),
+    html: `<!doctype html><html lang="sr"><body style="font-family:Arial,sans-serif;color:#1d1d1f"><div style="max-width:560px;margin:auto;padding:24px">${lines.map(line => `<p>${bez(line)}</p>`).join("")}</div></body></html>`,
+  };
+}
+
 export type PodaciObavestenja = {
   placanje?: PlacanjeMejla;
   reference: string;

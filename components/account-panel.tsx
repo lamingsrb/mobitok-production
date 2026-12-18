@@ -57,6 +57,14 @@ import AdminSiteContentPanel from "./admin-site-content";
 import AdminComplaints from "./admin-complaints";
 import AdminOrderActions from "./admin-order-actions";
 import AdminOrderCard from "./admin-order-card";
+import OrderFulfillment, {
+  ShippingOrderFilter,
+  filterShippingOrders,
+  type CalculusAutomation,
+  type FulfillmentStageAction,
+  type OrderFulfillmentState,
+  type ShippingFilter,
+} from "./order-fulfillment";
 import { PrintButton, useOrderPrint, type PrintOrder } from "./order-print";
 import "./account-panel.css";
 
@@ -98,6 +106,7 @@ type Order = {
   supplier_orders?: { status: string; supplier?: string | null; supplier_label?: string | null }[] | null;
   customer?: { fullName?: string; email?: string; phone?: string; address?: string; city?: string; postalCode?: string; note?: string; billingCompany?: { name: string; pib: string } };
   calculus_export?: CalculusOrderTransfer | null;
+  fulfillment?: OrderFulfillmentState | null;
   order_items?: {
     product_id: string;
     name: string;
@@ -158,6 +167,7 @@ type AdminData = {
   pricePublicationPending?: number | null;
   demo: boolean;
   calculusEnabled?: boolean;
+  calculusAutomation?: CalculusAutomation;
 };
 type CalculusSetup = { enabled: boolean; settings: CalculusTransferSettings; warehouse?: CalculusWarehouse | null };
 
@@ -337,6 +347,8 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const [calculusSetup, setCalculusSetup] = useState<CalculusSetup | null>(null);
   const [calculusSetupError, setCalculusSetupError] = useState("");
   const [calculusFilter, setCalculusFilter] = useState<CalculusOrderFilter>("all");
+  const [shippingFilter, setShippingFilter] = useState<ShippingFilter>("all");
+  const [fulfillmentError, setFulfillmentError] = useState<{ orderId: string; message: string } | null>(null);
   // Otvoreni redovi porudžbina; red iz linka (?porudzbina=) je otvoren dok ga admin ne zatvori.
   const [openOrders, setOpenOrders] = useState<Record<string, boolean>>({});
   const { printOrders, view: printView } = useOrderPrint();
@@ -368,7 +380,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     focusedOrder.current = requestedOrder;
     element.scrollIntoView({ block: "center", behavior: "auto" });
     element.focus({ preventScroll: true });
-  }, [adminTab, requestedOrder, admin, calculusFilter]);
+  }, [adminTab, requestedOrder, admin, calculusFilter, shippingFilter]);
 
   function openAdminTab(section: AdminSection) {
     if (section.id === adminTab) return;
@@ -437,6 +449,8 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
         setCalculusSetup(null);
         setCalculusSetupError("");
         setCalculusFilter("all");
+        setShippingFilter("all");
+        setFulfillmentError(null);
       }
       setSession(currentSession);
     }
@@ -579,8 +593,16 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
 
   const pendingCalculusOrders = mode === "admin" && adminTab === "orders" && Boolean(admin?.calculusEnabled &&
     admin.orders.some((order) => ["queued", "sending"].includes(order.calculus_export?.state ?? "")));
+  const pendingFulfillmentOrders = mode === "admin" && adminTab === "orders" && Boolean(admin?.orders.some((order) => {
+    const fulfillment = order.fulfillment;
+    if (!fulfillment || order.demo || ["completed", "cancelled"].includes(order.status)) return false;
+    if (["queued", "sending"].includes(fulfillment.otp_state)) return true;
+    return !!(admin?.calculusAutomation?.fiscalTrackingEnabled && order.calculus_export?.document_id &&
+      !["cancelled", "returned", "delivered"].includes(fulfillment.stage) &&
+      (!fulfillment.fiscal_number || fulfillment.fiscal_document_id !== order.calculus_export.document_id));
+  }));
   useEffect(() => {
-    if (!pendingCalculusOrders) return;
+    if (!pendingCalculusOrders && !pendingFulfillmentOrders) return;
     const controller = new AbortController();
     let poll = 0;
     async function refreshTransfers() {
@@ -591,14 +613,17 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       if (result && !controller.signal.aborted && sequence === poll && requestId.current === revision)
         setAdmin((previous) => withLastCalculusInspection(previous, result));
     }
-    const first = window.setTimeout(() => void refreshTransfers(), 6500);
-    const second = window.setTimeout(() => void refreshTransfers(), 22000);
+    const first = pendingCalculusOrders ? window.setTimeout(() => void refreshTransfers(), 6500) : undefined;
+    const second = pendingCalculusOrders ? window.setTimeout(() => void refreshTransfers(), 22000) : undefined;
+    // Tracking and jobs refresh the shop database in the background.
+    const fulfillmentPoll = pendingFulfillmentOrders ? window.setInterval(() => void refreshTransfers(), 60_000) : undefined;
     return () => {
       controller.abort();
       window.clearTimeout(first);
       window.clearTimeout(second);
+      window.clearInterval(fulfillmentPoll);
     };
-  }, [api, pendingCalculusOrders]);
+  }, [api, pendingCalculusOrders, pendingFulfillmentOrders]);
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -917,6 +942,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
         ...previous,
         orders: previous.orders.map((order) => order.id === orderId ? { ...order, calculus_export: result } : order),
       } : previous);
+      if (admin?.orders.some((order) => order.id === orderId && order.fulfillment)) await loadData();
     } catch (error) {
       if (activeUserId.current !== actorId) return;
       setCalculusError({
@@ -989,7 +1015,91 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     }
   }
 
-  const visibleAdminOrders = filterCalculusOrders(admin?.orders ?? [], calculusFilter);
+  async function saveFiscalTracking(enabled: boolean) {
+    const actor = activeUserId.current;
+    if (!actor || savingId) return;
+    const savingKey = "calculus-fiscal-tracking";
+    calculusSettingsRevision.current += 1;
+    setSavingId(savingKey);
+    setCalculusSetupError("");
+    try {
+      await api("/api/admin/fulfillment", {
+        method: "POST",
+        body: JSON.stringify({ action: "fiscal_tracking", enabled }),
+      });
+      if (actor !== activeUserId.current) return;
+      setCalculusSetup((previous) => previous?.settings?.automation
+        ? { ...previous, settings: { ...previous.settings,
+          automation: { ...previous.settings.automation, fiscalTrackingEnabled: enabled } } }
+        : previous);
+      setAdmin((previous) => previous?.calculusAutomation
+        ? { ...previous, calculusAutomation: { ...previous.calculusAutomation, fiscalTrackingEnabled: enabled } }
+        : previous);
+      await loadCalculusSettings();
+    } catch (error) {
+      if (actor === activeUserId.current)
+        setCalculusSetupError(error instanceof Error ? error.message : "Praćenje fiskalizacije nije sačuvano.");
+    } finally {
+      setSavingId((current) => current === savingKey ? null : current);
+    }
+  }
+
+  async function changeOrderFulfillment(orderId: string, body:
+    { action: "stage"; orderId: string; version: number; stage: FulfillmentStageAction } |
+    { action: "manual" | "retry"; kind: "otp"; targetId: string; note?: string }
+  ): Promise<boolean> {
+    const actor = activeUserId.current;
+    if (!actor || savingId) return false;
+    const savingKey = "fulfillment-" + orderId;
+    setSavingId(savingKey);
+    setFulfillmentError(null);
+    try {
+      const result = await api<Partial<OrderFulfillmentState> & { state?: string; ok?: boolean }>("/api/admin/fulfillment", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }, 40_000);
+      if (actor !== activeUserId.current) return false;
+      requestId.current += 1;
+      setDataBusy(false);
+      if (body.action === "stage" && result.stage && typeof result.version === "number") {
+        // The RPC returns the committed row. Eligibility is re-read with the list.
+        setAdmin((previous) => previous ? {
+          ...previous,
+          orders: previous.orders.map((order) => order.id === orderId && order.fulfillment ? {
+            ...order,
+            fulfillment: { ...order.fulfillment, ...result,
+              canPack: false, canShip: false, canDeliver: false, canManual: false, canRetry: false },
+          } : order),
+        } : previous);
+      } else if (body.action !== "stage") {
+        setAdmin((previous) => previous ? {
+          ...previous,
+          orders: previous.orders.map((order) => order.id === orderId && order.fulfillment ? {
+            ...order,
+            fulfillment: { ...order.fulfillment, canManual: false, canRetry: false,
+              ...(result.state === "manual" || result.state === "queued" ? { otp_state: result.state } : {}) },
+          } : order),
+        } : previous);
+      }
+      await loadData();
+      return true;
+    } catch (error) {
+      if (actor !== activeUserId.current) return false;
+      setFulfillmentError({
+        orderId,
+        message: error instanceof ApiFailure && error.status > 0 && error.status !== 500 && error.status !== 504
+          ? error.message
+          : "Ishod izmene isporuke nije potvrđen. Osvežite pregled.",
+      });
+      await loadData(true);
+      return false;
+    } finally {
+      setSavingId((current) => current === savingKey ? null : current);
+    }
+  }
+
+  const calculusFilteredOrders = filterCalculusOrders(admin?.orders ?? [], calculusFilter);
+  const visibleAdminOrders = filterShippingOrders(calculusFilteredOrders, shippingFilter);
   const downloadableOrders = visibleAdminOrders.filter((order) => !order.demo).length;
   const shippableOrders = visibleAdminOrders.filter(shippableOrder);
   const orderOpen = (order: Order) => openOrders[order.id] ?? requestedOrder === order.reference;
@@ -1800,6 +1910,8 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       saving={savingId === "calculus-settings"}
                       error={calculusSetupError}
                       onSave={(automatic) => void saveCalculusSettings(automatic)}
+                      automationSaving={savingId === "calculus-fiscal-tracking"}
+                      onSaveFiscalTracking={(enabled) => void saveFiscalTracking(enabled)}
                       onOpenOrders={() => {
                         const section = adminSections.find((option) => option.id === "orders");
                         if (section) openAdminTab(section);
@@ -2033,6 +2145,9 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       onRefresh={() => void loadData()}
                       refreshing={dataBusy}
                     />
+                    {(admin.calculusAutomation || admin.orders.some((order) => order.fulfillment)) && (
+                      <ShippingOrderFilter orders={calculusFilteredOrders} filter={shippingFilter} onFilter={setShippingFilter} />
+                    )}
                     {visibleAdminOrders.length > 0 && (
                       <div className="admin-orders-print-bar">
                         <div>
@@ -2055,7 +2170,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       </div>
                     )}
                     {!visibleAdminOrders.length && (
-                      <p className="muted">{admin.orders.length ? "Nema porudžbina sa ovim statusom prenosa." : "Još nema porudžbina."}</p>
+                      <p className="muted">{admin.orders.length ? "Nema porudžbina u izabranom prikazu." : "Još nema porudžbina."}</p>
                     )}
                     {visibleAdminOrders.map((order) => (
                       <AdminOrderCard
@@ -2078,6 +2193,20 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                           </>
                         )}
                       >
+                        {order.fulfillment && (
+                          <OrderFulfillment
+                            order={order}
+                            automation={admin.calculusAutomation}
+                            busy={savingId === "fulfillment-" + order.id}
+                            locked={!!savingId}
+                            error={fulfillmentError?.orderId === order.id ? fulfillmentError.message : undefined}
+                            onStage={(stage) => void changeOrderFulfillment(order.id, {
+                              action: "stage", orderId: order.id, version: order.fulfillment!.version, stage,
+                            })}
+                            onManual={(note) => changeOrderFulfillment(order.id, { action: "manual", kind: "otp", targetId: order.id, note })}
+                            onRetry={() => void changeOrderFulfillment(order.id, { action: "retry", kind: "otp", targetId: order.id })}
+                          />
+                        )}
                         <AdminOrderActions order={order} api={api} onRefresh={loadData} busy={!!savingId} cancellationBlocked={!!bankProcessingRequired(order)} />
                         <form
                           className="account-order-status-form"
@@ -2100,13 +2229,17 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                                   "completed",
                                   "cancelled",
                                 ].map((status) => (
-                                  <option value={status} key={status} disabled={status === "cancelled" && order.status !== "cancelled"}>
+                                  <option value={status} key={status} disabled={(status === "cancelled" && order.status !== "cancelled") ||
+                                    (status === "completed" && order.status !== "completed" && !!order.fulfillment && order.fulfillment.stage !== "delivered")}>
                                     {statusNames[status]}
                                   </option>
                                 ))}
                               </select>
                               <ChevronDown size={16} />
                             </span>
+                            {order.fulfillment && order.status !== "completed" && order.fulfillment.stage !== "delivered" && order.status !== "cancelled" && (
+                              <small>Za završetak porudžbine prvo evidentirajte isporuku kupcu.</small>
+                            )}
                           </label>
                           <button
                             className="button button-dark"

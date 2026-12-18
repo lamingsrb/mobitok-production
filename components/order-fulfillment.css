@@ -1,0 +1,208 @@
+.order-fulfillment {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid #dce5ee;
+  border-radius: 14px;
+  background: #f7fafc;
+  color: #1e3e51;
+}
+
+.order-fulfillment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.order-fulfillment-head h4 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.order-fulfillment-badge {
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #e2edf5;
+  color: #234d65;
+  font-size: 12px;
+}
+
+.order-fulfillment-badge[data-stage="cancelled"],
+.order-fulfillment-badge[data-stage="returned"] {
+  background: #f8e9e5;
+  color: #763b32;
+}
+
+.order-fulfillment-badge[data-stage="delivered"],
+.order-fulfillment-badge[data-stage="fiscalized"] {
+  background: #e2f0e7;
+  color: #245c3e;
+}
+
+.order-fulfillment-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.order-fulfillment-steps li {
+  min-width: 0;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: #edf1f4;
+  color: #4b6071;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.order-fulfillment-step-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.order-fulfillment-steps li svg { flex-shrink: 0; }
+.order-fulfillment-steps li[data-state="done"] { background: #e3f1e7; color: #2f6344; }
+.order-fulfillment-steps li[data-state="current"] { outline: 1px solid #6d99b4; color: #174867; }
+.order-fulfillment-evidence {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
+}
+
+.order-fulfillment-evidence > div {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 3px;
+  padding: 9px 10px;
+  border: 1px solid #dce5ee;
+  border-radius: 9px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.order-fulfillment-evidence span,
+.order-fulfillment-evidence small,
+.order-fulfillment-note {
+  margin: 0;
+  color: #526776;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.order-fulfillment-evidence strong { font-size: 13px; }
+
+.order-fulfillment-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: #fbeee4;
+  color: #743e24;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.order-fulfillment-warning svg,
+.order-fulfillment-note svg { flex: 0 0 auto; vertical-align: middle; }
+
+.order-fulfillment .button {
+  min-height: 44px;
+  justify-self: start;
+  gap: 6px;
+  font-size: 13px;
+  white-space: normal;
+}
+
+.order-fulfillment-primary { min-width: min(100%, 180px); }
+.order-fulfillment-dispatch { display: grid; gap: 8px; justify-items: start; }
+
+.order-fulfillment-manual,
+.order-fulfillment-checklist {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 11px;
+  border-radius: 10px;
+  border: 1px solid #dce5ee;
+  background: #fff;
+}
+
+.order-fulfillment-manual label { display: grid; gap: 5px; font-size: 13px; }
+.order-fulfillment-manual .field { width: 100%; min-height: 64px; }
+.order-fulfillment-manual > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.order-fulfillment-checklist h5 { margin: 0; font-size: 14px; }
+.order-fulfillment-checklist ol {
+  margin: 0;
+  padding-left: 20px;
+  list-style: decimal outside;
+}
+
+.order-fulfillment-checklist ol > li {
+  display: list-item;
+  margin-bottom: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #405b6e;
+  overflow-wrap: anywhere;
+}
+
+.order-fulfillment-checklist li .button {
+  max-width: calc(100% - 6px);
+  margin: 3px 0 3px 6px;
+  min-height: 44px;
+  padding: 6px 8px;
+  gap: 6px;
+  vertical-align: middle;
+  font-size: 12px;
+}
+.order-fulfillment-checklist p { margin: 0; font-size: 12px; color: #526776; }
+.order-fulfillment-checklist dl { margin: 0; display: grid; gap: 5px; }
+.order-fulfillment-checklist dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 12px; }
+.order-fulfillment-checklist dt { color: #526776; font-size: 12px; }
+.order-fulfillment-checklist dd { font-weight: 650; font-size: 13px; margin: 0; }
+
+.order-shipping-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 0 12px;
+}
+
+.order-shipping-filter label {
+  color: #203848;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.order-shipping-filter .field { flex: 0 1 280px; min-height: 44px; max-width: 100%; }
+.order-shipping-filter small { font-size: 12px; color: #526776; }
+
+@media (max-width: 560px) {
+  .order-fulfillment { padding: 11px; }
+  .order-fulfillment-steps li { flex-basis: calc(50% - 6px); }
+  .order-fulfillment-primary { width: 100%; }
+  .order-fulfillment-secondary { width: 100%; }
+  .order-shipping-filter .field { flex: 1 1 160px; min-width: 0; }
+}
