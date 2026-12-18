@@ -1,10 +1,12 @@
 import { z } from "zod";
 import {
   calculusTransferReady,
+  inspectCalculusOrder,
   processCalculusQueue,
   removeCalculusDocument,
   transferCalculusOrder,
 } from "@/lib/server/calculus-transfer";
+import { loadCalculusDraftConfig, resolveCalculusWarehouse } from "@/lib/server/calculus";
 import { apiError, parseBody, rateLimit } from "@/lib/server/http";
 import { getAdminClient, HttpError, requireAdmin } from "@/lib/server/supabase";
 import { after } from "next/server";
@@ -12,7 +14,7 @@ import { after } from "next/server";
 export const runtime = "nodejs";
 export const maxDuration = 90;
 
-const orderSchema = z.object({ orderId: z.uuid(), action: z.enum(["send", "remove"]).default("send") });
+const orderSchema = z.object({ orderId: z.uuid(), action: z.enum(["send", "remove", "inspect"]).default("send") });
 const settingsSchema = z.object({ automaticEnabled: z.boolean() });
 const overviewSchema = z.object({
   automatic_enabled: z.boolean(),
@@ -29,8 +31,13 @@ async function overview() {
   const { data, error } = await getAdminClient(AbortSignal.timeout(5000)).rpc("calculus_transfer_overview");
   if (error) throw new HttpError(503, unavailable);
   const settings = overviewSchema.parse(data);
+  const enabled = calculusTransferReady();
+  const warehouse = enabled
+    ? await resolveCalculusWarehouse(loadCalculusDraftConfig(), Date.now() + 8000).catch(() => null)
+    : null;
   return {
-    enabled: calculusTransferReady(),
+    enabled,
+    warehouse,
     settings: {
       automaticEnabled: settings.automatic_enabled,
       updatedAt: settings.updated_at,
@@ -44,7 +51,15 @@ async function overview() {
 
 export async function GET(request: Request) {
   try {
-    await requireAdmin(request);
+    const actor = await requireAdmin(request);
+    const raw = new URL(request.url).searchParams.get("orderId");
+    if (raw !== null) {
+      const orderId = z.uuid().safeParse(raw);
+      if (!orderId.success) throw new HttpError(400, "Neispravna porudžbina.");
+      if (!calculusTransferReady()) throw new HttpError(503, "Veza sa Calculusom nije dostupna.");
+      await rateLimit(request, "calculus-document-inspection", 40, actor.id);
+      return Response.json(await inspectCalculusOrder(orderId.data, loadCalculusDraftConfig(), false), noStore);
+    }
     return Response.json(await overview(), noStore);
   } catch (error) {
     return apiError(error);
@@ -78,6 +93,10 @@ export async function POST(request: Request) {
     const actor = await requireAdmin(request);
     if (!calculusTransferReady()) throw new HttpError(503, "Prenos u Calculus još nije uključen.");
     const { orderId, action } = await parseBody(request, orderSchema, 256);
+    if (action === "inspect") {
+      await rateLimit(request, "calculus-document-inspection", 40, actor.id);
+      return Response.json(await inspectCalculusOrder(orderId, loadCalculusDraftConfig()), noStore);
+    }
     await rateLimit(request, "calculus-draft-export", 20, actor.id);
     if (action === "remove") {
       const result = await removeCalculusDocument(orderId, actor.id, "manual");

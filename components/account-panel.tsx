@@ -51,7 +51,7 @@ import CatalogUpdatesPanel from "./catalog-updates-panel";
 import MarginTiersEditor from "./margin-tiers-editor";
 import AdminPaymentSettings from "./admin-payment-settings";
 import AdminDeliverySettings, { type DeliverySettings } from "./admin-delivery-settings";
-import { AdminCalculusSettings, type CalculusTransferSettings } from "./admin-calculus-settings";
+import { AdminCalculusSettings, type CalculusTransferSettings, type CalculusWarehouse } from "./admin-calculus-settings";
 import { CalculusOrderTools, OrderCalculusExport, type CalculusOrderFilter, type CalculusOrderTransfer } from "./order-calculus-export";
 import AdminSiteContentPanel from "./admin-site-content";
 import AdminComplaints from "./admin-complaints";
@@ -159,7 +159,23 @@ type AdminData = {
   demo: boolean;
   calculusEnabled?: boolean;
 };
-type CalculusSetup = { enabled: boolean; settings: CalculusTransferSettings };
+type CalculusSetup = { enabled: boolean; settings: CalculusTransferSettings; warehouse?: CalculusWarehouse | null };
+
+// An admin-list read does not contact Calculus. Keep the last explicit
+// inspection only while the row still identifies the same document.
+function withLastCalculusInspection(previous: AdminData | null, next: AdminData): AdminData {
+  const prior = new Map(previous?.orders.map((order) => [order.id, order.calculus_export]));
+  return {
+    ...next,
+    orders: next.orders.map((order) => {
+      const current = order.calculus_export;
+      const saved = prior.get(order.id);
+      if (!current?.document_id || current.inspection || !saved?.inspection || saved.document_id !== current.document_id)
+        return order;
+      return { ...order, calculus_export: { ...current, inspection: saved.inspection } };
+    }),
+  };
+}
 
 export { getClient } from "@/lib/supabase-browser";
 function authMessage(message: string) {
@@ -516,7 +532,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     try {
       if (mode === "admin") {
         const result = await api<AdminData>("/api/admin");
-        if (requestId.current === currentRequest) setAdmin(result);
+        if (requestId.current === currentRequest) setAdmin((previous) => withLastCalculusInspection(previous, result));
       } else if (mode === "b2b") {
         const result = await api<BusinessData>("/api/b2b");
         if (requestId.current === currentRequest) setBusiness(result);
@@ -572,7 +588,8 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       const sequence = ++poll;
       const revision = requestId.current;
       const result = await api<AdminData>("/api/admin", { signal: controller.signal }).catch(() => null);
-      if (result && !controller.signal.aborted && sequence === poll && requestId.current === revision) setAdmin(result);
+      if (result && !controller.signal.aborted && sequence === poll && requestId.current === revision)
+        setAdmin((previous) => withLastCalculusInspection(previous, result));
     }
     const first = window.setTimeout(() => void refreshTransfers(), 6500);
     const second = window.setTimeout(() => void refreshTransfers(), 22000);
@@ -880,8 +897,40 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     }
   }
 
-  // Deletes an unfinished draft from Calculus (Status B, not finished or posted), e.g. before the
-  // order is edited; the next eligible change creates a new draft.
+  async function inspectCalculusDocument(orderId: string) {
+    const actorId = session?.user.id;
+    if (!actorId || savingId) return;
+    const savingKey = `calculus-inspect-${orderId}`;
+    setSavingId(savingKey);
+    setCalculusError(null);
+    try {
+      const result = await api<CalculusOrderTransfer>("/api/admin/calculus", {
+        method: "POST",
+        body: JSON.stringify({ orderId, action: "inspect" }),
+      }, 60_000);
+      if (!result.document_id || !result.inspection || typeof result.inspection.exists !== "boolean")
+        throw new ApiFailure("Provera dokumenta nije potvrđena. Pokušajte ponovo.", 502);
+      if (activeUserId.current !== actorId) return;
+      requestId.current += 1;
+      setDataBusy(false);
+      setAdmin((previous) => previous ? {
+        ...previous,
+        orders: previous.orders.map((order) => order.id === orderId ? { ...order, calculus_export: result } : order),
+      } : previous);
+    } catch (error) {
+      if (activeUserId.current !== actorId) return;
+      setCalculusError({
+        orderId,
+        message: error instanceof ApiFailure && error.status > 0 && error.status !== 500 && error.status !== 504
+          ? error.message
+          : "Provera dokumenta u Calculusu trenutno nije dostupna. Pokušajte ponovo.",
+      });
+    } finally {
+      setSavingId((current) => current === savingKey ? null : current);
+    }
+  }
+
+  // Brisanje se proverava čitanjem trenutnog dokumenta na serveru.
   async function removeCalculusDraft(orderId: string) {
     const actorId = session?.user.id;
     if (!actorId || savingId) return;
@@ -929,7 +978,8 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       if (actor === activeUserId.current) {
         calculusSettingsRevision.current += 1;
         setCalculusSetupError("");
-        setCalculusSetup(result);
+        setCalculusSetup((previous) => ({ ...result,
+          warehouse: result.warehouse === undefined ? previous?.warehouse : result.warehouse }));
       }
     } catch (error) {
       if (actor === activeUserId.current)
@@ -1746,6 +1796,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                     <AdminCalculusSettings
                       enabled={calculusSetup?.enabled ?? false}
                       settings={calculusSetup?.settings ?? null}
+                      warehouse={calculusSetup?.warehouse}
                       saving={savingId === "calculus-settings"}
                       error={calculusSetupError}
                       onSave={(automatic) => void saveCalculusSettings(automatic)}
@@ -2079,6 +2130,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                             error={calculusError?.orderId === order.id ? calculusError.message : undefined}
                             send={() => void sendCalculusDraft(order.id)}
                             remove={() => void removeCalculusDraft(order.id)}
+                            inspect={() => void inspectCalculusDocument(order.id)}
                           />
                         )}
                       </AdminOrderCard>

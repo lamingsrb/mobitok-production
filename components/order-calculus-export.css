@@ -92,6 +92,12 @@
   font-size: 13px;
 }
 
+.order-calculus__inspection {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
 .order-calculus__actions {
   display: flex;
   flex-wrap: wrap;

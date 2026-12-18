@@ -8,6 +8,7 @@ import {
   loadCalculusDraftConfig,
   prepareCalculusDraft,
   readCalculusDocument,
+  readCalculusLinkedDocuments,
   resolveCalculusDraft,
   visibleCalculusExport,
   writeCalculusDraft,
@@ -50,6 +51,51 @@ async function readExport(orderId: string) {
     .from("calculus_order_exports").select(`${stateFields},actor_id`).eq("order_id", orderId).maybeSingle();
   if (error) throw new HttpError(503, unavailable);
   return data ? { ...calculusExportRow.parse(data), actor_id: String(data.actor_id) } : null;
+}
+
+async function readOrderIdentity(orderId: string) {
+  const { data, error } = await getAdminClient(AbortSignal.timeout(4000))
+    .from("orders").select("reference,status").eq("id", orderId).maybeSingle();
+  if (error) throw new HttpError(503, "Porudžbina trenutno nije dostupna.");
+  if (!data) throw new HttpError(404, "Porudžbina ne postoji.");
+  return data as { reference: string; status: string };
+}
+
+export async function inspectCalculusOrder(orderId: string, config = loadCalculusDraftConfig(), persist = true) {
+  const current = await readExport(orderId);
+  if (!current?.document_id) throw new HttpError(409, "Prenos još nema potvrđen ID dokumenta.");
+  const order = await readOrderIdentity(orderId);
+  const deadline = Date.now() + 45_000;
+  const document = await readCalculusDocument(config, current.document_id, deadline);
+  const referenceMatches = Boolean(document && document.reference === order.reference);
+  // Read-only inspection also works for a protected or manually processed invoice.
+  const linked = document && referenceMatches
+    ? await readCalculusLinkedDocuments(config, current.document_id, deadline).catch(() => null)
+    : null;
+  const number = referenceMatches && document?.number ? document.number : current.document_number ?? null;
+  let result = visibleCalculusExport(current);
+  if (persist && number !== current.document_number && current.state !== "sending") {
+    const { data, error } = await getAdminClient(AbortSignal.timeout(4000)).from("calculus_order_exports")
+      .update({ document_number: number, updated_at: new Date().toISOString() })
+      .eq("order_id", orderId).eq("document_id", current.document_id).eq("state", current.state)
+      .eq("updated_at", current.updated_at).select(stateFields).maybeSingle();
+    if (error || !data) throw new HttpError(409, "Evidencija prenosa je promenjena. Ponovo proverite dokument.");
+    result = visibleCalculusExport(calculusExportRow.parse(data));
+  }
+  return {
+    ...result,
+    document_number: number,
+    inspection: {
+      exists: Boolean(document),
+      referenceMatches,
+      fiscalNumber: referenceMatches ? document?.fiscalNumber ?? null : null,
+      fiscalKnown: referenceMatches && Boolean(document?.fiscalKnown),
+      linkedCount: linked?.length ?? null,
+      removable: Boolean(document && referenceMatches && linked?.length === 0 &&
+        current.state !== "sending" && calculusDraftRemovable(document, config.settings)),
+      checkedAt: new Date().toISOString(),
+    },
+  };
 }
 
 async function saveExport(orderId: string, state: ExportRow["state"], documentId: string | null, documentNumber?: string | null) {
@@ -122,8 +168,8 @@ export async function transferCalculusOrder(orderId: string, actorId: string, co
 }
 
 // Removes the shop's own draft from Calculus (cancelled order, or before an order edit)
-// and frees the order for a new transfer. A document that staff already completed,
-// posted or booked in Calculus is never deleted from here.
+// and frees the order for a new transfer. Require the current invoice identity,
+// fiscal evidence and links before issuing a delete.
 export async function removeCalculusDocument(
   orderId: string, actorId: string, reason: "cancelled" | "manual", config = loadCalculusDraftConfig(),
 ) {
@@ -133,19 +179,28 @@ export async function removeCalculusDocument(
     throw new HttpError(409, "Prenos u Calculus je upravo u toku. Pokušajte ponovo za minut.");
   if (!current.document_id)
     throw new HttpError(409, "Prenos nema sačuvan ID dokumenta. Pronađite nacrt u Calculusu po referenci porudžbine i obrišite ga ručno.");
-  if (reason === "cancelled") {
-    const { data: order, error } = await getAdminClient(AbortSignal.timeout(4000))
-      .from("orders").select("status").eq("id", orderId).maybeSingle();
-    if (error) throw new HttpError(503, "Porudžbina trenutno nije dostupna.");
-    if (order?.status !== "cancelled") throw new HttpError(409, "Porudžbina nije otkazana.");
-  }
+  const order = await readOrderIdentity(orderId);
+  if (reason === "cancelled" && order.status !== "cancelled") throw new HttpError(409, "Porudžbina nije otkazana.");
 
   const deadline = Date.now() + 45_000;
   const document = await readCalculusDocument(config, current.document_id, deadline);
   const number = document?.number || current.document_number || current.document_id;
   if (document) {
+    if (document.reference !== order.reference)
+      throw new HttpError(409, "Referenca dokumenta u Calculusu ne odgovara porudžbini. Proverite dokument u Calculusu.");
+    if (document.fiscalNumber)
+      throw new HttpError(409, `Dokument ${number} ima fiskalni račun. Stornirajte ga u Calculusu po uputstvu knjigovođe.`);
     if (!calculusDraftRemovable(document, config.settings))
-      throw new HttpError(409, `Dokument ${number} je već završen, proknjižen ili nije nacrt prodavnice. Stornirajte ga u Calculusu.`);
+      throw new HttpError(409, `Dokument ${number} nije potvrđen kao nefiskalizovan i neproknjižen nacrt prodavnice. Proverite ga u Calculusu.`);
+    const linked = await readCalculusLinkedDocuments(config, current.document_id, deadline);
+    if (linked.length) {
+      const numbers = linked.slice(0, 3).map((item) => item.number || item.id).join(", ");
+      throw new HttpError(409, `Dokument ${number} ima vezane dokumente (${numbers}). Stornirajte ga u Calculusu po uputstvu knjigovođe.`);
+    }
+    // A staff member may work in Calculus during the linked-document read.
+    const latest = await readCalculusDocument(config, current.document_id, deadline);
+    if (!latest || latest.reference !== order.reference || !calculusDraftRemovable(latest, config.settings))
+      throw new HttpError(409, `Stanje dokumenta ${number} se promenilo. Proverite ga u Calculusu.`);
     await deleteCalculusDocument(config, current.document_id, deadline);
     if (await readCalculusDocument(config, current.document_id, deadline))
       throw new HttpError(502, `Calculus nije potvrdio brisanje dokumenta ${number}. Proverite ga u Calculusu.`);

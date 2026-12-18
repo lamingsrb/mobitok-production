@@ -21,6 +21,15 @@ export type CalculusOrderTransfer = {
   document_number?: string | null;
   updated_at?: string | null;
   issue?: string | null;
+  inspection?: {
+    exists: boolean;
+    referenceMatches?: boolean;
+    fiscalKnown: boolean;
+    fiscalNumber: string | null;
+    linkedCount: number | null;
+    removable: boolean;
+    checkedAt?: string | null;
+  } | null;
 };
 
 type TransferOrder = {
@@ -127,13 +136,14 @@ function transferEligible(order: TransferOrder) {
     ((order.payment_method === "card" || order.payment_method === "ips_qr") && order.payment_status === "paid"));
 }
 
-export function OrderCalculusExport({ order, savingId, enabled = true, error, send, remove }: {
+export function OrderCalculusExport({ order, savingId, enabled = true, error, send, remove, inspect }: {
   order: TransferOrder;
   savingId: string | null;
   enabled?: boolean;
   error?: string;
   send: () => void;
   remove?: () => void;
+  inspect?: () => void;
 }) {
   const [copyFeedback, setCopyFeedback] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -141,8 +151,14 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
   const eligible = transferEligible(order);
   const sending = savingId === `calculus-${order.id}`;
   const removing = savingId === `calculus-remove-${order.id}`;
+  const inspecting = savingId === `calculus-inspect-${order.id}`;
+  const inspection = transfer?.inspection;
+  const verifiedDocument = Boolean(inspection?.exists && inspection.referenceMatches !== false);
+  const fiscalNumber = verifiedDocument ? inspection?.fiscalNumber : null;
+  const linkedCount = verifiedDocument ? inspection?.linkedCount : null;
   const removable = Boolean(enabled && remove && transfer?.document_id &&
-    (transfer.state === "exported" || transfer.state === "review_required"));
+    (transfer.state === "exported" || transfer.state === "review_required") &&
+    (!inspection || (verifiedDocument && inspection.removable && inspection.fiscalKnown && !fiscalNumber && linkedCount === 0)));
   const manualAvailable = enabled && eligible && (!transfer || transfer.state === "queued" || transfer.state === "blocked");
   if (!transfer && (!enabled || (!eligible && !error))) return null;
 
@@ -153,6 +169,10 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
   const updatedAt = transfer?.updated_at;
   const timestamp = updatedAt && Number.isFinite(Date.parse(updatedAt))
     ? timestampFormat.format(new Date(updatedAt))
+    : null;
+  const checkedAt = inspection?.checkedAt;
+  const checkedTimestamp = checkedAt && Number.isFinite(Date.parse(checkedAt))
+    ? timestampFormat.format(new Date(checkedAt))
     : null;
 
   async function copy(value: string, success: string) {
@@ -168,23 +188,48 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
     <div className="account-calculus-export order-calculus" data-calculus-state={state}>
       <div className="order-calculus__head">
         <strong><FileSpreadsheet size={17} aria-hidden="true" />Calculus</strong>
-        <span className="order-calculus__badge"><Icon size={14} aria-hidden="true" />{label}</span>
+        <span className="order-calculus__badge"><Icon size={14} aria-hidden="true" />{fiscalNumber ? "Fiskalizovano" : label}</span>
       </div>
       <p className="order-calculus__status" role="status">
         {state === "queued" && !eligible
           ? "Porudžbina trenutno nema uslove za slanje u Calculus."
           : state === "queued" && !enabled
             ? "Porudžbina je u redu za prenos. Slanje je trenutno isključeno."
-            : state === "blocked" && transfer?.issue ? transfer.issue : description}
+            : state === "blocked" && transfer?.issue ? transfer.issue
+              : fiscalNumber ? "Fiskalni račun je evidentiran u Calculusu." : description}
         {documentNumber
           ? <> Dokument <strong data-testid="calculus-document-number">{documentNumber}</strong> (ID {documentId}).</>
           : documentId && <> ID dokumenta {documentId}.</>}
       </p>
       {order.status === "cancelled" && transfer && transfer.state !== "blocked" && transfer.state !== "queued" && (
         <p className="order-calculus__warning">
-          Porudžbina je otkazana. Nezavršen nacrt se sam briše iz Calculusa u roku od nekoliko minuta; ako je dokument
-          već završen ili proknjižen, stornirajte ga u Calculusu.
+          Porudžbina je otkazana. Sistem proverava da li nacrt sme da se obriše. Završeni, proknjiženi,
+          fiskalizovani i povezani dokumenti zahtevaju postupak storniranja sa knjigovođom.
         </p>
+      )}
+      {inspection && (
+        <div className="order-calculus__inspection" aria-live="polite">
+          {!inspection.exists ? (
+            <p className="order-calculus__warning">Dokument nije pronađen u Calculusu. Proverite ga u Calculusu po referenci porudžbine.</p>
+          ) : !verifiedDocument ? (
+            <p className="order-calculus__warning">Povezanost sa ovom porudžbinom nije potvrđena. Proverite dokument u Calculusu.</p>
+          ) : (
+            <>
+              <p className="order-calculus__status">
+                {fiscalNumber ? <>Broj fiskalnog računa <strong data-testid="calculus-fiscal-number">{fiscalNumber}</strong>.</>
+                  : inspection.fiscalKnown ? "Fiskalni račun još nije evidentiran." : "Podatak o fiskalnom računu trenutno nije potvrđen."}
+              </p>
+              <p className="order-calculus__status">
+                {linkedCount === null || linkedCount === undefined ? "Veze sa dokumentima trenutno nisu potvrđene."
+                  : <span data-testid="calculus-linked-count">Vezani dokumenti ({linkedCount})</span>}
+              </p>
+              {!inspection.removable && (
+                <p className="order-calculus__warning">Brisanje dokumenta je blokirano. Proverite sa knjigovođom potreban postupak.</p>
+              )}
+            </>
+          )}
+          {checkedTimestamp && <p className="order-calculus__time">Provereno u Calculusu <time dateTime={checkedAt ?? undefined}>{checkedTimestamp}</time></p>}
+        </div>
       )}
       {timestamp && <p className="order-calculus__time">Ažurirano <time dateTime={updatedAt ?? undefined}>{timestamp}</time></p>}
       {(transfer || manualAvailable) && (
@@ -213,6 +258,13 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
               <Copy size={15} aria-hidden="true" /> {documentNumber ? "Kopiraj broj dokumenta" : "Kopiraj ID"}
             </button>
           )}
+          {documentId && enabled && inspect && (
+            <button className="button order-calculus__inspect" type="button" disabled={!!savingId}
+              aria-busy={inspecting} onClick={() => { setConfirmRemove(false); inspect(); }}>
+              {inspecting ? <LoaderCircle size={15} className="account-spin" aria-hidden="true" /> : <RefreshCw size={15} aria-hidden="true" />}
+              {inspecting ? "Provera u toku…" : "Proveri sada"}
+            </button>
+          )}
           {removable && !confirmRemove && (
             <button className="button order-calculus__remove" type="button" disabled={!!savingId}
               onClick={() => setConfirmRemove(true)}>
@@ -224,7 +276,8 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
       {removable && confirmRemove && (
         <div className="order-calculus__confirm" role="group" aria-label="Potvrda brisanja nacrta">
           <p>
-            Nacrt {documentNumber || documentId} se briše iz Calculusa samo ako još nije završen ni proknjižen.
+            Nacrt {documentNumber || documentId} može se obrisati tek posle provere da li je nezavršen, bez knjiženja,
+            fiskalnog računa i vezanih dokumenata.
             Posle izmene porudžbine nacrt se pravi ponovo.
           </p>
           <button className="button button-dark" type="button" disabled={!!savingId} aria-busy={removing}

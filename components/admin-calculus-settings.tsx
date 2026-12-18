@@ -13,9 +13,12 @@ export type CalculusTransferSettings = {
   updatedAt: string | null;
 };
 
+export type CalculusWarehouse = { id: string; code: string; name: string };
+
 type Props = {
   enabled: boolean;
   settings: CalculusTransferSettings | null;
+  warehouse?: CalculusWarehouse | null;
   saving: boolean;
   error?: string;
   onSave: (automaticEnabled: boolean) => void;
@@ -64,8 +67,8 @@ function TransferModeForm({ enabled, settings, saving, onSave }: Pick<Props, "en
           <strong id={labelId}>Automatski šalji porudžbine u Calculus</strong>
           <small id={helpId}>
             Čim kupac poruči pouzećem, ili čim je uplata karticom ili IPS QR kodom potvrđena, porudžbina ulazi u Calculus
-            kao nacrt fakture maloprodaje (FA POS, FA WEB ili FA IPS) sa podacima kupca. Ako se porudžbina otkaže,
-            nezavršen nacrt se sam briše iz Calculusa.
+            kao nacrt fakture maloprodaje (FA POS, FA WEB ili FA IPS) sa podacima kupca. Kod otkaza se proverava
+            da li se nacrt sme obrisati. Fiskalizovane i povezane dokumente rešava knjigovođa.
           </small>
         </span>
         <input type="checkbox" role="switch" checked={automatic} disabled={disabled} aria-labelledby={labelId} aria-describedby={helpId}
@@ -560,7 +563,7 @@ function MappingEditor({ api }: { api: MappingApi }) {
   );
 }
 
-export function AdminCalculusSettings({ enabled, settings, saving, error, onSave, onOpenOrders, mappingApi }: Props) {
+export function AdminCalculusSettings({ enabled, settings, warehouse, saving, error, onSave, onOpenOrders, mappingApi }: Props) {
   const titleId = useId();
   const status = !enabled
     ? "Čeka aktivaciju"
@@ -592,12 +595,22 @@ export function AdminCalculusSettings({ enabled, settings, saving, error, onSave
         </p>
       )}
 
+      {enabled && warehouse !== undefined && (
+        <p className={warehouse ? "admin-calculus-notice" : "admin-calculus-error"} role={warehouse ? undefined : "status"} data-testid="calculus-warehouse">
+          {warehouse ? <Info size={17} aria-hidden="true" /> : <TriangleAlert size={17} aria-hidden="true" />}
+          <span>{warehouse
+            ? <>Magacin: <strong>{warehouse.name || warehouse.id} ({warehouse.code})</strong></>
+            : "Šifra magacina u Calculusu trenutno nije potvrđena. Proverite vezu i osvežite pregled."}</span>
+        </p>
+      )}
+
       {settings && (settings.counts.cancelledDocuments ?? 0) > 0 && (
         <p className="admin-calculus-error" role="status" data-testid="calculus-cancelled-documents">
           <TriangleAlert size={17} aria-hidden="true" />
           {countFormat.format(settings.counts.cancelledDocuments ?? 0)} {pluralSr(settings.counts.cancelledDocuments ?? 0,
             "otkazana porudžbina još ima", "otkazane porudžbine još imaju", "otkazanih porudžbina još ima")} dokument
-          u Calculusu koji nije mogao sam da se obriše (već završen ili proknjižen). Stornirajte ga u Calculusu.
+          u Calculusu koji nije mogao sam da se obriše. Za završene, proknjižene, fiskalizovane i povezane dokumente
+          postupak storniranja dogovorite sa knjigovođom.
         </p>
       )}
       {settings && (

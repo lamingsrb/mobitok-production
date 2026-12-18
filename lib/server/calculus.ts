@@ -40,6 +40,8 @@ export const CALCULUS_METHOD_PARAMS = {
   IzbaciDok: ["kljuc"],
   PodaciArtikla: ["grupa", "sifra", "naziv", "barkod", "serbr", "nazivsvojstva", "vredsvoj", "sort", "uslov", "jezik"],
   PodaciKomitenta: ["sifra", "naziv", "pib", "ID", "email", "tel", "pf", "uslov"],
+  PodaciOrgJed: ["sifra", "naziv", "tip", "ID"],
+  SviVezaniDokumentiOperDok: ["iddok"],
   PodaciDokumenata: [
     "id", "siftipdok", "prefvrstadok", "broj", "oddatuma", "dodatuma", "komitent", "magacin", "kreator", "valuta", "uslov",
   ],
@@ -55,7 +57,7 @@ const draftSettings = z.object({
   warehouseId: calculusId,
   creatorId: calculusId,
   // Line items reference the warehouse by its code.
-  warehouseCode: xmlField,
+  warehouseCode: xmlField.optional(),
   currencyCode: xmlField,
   documentTypes: z.object({ cod: xmlField, card: xmlField, ips_qr: xmlField }),
   delivery: z.object({ code: xmlField, name: xmlField, tax: xmlField }),
@@ -363,6 +365,54 @@ export function calculusRows(result: string) {
   return rows;
 }
 
+// A scalar, missing Result or malformed dataset must never be interpreted as
+// confirmation that a document has disappeared or has no linked documents.
+export function confirmedCalculusRows(result: string) {
+  const unavailable = () => new HttpError(503, "Calculus nije potvrdio podatke dokumenta.");
+  if (!/<(?:[\w-]+:)?schema\b[^>]*>/i.test(result)) throw unavailable();
+  const diffgram = result.match(/<([\w-]+):diffgram\b([^<>]*?)(?:\s*\/>|>([\s\S]*?)<\/\1:diffgram>)\s*$/);
+  if (!diffgram || !diffgram[2].includes("urn:schemas-microsoft-com:xml-diffgram-v1"))
+    throw unavailable();
+  const body = (diffgram[3] ?? "").trim();
+  if (!body || /^<NewDataSet\b[^>]*\/>$/.test(body)) return [];
+  const data = body.match(/^<NewDataSet\b[^>]*>([\s\S]*?)<\/NewDataSet>$/);
+  if (!data) throw unavailable();
+  const rows: Record<string, string>[] = [];
+  let rowEnd = 0;
+  for (const row of data[1].matchAll(/<(Table\d*)\b[^>]*>([\s\S]*?)<\/\1>/g)) {
+    if (data[1].slice(rowEnd, row.index).trim()) throw unavailable();
+    const fields: Record<string, string> = Object.create(null);
+    let fieldEnd = 0;
+    for (const field of row[2].matchAll(/<([A-Za-z_][\w.-]*)(?:\s*\/>|>([^<]*)<\/\1>)/g)) {
+      if (row[2].slice(fieldEnd, field.index).trim() || Object.hasOwn(fields, field[1])) throw unavailable();
+      fields[field[1]] = decodeXml(field[2] ?? "").trim();
+      fieldEnd = field.index + field[0].length;
+    }
+    if (row[2].slice(fieldEnd).trim() || !Object.keys(fields).length) throw unavailable();
+    rows.push(fields);
+    rowEnd = row.index + row[0].length;
+  }
+  if (data[1].slice(rowEnd).trim()) throw unavailable();
+  return rows;
+}
+
+export type CalculusWarehouse = { id: string; code: string; name: string };
+const warehouseCache = new WeakMap<CalculusConfig, { warehouse: CalculusWarehouse; expires: number }>();
+
+export async function resolveCalculusWarehouse(config: CalculusConfig, deadline: number): Promise<CalculusWarehouse> {
+  const cached = warehouseCache.get(config);
+  if (cached && cached.expires > Date.now()) return cached.warehouse;
+  const rows = confirmedCalculusRows(await callCalculus(config, "PodaciOrgJed", { ID: config.settings.warehouseId }, { deadline }));
+  const row = rows[0];
+  if (rows.length !== 1 || row.ID !== config.settings.warehouseId || !xmlField.safeParse(row.sifra).success)
+    throw new HttpError(409, "Calculus nije potvrdio tačnu šifru podešenog magacina. Proverite organizacionu jedinicu pre slanja.");
+  const warehouse = { id: row.ID, code: row.sifra, name: clean(row.interninaziv ?? row.naziv, 120) || row.sifra };
+  if (config.settings.warehouseCode && config.settings.warehouseCode !== warehouse.code)
+    console.warn("Calculus: podešena šifra magacina se razlikuje od aktuelne šifre organizacione jedinice.");
+  warehouseCache.set(config, { warehouse, expires: Date.now() + 60_000 });
+  return warehouse;
+}
+
 export type CalculusArticle = { code: string; name: string; tax: string };
 
 export async function findCalculusArticle(config: CalculusConfig, code: string, deadline: number) {
@@ -381,12 +431,17 @@ export async function findCalculusCompany(config: CalculusConfig, pib: string, d
 
 export type CalculusDocument = {
   id: string; number: string; prefix: string; status: string; finished: string; warehousePosted: string; booked: string;
+  reference: string; fiscalNumber: string | null; fiscalKnown: boolean;
+  warehouseStatus: string | null; paymentName: string | null; sent: string | null;
 };
 
 export async function readCalculusDocument(config: CalculusConfig, id: string, deadline: number) {
-  const rows = calculusRows(await callCalculus(config, "PodaciDokumenata", { id }, { deadline, timeout: 20_000 }));
-  const row = rows.find((candidate) => candidate.ID === id);
-  if (!row) return null;
+  const raw = await callCalculus(config, "PodaciDokumenata", { id }, { deadline, timeout: 20_000 });
+  const rows = confirmedCalculusRows(raw);
+  if (!rows.length) return null;
+  const row = rows[0];
+  if (rows.length !== 1 || row.ID !== id)
+    throw new HttpError(409, "Calculus nije potvrdio identitet dokumenta. Proverite ga po referenci porudžbine.");
   return {
     id,
     number: clean(row.BrojDOk ?? row.BrojDok, 60),
@@ -395,13 +450,30 @@ export async function readCalculusDocument(config: CalculusConfig, id: string, d
     finished: row.zavrsen ?? "",
     warehousePosted: row.ProkMag ?? "",
     booked: row.ProkKnj ?? "",
+    reference: row.EkstDok1 ?? "",
+    fiscalNumber: row.BrojFiskala || null,
+    fiscalKnown: Object.hasOwn(row, "BrojFiskala") || /<(?:[\w-]+:)?element\b[^>]*\bname="BrojFiskala"/.test(raw),
+    warehouseStatus: row.StatusUMag || null,
+    paymentName: row.NacPl || null,
+    sent: row.Poslat || null,
   } satisfies CalculusDocument;
 }
 
-// A draft the shop created and nobody completed, posted or booked in Calculus yet.
+export async function readCalculusLinkedDocuments(config: CalculusConfig, id: string, deadline: number) {
+  const rows = confirmedCalculusRows(await callCalculus(config, "SviVezaniDokumentiOperDok", { iddok: id }, { deadline }));
+  return rows.map((row) => {
+    if (!calculusId.safeParse(row.Kljuc).success)
+      throw new HttpError(503, "Calculus nije potvrdio identitet vezanog dokumenta.");
+    return { id: row.Kljuc, number: clean(row.Broj, 60), type: row.SifraTipa ?? "" };
+  });
+}
+
+// A draft the shop created and nobody fiscalized, completed, posted or booked.
+// Linked documents and the order reference are checked separately before removal.
 export function calculusDraftRemovable(document: CalculusDocument, settings: CalculusDraftSettings) {
   return Object.values(settings.documentTypes).includes(document.prefix) && document.status === "B" &&
-    document.finished === "N" && document.warehousePosted === "N" && document.booked === "N";
+    document.finished === "N" && document.warehousePosted === "N" && document.booked === "N" &&
+    document.fiscalKnown && !document.fiscalNumber;
 }
 
 export async function deleteCalculusDocument(config: CalculusConfig, id: string, deadline: number) {
@@ -438,7 +510,8 @@ export async function resolveCalculusDraft(config: CalculusConfig, draft: Calcul
       vpcena: rate === null ? "" : (Math.round((Number(line.mpcena) / (1 + rate)) * 100) / 100).toFixed(2),
     };
   });
-  return { header: { ...draft.header, komitentID: customerId }, warehouseCode: draft.warehouseCode, lines };
+  const warehouse = await resolveCalculusWarehouse(config, deadline);
+  return { header: { ...draft.header, komitentID: customerId }, warehouseCode: warehouse.code, lines };
 }
 export type ResolvedCalculusDraft = Awaited<ReturnType<typeof resolveCalculusDraft>>;
 
