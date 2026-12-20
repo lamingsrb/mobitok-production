@@ -12,7 +12,9 @@
     "node": ">=22.0.0"
   },
   "dependencies": {
+    "@hyzyla/pdfium": "3.0.1",
     "@supabase/supabase-js": "2.116.0",
+    "jsqr": "1.4.0",
     "lucide-react": "latest",
     "motion": "latest",
     "next": "16.4.6",

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ClipboardList, CheckCircle2, Copy, ExternalLink, Package, RefreshCw, TriangleAlert } from "lucide-react";
+import { localUkmDraft } from "@/lib/fulfillment-drafts";
 import "./procurement-fulfillment.css";
 
 type Api = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -51,6 +52,8 @@ type Receipt = {
   note: string;
   version: number;
   calculus_state: string;
+  calculus_document_id?: string | null;
+  calculus_receipt_id?: string | null;
   calculus_document_number: string | null;
   calculus_receipt_number: string | null;
   calculus_error: string | null;
@@ -382,6 +385,7 @@ function ReceiptEditor({ form, disabled, mutate, onClose }: {
 function ReceiptHistoryEntry({ receipt, enabled, disabled, mutate }: {
   receipt: Receipt; enabled: boolean; disabled: boolean; mutate: Mutation;
 }) {
+  const draft = !enabled ? localUkmDraft(receipt) : null;
   const [edit, setEdit] = useState(false);
   const [manual, setManual] = useState(false);
   const [manualNote, setManualNote] = useState("");
@@ -435,6 +439,15 @@ function ReceiptHistoryEntry({ receipt, enabled, disabled, mutate }: {
     </div>
     {receipt.calculus_document_number && <p>UKM {receipt.calculus_document_number}{receipt.calculus_receipt_number && " · " + receipt.calculus_receipt_number}</p>}
     {receipt.calculus_error && <p className="procful-warning">{receipt.calculus_error}</p>}
+    {draft && <section className="procful-draft" data-testid="local-ukm-draft" aria-label="Lokalni nacrt UKM">
+      <div>
+        <h5>Lokalni nacrt UKM</h5>
+        {draft.total && <strong>{draft.total}</strong>}
+        <small>Samo u adminu. Pre unosa proverite šifre dobavljača i postojeće dokumente u Calculusu.</small>
+        {draft.issue && <p className="procful-warning">{draft.issue}</p>}
+      </div>
+      <CopyText label="Kopiraj UKM nacrt" value={draft.clipboard} disabled={disabled || edit || manual || !draft.clipboard} />
+    </section>}
     <details className="procful-history-items">
       <summary>Stavke i podaci o prijemu</summary>
       {receipt.supplier_invoice_date && <p>Datum fakture {receipt.supplier_invoice_date}</p>}
@@ -443,6 +456,7 @@ function ReceiptHistoryEntry({ receipt, enabled, disabled, mutate }: {
       {receipt.items.map((item) => <div className="procful-history-item" key={item.order_item_id}>
         <strong>{item.supplier_sku || "—"} · {item.name}</strong>
         <small>{item.order_reference} · {item.quantity} kom. · Neto / kom. {money(item.unit_cost_net)}</small>
+        <small>Prodajna sa PDV-om / kom. {money(item.sale_price_gross)}</small>
         {item.cost_override_reason && <small>{item.cost_override_reason}</small>}
       </div>)}
     </details>

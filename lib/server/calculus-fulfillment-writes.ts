@@ -1,12 +1,13 @@
 import { z } from "zod";
 import {
-  CALCULUS_MANUAL_MAPPINGS_SINCE, callCalculus, calculusCodeUsable, confirmedCalculusRows,
+  CALCULUS_MANUAL_MAPPINGS_SINCE, callCalculus, calculusCodeUsable, calculusPackingSettings, calculusPurchaseSettings, confirmedCalculusRows,
   loadCalculusDraftConfig, prepareCalculusDraft, readCalculusLinkedDocuments, resolveCalculusWarehouse,
   type CalculusConfig, type CalculusOrderSnapshot,
 } from "./calculus";
 import { getAdminClient, HttpError } from "./supabase";
 
 type Kind = "ukm" | "otp";
+type Mode = "draft" | "post";
 const jobSchema = z.object({
   id: z.string().uuid(), kind: z.enum(["ukm", "otp"]), target_id: z.string().uuid(),
   lease_token: z.string().uuid(), attempt_count: z.number().int().positive(),
@@ -41,6 +42,21 @@ type Row = Record<string, string>;
 type Document = { id: string; number: string; prefix: string; date: string; row: Row; fiscalKnown: boolean };
 class ReviewRequired extends Error {}
 const requireReview = (message: string): never => { throw new ReviewRequired(message); };
+function confirmConnection(config: CalculusConfig) {
+  if (config.url.protocol !== "https:" || !config.authorization)
+    requireReview("Za prenos UKM i OTP potrebna je potvrđena zaštićena veza sa Calculusom.");
+}
+// Keep the mode in every durable step, so a settings change cannot escalate an interrupted draft.
+function confirmMode(job: FulfillmentJob, mode: Mode) {
+  const step = job.write_step;
+  const allowed = mode === "draft"
+    ? (job.kind === "otp" ? /^draft:form$/ : /^draft:(?:header|line:(?:0|[1-9]\d*))$/)
+    : (job.kind === "otp" ? /^(?:form|post)$/ : /^(?:header|line:(?:0|[1-9]\d*)|form|post)$/);
+  if (job.write_started !== (step !== null) || (job.write_pending && !job.write_started) ||
+    (step !== null && !allowed.test(step)) ||
+    (mode === "draft" && (job.related_document_id || job.related_document_number)))
+    requireReview("Način obrade ili prethodni korak prenosa se promenio. Proverite postojeći dokument u Calculusu.");
+}
 const validId = (value: string | null | undefined): value is string => !!value && /^[1-9]\d{0,9}$/.test(value);
 const localDay = (date = new Date()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Belgrade" }).format(date);
 function day(value: string | undefined | null) {
@@ -116,7 +132,7 @@ function confirmWarehouse(document: Document, warehouse: string) {
 }
 function untouched(document: Document) {
   const row = document.row;
-  return row.Status === "B" && row.zavrsen === "N" && row.ProkMag === "N" && row.ProkKnj === "N" && !row.BrojFiskala;
+  return document.fiscalKnown && row.Status === "B" && row.zavrsen === "N" && row.ProkMag === "N" && row.ProkKnj === "N" && !row.BrojFiskala;
 }
 async function readLines(config: CalculusConfig, id: string, deadline: number) {
   return confirmedCalculusRows(await callCalculus(config, "PodaciStavkiDokumenta", { iddok: id }, { deadline }));
@@ -182,29 +198,34 @@ async function readMovement(config: CalculusConfig, id: string, prefix: "PRE" | 
   verifyLines(await readLines(config, id, deadline), expected, warehouse, { linked: true, combine: true });
   return doc;
 }
-async function formAndPost({ config, job, journal, source, prefix, date, warehouse, expected, prohibitWrite, checkSource, deadline }: {
+async function processMovement({ config, job, journal, source, prefix, mode, date, warehouse, expected, prohibitWrite, checkSource, deadline }: {
   config: CalculusConfig; job: FulfillmentJob; journal: Ledger; source: Document; prefix: "PRE" | "OTP";
-  date: string; warehouse: string; expected: ExpectedLine[]; prohibitWrite: boolean;
+  mode: Mode; date: string; warehouse: string; expected: ExpectedLine[]; prohibitWrite: boolean;
   checkSource: () => Promise<void>; deadline: number;
 }) {
   const related = prefix === "PRE";
+  if (related && mode !== "post") return requireReview("U režimu nacrta nije dozvoljeno formiranje prijemnice.");
+  const formStep = mode === "draft" ? "draft:form" : "form";
   const savedId = related ? job.related_document_id : job.document_id;
   const linkType = related ? "MUEPRIJEM" : "MIEOTPREM";
-  async function linkedId() {
+  async function linkedId(number?: string) {
     const links = await readCalculusLinkedDocuments(config, source.id, deadline);
     const expectedLinks = links.filter((link) => link.type === linkType);
     if (expectedLinks.length > 1 || links.length !== expectedLinks.length)
       return requireReview("Calculus ima neočekivane ili višestruke vezane dokumente. Potrebna je ručna provera.");
     const id = expectedLinks[0]?.id;
     if (savedId && id !== savedId) return requireReview("Sačuvani ID vezanog dokumenta više nije potvrđen u Calculusu.");
+    if (number && expectedLinks[0]?.number !== number) return requireReview("Broj vezanog dokumenta nije potvrđen u Calculusu.");
     return id;
   }
   let id = await linkedId();
   if (!id) {
-    if (job.write_pending) return requireReview("Ishod formiranja vezanog dokumenta nije potvrđen. Ne šaljite ponovo bez ručne provere.");
+    if (job.write_pending || job.write_step === formStep || job.write_step === "post")
+      return requireReview("Ishod formiranja vezanog dokumenta nije potvrđen. Ne šaljite ponovo bez ručne provere.");
     if (prohibitWrite) return requireReview("Fiskalizovana faktura se samo proverava. Vezani dokument nije potvrđen.");
     await checkSource();
-    await journal.start("form");
+    if (await linkedId()) return requireReview("U međuvremenu je formiran vezani dokument. Proverite ga pre nastavka.");
+    await journal.start(formStep);
     const response = (await callCalculus(config, "FormMagDokPoProdDok", { iddok: source.id, prof: "N" }, { deadline })).trim();
     if (response !== "OK") return requireReview("Calculus nije potvrdio formiranje vezanog dokumenta. Proverite postojeće dokumente pre ponavljanja.");
     id = await linkedId();
@@ -217,18 +238,39 @@ async function formAndPost({ config, job, journal, source, prefix, date, warehou
   const patch: Checkpoint = related
     ? { p_related_document_id: id, p_related_document_number: movement.number }
     : { p_document_id: id, p_document_number: movement.number };
-  if (job.write_pending && job.write_step === "form") await journal.confirm("form", patch);
+  if (mode === "draft") {
+    // A linked OTP may already exist, or Form may have succeeded before a lost response.
+    // Require a stable, untouched pair. Never post, unlink, delete or replace either document.
+    if (prohibitWrite || !untouched(movement) || (job.document_number && job.document_number !== movement.number))
+      return requireReview("Otpremnica nije potvrđena kao neproknjižen nacrt uz nefiskalizovanu fakturu.");
+    await checkSource();
+    if (await linkedId(movement.number) !== id) return requireReview("Veza otpremnice i fakture se promenila.");
+    const links = await readCalculusLinkedDocuments(config, id, deadline);
+    if (links.length > 1 || links.some((link) => link.id !== source.id || link.number !== source.number))
+      return requireReview("Otpremnica ima neočekivane vezane dokumente. Proverite ih u Calculusu.");
+    const verified = await readMovement(config, id, prefix, date, warehouse, expected, deadline);
+    if (!untouched(verified) || verified.number !== movement.number || verified.row.EkstDok1 !== source.row.EkstDok1)
+      return requireReview("Nacrt otpremnice je promenjen tokom provere. Proverite dokument u Calculusu.");
+    if (job.write_pending) await journal.confirm(formStep, patch);
+    else await journal.save(patch);
+    return "draft" as const;
+  }
+  if (job.write_pending && job.write_step === formStep) await journal.confirm(formStep, patch);
   else await journal.save(patch);
   if (movement.row.ProkMag === "P") {
     if (job.write_pending && job.write_step === "post") await journal.confirm("post");
     if (job.write_pending) return requireReview("Korak upisa nije potvrđen iako je vezani dokument proknjižen.");
-    return;
+    return "posted" as const;
   }
   if (job.write_pending) return requireReview("Ishod knjiženja nije potvrđen. Potrebna je ručna provera stanja dokumenta.");
   if (prohibitWrite) return requireReview("Fiskalizovana faktura ima neproknjiženu otpremnicu. Obratite se knjigovođi.");
+  if (job.write_step !== formStep) return requireReview("Postojeći nacrt nije formiran ovim prenosom. Knjiženje zahteva ručnu proveru.");
   if (!untouched(movement)) return requireReview("Vezani dokument nije potvrđen kao neproknjižen nacrt.");
   await checkSource();
   if (await linkedId() !== id) return requireReview("Veza dokumenta se promenila pre knjiženja.");
+  const beforePosting = await readMovement(config, id, prefix, date, warehouse, expected, deadline);
+  if (!untouched(beforePosting) || beforePosting.number !== movement.number || (!related && beforePosting.row.EkstDok1 !== source.row.EkstDok1))
+    return requireReview("Vezani dokument je promenjen pre knjiženja. Potrebna je ručna provera.");
   await journal.start("post");
   const response = (await callCalculus(config, "KnjizenjeOperDok", { kljuc: id, proknjizen: "P", magknj: "M" }, { deadline })).trim();
   if (response !== "USPEŠNO ZAVRŠENO") return requireReview(/(?:bi[cć]e|[cć]e biti) u minusu/i.test(response)
@@ -238,15 +280,21 @@ async function formAndPost({ config, job, journal, source, prefix, date, warehou
   movement = await readMovement(config, id, prefix, date, warehouse, expected, deadline);
   if (movement.row.ProkMag !== "P") return requireReview("Magacinsko knjiženje još nije potvrđeno u Calculusu.");
   await journal.confirm("post", related ? { p_related_document_number: movement.number } : { p_document_number: movement.number });
+  return "posted" as const;
 }
 async function runReceipt(config: CalculusConfig, job: FulfillmentJob, input: ReceiptSnapshot, journal: Ledger, deadline: number) {
-  const purchase = config.settings.purchase;
+  const purchase = calculusPurchaseSettings.safeParse(config.settings.purchase).data;
   const supplier = purchase && Object.hasOwn(purchase.suppliers, input.supplier) ? purchase.suppliers[input.supplier] : null;
-  if (!purchase || !purchase.draftCalculationConfirmed || !supplier || input.id !== job.target_id || !input.lines.length)
+  if (!purchase || !supplier || input.id !== job.target_id || !input.lines.length)
     return requireReview("Podešavanja za automatsku ulaznu kalkulaciju dobavljača nisu potvrđena.");
-  const date = day(purchase.dateSource === "receipt" ? input.receivedOn : input.invoiceDate);
-  if (date > localDay()) return requireReview("Datum ulazne kalkulacije je u budućnosti.");
-  const formEnabled = purchase.formReceiptConfirmed === true && purchase.linkedFieldsConfirmed === true && purchase.warehousePostingConfirmed === true;
+  confirmMode(job, purchase.mode);
+  const headerStep = purchase.mode === "draft" ? "draft:header" : "header";
+  const linePrefix = purchase.mode === "draft" ? "draft:line:" : "line:";
+  if (!input.invoiceNumber.trim() || !input.invoiceDate)
+    return requireReview("Pre prenosa dopunite broj i datum računa dobavljača.");
+  const received = day(input.receivedOn), invoiced = day(input.invoiceDate);
+  const date = purchase.dateSource === "receipt" ? received : invoiced;
+  if (received > localDay() || invoiced > localDay()) return requireReview("Datum prijema ili računa dobavljača je u budućnosti.");
   const warehouse = await resolveCalculusWarehouse(config, deadline);
   const customer = confirmedCalculusRows(await callCalculus(config, "PodaciKomitenta", { ID: supplier.customerId }, { deadline }));
   if (customer.length !== 1 || customer[0].ID !== supplier.customerId || customer[0].nekoristise === "D")
@@ -261,7 +309,7 @@ async function runReceipt(config: CalculusConfig, job: FulfillmentJob, input: Re
   let id = job.document_id;
   if (!id) {
     if (job.write_started || job.write_pending) return requireReview("ID ulazne kalkulacije nije sačuvan posle pokušaja upisa. Pronađite dokument po referenci prijema i uskladite ručno.");
-    await journal.start("header");
+    await journal.start(headerStep);
     id = await insertId(config, "UbaciZagDokID", {
       vrstadokumenta: purchase.documentType, datum: date, datumprometa: date, komitentID: supplier.customerId,
       magacinID: config.settings.warehouseId, kreatorID: config.settings.creatorId, valuta: config.settings.currencyCode,
@@ -275,33 +323,39 @@ async function runReceipt(config: CalculusConfig, job: FulfillmentJob, input: Re
   const confirmHeader = async () => {
     const doc = await readDocument(config, id, deadline);
     if (doc.prefix !== purchase.documentType || doc.row.EkstDok3 !== reference || doc.date !== date ||
-      (input.invoiceNumber && doc.row.EkstDok1 !== input.invoiceNumber) ||
-      (input.orderReference && doc.row.EkstDok2 !== input.orderReference) ||
-      (doc.row.KomitentID && doc.row.KomitentID !== supplier.customerId))
+      doc.row.EkstDok1 !== input.invoiceNumber || (doc.row.EkstDok2 ?? "") !== input.orderReference ||
+      doc.row.KomitentID !== supplier.customerId || (job.document_number && doc.number !== job.document_number))
       return requireReview("ID ulazne kalkulacije ne odgovara referenci i datumu prijema.");
     confirmWarehouse(doc, warehouse.code);
     return doc;
   };
   let document = await confirmHeader();
-  if (job.write_pending && job.write_step === "header") await journal.confirm("header", { p_document_number: document.number });
+  if (job.write_pending && job.write_step === headerStep) await journal.confirm(headerStep, { p_document_number: document.number });
   else await journal.save({ p_document_number: document.number });
   let observed = verifyLines(await readLines(config, id, deadline), expected, warehouse.code, { subset: true });
   // The deterministic line sequence is persisted separately from the acknowledged header ID.
   // An absent line after an interrupted request is ambiguous, never retried automatically.
-  if (job.write_pending && job.write_step?.startsWith("line:")) {
-    const index = Number(job.write_step.slice(5));
+  if (job.write_step?.startsWith(linePrefix)) {
+    const index = Number(job.write_step.slice(linePrefix.length));
     if (!Number.isInteger(index) || index < 0 || index >= expected.length || observed.size !== index + 1 ||
       expected.slice(0, index + 1).some((line) => !observed.has(line.code)))
       return requireReview("Ishod prethodnog upisa stavke nije potvrđen. Proverite stavke ulazne kalkulacije.");
-    await journal.confirm(job.write_step);
+    if (job.write_pending) await journal.confirm(job.write_step);
   }
   if (observed.size < expected.length) {
-    if (job.write_pending || !untouched(document) || (await readCalculusLinkedDocuments(config, id, deadline)).length ||
+    const previousStep = observed.size === 0 ? headerStep : linePrefix + (observed.size - 1);
+    if (job.write_pending || job.write_step !== previousStep || !job.write_started || !untouched(document) ||
       expected.slice(0, observed.size).some((line) => !observed.has(line.code)))
       return requireReview("Postojeća ulazna kalkulacija nije potvrđen nacrt sa očekivanim stavkama.");
     for (let index = observed.size; index < expected.length; index++) {
+      // The accountant may have linked, edited or posted the draft between two SOAP calls.
+      if (!untouched(await confirmHeader()) || (await readCalculusLinkedDocuments(config, id, deadline)).length)
+        return requireReview("Ulazna kalkulacija je izmenjena ili ima vezane dokumente. Proverite je u Calculusu.");
+      const current = verifyLines(await readLines(config, id, deadline), expected, warehouse.code, { subset: true });
+      if (current.size !== index || expected.slice(0, index).some((item) => !current.has(item.code)))
+        return requireReview("Stavke su se promenile pre upisa. Proverite ulaznu kalkulaciju u Calculusu.");
       const line = expected[index];
-      await journal.start(`line:${index}`);
+      await journal.start(linePrefix + index);
       await insertId(config, "UbaciStavDok", {
         kljucdok: id, magacin: warehouse.code, artusl: "A", sifartusl: line.code, nazartusl: line.name, tarifa: line.tax,
         kolicina: String(line.quantity), nabcena: amount(line.cost!), vpcena: amount(line.net), mpcena: amount(line.gross),
@@ -309,12 +363,12 @@ async function runReceipt(config: CalculusConfig, job: FulfillmentJob, input: Re
       observed = verifyLines(await readLines(config, id, deadline), expected, warehouse.code, { subset: true });
       if (observed.size !== index + 1 || expected.slice(0, index + 1).some((item) => !observed.has(item.code)))
         return requireReview("Upisana stavka nije potvrđena sa očekivanim količinama i cenama.");
-      await journal.confirm(`line:${index}`);
+      await journal.confirm(linePrefix + index);
     }
   }
   verifyLines(await readLines(config, id, deadline), expected, warehouse.code);
   document = await confirmHeader();
-  if (!formEnabled) {
+  if (purchase.mode === "draft") {
     if (job.write_pending || job.related_document_id || (await readCalculusLinkedDocuments(config, id, deadline)).length || !untouched(document))
       return requireReview("Postojeća kalkulacija zahteva proveru vezanih dokumenata i knjiženja.");
     return "draft" as const;
@@ -324,14 +378,14 @@ async function runReceipt(config: CalculusConfig, job: FulfillmentJob, input: Re
     if (!untouched(doc)) requireReview("Ulazna kalkulacija više nije potvrđena kao neproknjižen nacrt.");
     verifyLines(await readLines(config, id, deadline), expected, warehouse.code);
   };
-  await formAndPost({ config, job, journal, source: document, prefix: "PRE", date, warehouse: warehouse.code, expected, prohibitWrite: false, checkSource, deadline });
-  return "posted" as const;
+  return processMovement({ config, job, journal, source: document, prefix: "PRE", mode: purchase.mode, date,
+    warehouse: warehouse.code, expected, prohibitWrite: false, checkSource, deadline });
 }
 
 async function runPacking(config: CalculusConfig, job: FulfillmentJob, input: PackingSnapshot, journal: Ledger, deadline: number, recordFiscal: RecordFiscal) {
-  const packing = config.settings.packing;
-  if (!packing?.datesConfirmed || !packing.linkedFieldsConfirmed || !packing.warehousePostingConfirmed || !packing.stockProcedureConfirmed)
-    return requireReview("Pravila datuma, magacinskog knjiženja i lagera za otpremnicu nisu potvrđena.");
+  const packing = calculusPackingSettings.safeParse(config.settings.packing).data;
+  if (!packing) return requireReview("Pravila datuma, načina formiranja i lagera za otpremnicu nisu potvrđena.");
+  confirmMode(job, packing.mode);
   const warehouse = await resolveCalculusWarehouse(config, deadline);
   const articles = await resolveArticles(config, input.articles, deadline);
   const codes = Object.fromEntries(articles.entries());
@@ -361,19 +415,20 @@ async function runPacking(config: CalculusConfig, job: FulfillmentJob, input: Pa
   const prohibitWrite = input.locallyFiscalized || !!source.row.BrojFiskala;
   const checkSource = async () => {
     const fa = await confirmSource();
-    if (input.locallyFiscalized || fa.row.BrojFiskala || !untouched(fa) || fa.date !== source.date)
+    if (input.locallyFiscalized || fa.row.BrojFiskala || !untouched(fa) || fa.date !== source.date ||
+      fa.number !== source.number || fa.row.KomitentID !== source.row.KomitentID)
       return requireReview("Faktura je fiskalizovana ili više nije potvrđen neproknjižen nacrt. Potrebna je ručna provera otpremnice.");
     if (packing.formDateSource === "packing" && localDay() !== day(input.packedOn) && !(await readCalculusLinkedDocuments(config, source.id, deadline)).some((link) => link.type === "MIEOTPREM"))
       return requireReview("Dan pakovanja je prošao i datum nove otpremnice nije potvrđen.");
   };
-  await formAndPost({ config, job, journal, source, prefix: "OTP", date, warehouse: warehouse.code,
+  return processMovement({ config, job, journal, source, prefix: "OTP", mode: packing.mode, date, warehouse: warehouse.code,
     expected: merchandise, prohibitWrite, checkSource, deadline });
-  return "posted" as const;
 }
 
 /** Execute only a durably leased job using a supplied immutable snapshot and checkpoint implementation. */
 export async function executeCalculusFulfillmentJob(config: CalculusConfig, job: FulfillmentJob, input: FulfillmentSnapshot, persist: Persist, deadline: number, recordFiscal: RecordFiscal = async () => {}) {
   if (job.kind !== input.kind) return requireReview("Vrsta zaduženja za Calculus nije potvrđena.");
+  confirmConnection(config);
   const journal = ledger(job, persist, deadline);
   return input.kind === "ukm" ? runReceipt(config, job, input, journal, deadline) : runPacking(config, job, input, journal, deadline, recordFiscal);
 }
@@ -389,7 +444,7 @@ const packingOrderSchema = z.object({ reference: z.string(), payment_method: z.s
   total: dbMoney, discount_percent: dbMoney, delivery_fee_snapshot: dbMoney, payable_total: dbMoney, order_items: z.array(dbItem).min(1) });
 const packingFulfillmentSchema = z.object({ stage: z.enum(["packed", "fiscalized", "label_created"]), packed_at: z.string().min(1),
   otp_state: z.literal("sending"), fiscal_number: z.string().nullable() });
-const packingExportSchema = z.object({ state: z.enum(["exported", "review_required"]), document_id: z.string().regex(/^[1-9]\d{0,9}$/) });
+const packingExportSchema = z.object({ state: z.literal("exported"), document_id: z.string().regex(/^[1-9]\d{0,9}$/) });
 const receivedLineSchema = z.object({ order_item_id: z.string().uuid(), quantity: z.number().int().positive(), supplier_receipts: z.object({
   calculus_state: z.string(), received_on: z.string(), supplier_invoice_date: z.string().nullable(), calculus_document_id: z.string().nullable(),
   calculus_receipt_id: z.string().nullable() }) });
@@ -470,6 +525,7 @@ export async function processCalculusFulfillmentJobs(kind: Kind, limit = 1, conf
   if (settingsError) throw new Error("Calculus fulfillment settings unavailable");
   if (!settings || settings[flag] !== true) return 0;
   config ??= loadCalculusDraftConfig();
+  confirmConnection(config);
   if (kind === "ukm" ? !config.settings.purchase : !config.settings.packing) throw new Error("Calculus fulfillment prerequisites unavailable");
   const workDeadline = deadline - 6_000;
   let completed = 0;

@@ -54,6 +54,34 @@ type MethodValues<M extends CalculusMethod> = Partial<Record<(typeof CALCULUS_ME
 
 const xmlField = z.string().trim().min(1).max(120).regex(/^[^\u0000-\u001f￾￿]+$/u);
 const calculusId = z.string().regex(/^[1-9][0-9]{0,9}$/);
+// A mode is required even when the historical confirmation flags are present.
+// Strict branches prevent misspelled or contradictory approvals from enabling writes.
+const taxRates = z.record(xmlField, z.number().min(0).max(100));
+const purchaseFields = {
+  documentType: z.literal("UKM"),
+  dateSource: z.enum(["receipt", "invoice"]),
+  draftCalculationConfirmed: z.literal(true),
+  suppliers: z.record(xmlField, z.strictObject({ customerId: calculusId })),
+  taxRates,
+};
+export const calculusPurchaseSettings = z.discriminatedUnion("mode", [
+  z.strictObject({ ...purchaseFields, mode: z.literal("draft") }),
+  z.strictObject({ ...purchaseFields, mode: z.literal("post"), formReceiptConfirmed: z.literal(true),
+    linkedFieldsConfirmed: z.literal(true), warehousePostingConfirmed: z.literal(true) }),
+]);
+const packingFields = {
+  // The vendor must confirm which date FormMagDokPoProdDok uses, without altering the FA.
+  formDateSource: z.enum(["fa", "packing"]),
+  datesConfirmed: z.literal(true),
+  linkedFieldsConfirmed: z.literal(true),
+  stockProcedureConfirmed: z.literal(true),
+  taxRates,
+};
+export const calculusPackingSettings = z.discriminatedUnion("mode", [
+  // Form has no parameter to force a draft. This requires a verified nonposting service configuration.
+  z.strictObject({ ...packingFields, mode: z.literal("draft"), draftFormConfirmed: z.literal(true) }),
+  z.strictObject({ ...packingFields, mode: z.literal("post"), warehousePostingConfirmed: z.literal(true) }),
+]);
 const draftSettings = z.object({
   // Calculus IDs (not codes): the shared retail customer has no code in Calculus.
   customerId: calculusId,
@@ -64,27 +92,9 @@ const draftSettings = z.object({
   currencyCode: xmlField,
   documentTypes: z.object({ cod: xmlField, card: xmlField, ips_qr: xmlField }),
   delivery: z.object({ code: xmlField, name: xmlField, tax: xmlField }),
-  // These optional confirmations are deliberately absent from the existing FA configuration.
-  // Production enablement requires vendor/accountant approval of the dates and posting workflow.
-  purchase: z.object({
-    documentType: z.literal("UKM"),
-    dateSource: z.enum(["receipt", "invoice"]),
-    draftCalculationConfirmed: z.literal(true),
-    suppliers: z.record(xmlField, z.object({ customerId: calculusId })),
-    taxRates: z.record(xmlField, z.number().min(0).max(100)),
-    formReceiptConfirmed: z.literal(true).optional(),
-    linkedFieldsConfirmed: z.literal(true).optional(),
-    warehousePostingConfirmed: z.literal(true).optional(),
-  }).optional().catch(undefined),
-  packing: z.object({
-    // The vendor must confirm which date FormMagDokPoProdDok uses, without altering the FA.
-    formDateSource: z.enum(["fa", "packing"]),
-    datesConfirmed: z.literal(true),
-    linkedFieldsConfirmed: z.literal(true),
-    warehousePostingConfirmed: z.literal(true),
-    stockProcedureConfirmed: z.literal(true),
-    taxRates: z.record(xmlField, z.number().min(0).max(100)),
-  }).optional().catch(undefined),
+  // A missing or invalid approval disables only that worker, preserving the existing FA workflow.
+  purchase: calculusPurchaseSettings.optional().catch(undefined),
+  packing: calculusPackingSettings.optional().catch(undefined),
 });
 export type CalculusDraftSettings = z.infer<typeof draftSettings>;
 

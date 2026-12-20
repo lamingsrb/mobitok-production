@@ -62,7 +62,7 @@ export async function GET(request: Request) {
     const calculusConfigured = calculusTransferReady();
     const transferSignal = AbortSignal.any([request.signal, AbortSignal.timeout(2500)]);
     // Podesavanja cena vidi samo administrator; marza ne izlazi nigde drugde.
-    const [settingsResult, calculusResult, queueResult, pricePublicationPending, fulfillmentRows, calculusAutomation] = await Promise.all([
+    const [settingsResult, calculusResult, queueResult, pricePublicationPending, fulfillmentRows, calculusAutomation, receiptMail] = await Promise.all([
       admin.from("shop_settings").select("*").eq("id", true).maybeSingle(),
       orderRows.length
         ? Promise.resolve(admin
@@ -84,12 +84,22 @@ export async function GET(request: Request) {
       catalogPricingPending(admin),
       fulfillmentOrderOverview(admin, actor.id, orderRows.map(order => order.id)).catch(() => null),
       calculusFulfillmentSettings(admin).catch(() => null),
+      orderRows.length ? Promise.resolve(admin.rpc("fiscal_mail_overview", {
+        p_actor_id: actor.id, p_order_ids: orderRows.map(order => order.id),
+      }).abortSignal(AbortSignal.timeout(4000))).catch(() => null) : null,
     ]);
     const { data: settingsRow, error: settingsReadError } = settingsResult;
     if (settingsReadError || !settingsRow)
       throw new HttpError(503, "Podešavanja prodavnice trenutno nisu dostupna.");
     const settings = { ...PODRAZUMEVANA_PODESAVANJA, ...(settingsRow ?? {}), margin_tiers: vazecaTabelaMarze(settingsRow.margin_tiers) };
     const calculusEnabled = calculusConfigured && !calculusResult?.error && !queueResult?.error;
+    const mailByOrder = new Map<string, unknown>();
+    if (!receiptMail?.error && Array.isArray(receiptMail?.data)) {
+      for (const row of receiptMail.data) {
+        const { order_id, status, attempted_at, accepted_at, updated_at, delivered_at } = row;
+        mailByOrder.set(order_id, { order_id, status, attempted_at, accepted_at, updated_at, delivered_at });
+      }
+    }
     const calculusExports = new Map(calculusResult?.data?.map((record) =>
       [record.order_id, visibleCalculusExport(record)] as const));
     const queueStates = new Map(queueResult?.data?.map(record => [record.order_id, record.state] as const));
@@ -116,7 +126,8 @@ export async function GET(request: Request) {
           const queue = queueStates.get(order.id);
           const bankBlocks = order.payment_method !== "cod" && ["authorized", "paid", "review_required", "refund_pending"].includes(order.payment_status);
           return {
-            ...order, supplier_orders, fulfillment, calculus_export: calculusExports.get(order.id) ?? queuedExports.get(order.id) ?? null,
+            ...order, supplier_orders, fulfillment, fiscal_mail: mailByOrder.get(order.id) ?? null,
+            calculus_export: calculusExports.get(order.id) ?? queuedExports.get(order.id) ?? null,
             can_edit: eligible && !hasDocument && !queue && order.status === "received" && orderUnpaidCod(order),
             // Nacrt u Calculusu ne blokira otkazivanje (briše se posle otkazivanja); čeka se samo prenos u toku.
             can_cancel: eligible && calculusExports.get(order.id)?.state !== "sending" && queue !== "processing" && !bankBlocks,

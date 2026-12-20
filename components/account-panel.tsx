@@ -57,6 +57,7 @@ import AdminSiteContentPanel from "./admin-site-content";
 import AdminComplaints from "./admin-complaints";
 import AdminOrderActions from "./admin-order-actions";
 import AdminOrderCard from "./admin-order-card";
+import { useFiscalMail, type FiscalMailRecord } from "./fiscal-mail";
 import OrderFulfillment, {
   ShippingOrderFilter,
   filterShippingOrders,
@@ -106,6 +107,7 @@ type Order = {
   supplier_orders?: { status: string; supplier?: string | null; supplier_label?: string | null }[] | null;
   customer?: { fullName?: string; email?: string; phone?: string; address?: string; city?: string; postalCode?: string; note?: string; billingCompany?: { name: string; pib: string } };
   calculus_export?: CalculusOrderTransfer | null;
+  fiscal_mail?: FiscalMailRecord | null;
   fulfillment?: OrderFulfillmentState | null;
   order_items?: {
     product_id: string;
@@ -572,6 +574,15 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     void loadData();
   }, [loadData]);
 
+  const refreshFiscalMail = useCallback(async (signal: AbortSignal) => {
+    const revision = requestId.current;
+    const result = await api<AdminData>("/api/admin", { signal }).catch(() => null);
+    if (result && !signal.aborted && revision === requestId.current)
+      setAdmin(previous => previous && withLastCalculusInspection(previous, { ...previous, orders: result.orders }));
+  }, [api]);
+  const fiscalMail = useFiscalMail(mode === "admin" && admin && view !== "recover" ? session?.user.id ?? null : null,
+    activeUserId, api, admin?.orders ?? [], refreshFiscalMail);
+
   const showCalculusSettings = mode === "admin" && adminTab === "calculus" && Boolean(admin);
   const loadCalculusSettings = useCallback(async (signal?: AbortSignal) => {
     const actor = activeUserId.current;
@@ -596,6 +607,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const pendingCalculusOrders = mode === "admin" && adminTab === "orders" && Boolean(admin?.calculusEnabled &&
     admin.orders.some((order) => ["queued", "sending"].includes(order.calculus_export?.state ?? "")));
   const pendingFulfillmentOrders = mode === "admin" && adminTab === "orders" && Boolean(admin?.orders.some((order) => {
+    if (order.fiscal_mail && ["sending", "accepted"].includes(order.fiscal_mail.status)) return true;
     const fulfillment = order.fulfillment;
     if (!fulfillment || order.demo || ["completed", "cancelled"].includes(order.status)) return false;
     if (["queued", "sending"].includes(fulfillment.otp_state)) return true;
@@ -714,6 +726,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   }
   async function logout() {
     if (!client) return;
+    fiscalMail.stop();
     setBusy(true);
     setAuthError("");
     setMessage("");
@@ -1103,7 +1116,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   }
 
   const calculusFilteredOrders = filterCalculusOrders(admin?.orders ?? [], calculusFilter);
-  const visibleAdminOrders = filterShippingOrders(calculusFilteredOrders, shippingFilter);
+  const visibleAdminOrders = filterShippingOrders(calculusFilteredOrders, shippingFilter).filter(order => fiscalMail.matches(order));
   const downloadableOrders = visibleAdminOrders.filter((order) => !order.demo).length;
   const shippableOrders = visibleAdminOrders.filter(shippableOrder);
   const orderOpen = (order: Order) => openOrders[order.id] ?? requestedOrder === order.reference;
@@ -2163,6 +2176,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       <h2>Porudžbine</h2>
                       <Package size={23} />
                     </div>
+                    {fiscalMail.control}
                     <CalculusOrderTools
                       filter={calculusFilter}
                       onFilter={setCalculusFilter}
@@ -2234,6 +2248,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                         {order.fulfillment && (
                           <OrderFulfillment
                             order={order}
+                            fiscalMail={fiscalMail.panel(order, !!savingId)}
                             automation={admin.calculusAutomation}
                             busy={savingId === "fulfillment-" + order.id}
                             locked={!!savingId}
@@ -2252,6 +2267,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                             onRetry={() => void changeOrderFulfillment(order.id, { action: "retry", kind: "otp", targetId: order.id })}
                           />
                         )}
+                        {!order.fulfillment && fiscalMail.panel(order, !!savingId)}
                         <AdminOrderActions order={order} api={api} onRefresh={loadData} busy={!!savingId} cancellationBlocked={!!bankProcessingRequired(order)} />
                         <form
                           className="account-order-status-form"

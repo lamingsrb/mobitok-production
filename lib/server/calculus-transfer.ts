@@ -15,6 +15,7 @@ import {
   type CalculusConfig,
 } from "./calculus";
 import { getAdminClient, HttpError } from "./supabase";
+import { observeOtp } from "./otp-observation";
 
 const claimSchema = calculusExportRow.extend({ claimed: z.boolean() });
 const stateFields = "state,document_id,document_number,updated_at";
@@ -91,6 +92,8 @@ export async function inspectCalculusOrder(orderId: string, config = loadCalculu
       fiscalNumber: referenceMatches ? document?.fiscalNumber ?? null : null,
       fiscalKnown: referenceMatches && Boolean(document?.fiscalKnown),
       linkedCount: linked?.length ?? null,
+      ...(referenceMatches && document && Object.values(config.settings.documentTypes).includes(document.prefix)
+        ? { otpObservation: observeOtp(document.id, linked) } : {}),
       removable: Boolean(document && referenceMatches && linked?.length === 0 &&
         current.state !== "sending" && calculusDraftRemovable(document, config.settings)),
       checkedAt: new Date().toISOString(),

@@ -580,9 +580,9 @@ function AutomationControls({ enabled, automation, saving, blocked, onSave }: {
   const locked = blocked || saving || (!enabled && !savedTracking);
   const unavailable = [
     { name: "Prijem robe i UKM", checked: automation.receiptsEnabled,
-      reason: "Čeka potvrđeni postupak UKM i prijemnice, knjigovođu, bezbednu vezu i probu u testnoj firmi." },
+      reason: "Admin priprema stavke UKM čim evidentirate prijem. Upis u Calculus čeka potvrdu postupka i probu u testnoj firmi." },
     { name: "Pakovanje i otpremnica", checked: automation.packingEnabled,
-      reason: "Čeka potvrdu datuma dokumenata, provere lagera i računovodstvenog postupka." },
+      reason: "Posle pakovanja admin priprema robu za otpremnicu bez dostave. Upis u Calculus čeka potvrdu datuma i probu bez knjiženja." },
     { name: "Detalji isporuke u Calculusu", checked: automation.deliveryDetailsEnabled,
       reason: "Čeka potvrđeni šifarnik kurirskih službi i pravilo popunjavanja dostave." },
     { name: "Mejl kupcu o slanju", checked: automation.shipmentEmailEnabled,
@@ -598,7 +598,7 @@ function AutomationControls({ enabled, automation, saving, blocked, onSave }: {
         <label className="admin-calculus-toggle">
           <span>
             <strong>Praćenje fiskalizacije</strong>
-            <small>Automatski čita broj fiskalnog računa iz Calculusa i prikazuje ga na porudžbini. Fiskalni račun izdaje se u kasi.</small>
+            <small>Čita broj fiskalnog računa iz Calculusa. Posle pakovanja proverava i da li faktura već ima otpremnicu. Fiskalni račun izdaje se u kasi.</small>
           </span>
           <input type="checkbox" role="switch" aria-label="Praćenje fiskalizacije" checked={tracking}
             disabled={locked} onChange={(event) => setTracking(event.target.checked)} />

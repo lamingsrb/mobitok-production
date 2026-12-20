@@ -17,6 +17,8 @@ export type Mejl = {
   subject: string;
   text: string;
   html: string;
+  // Only inline, server-validated content. Never ask the provider to fetch a URL.
+  pdfAttachment?: { filename: string; content: string };
   // Adresa posiljaoca (MAIL_FROM) nema sanduce, pa odgovor mora da ode na
   // adresu koju neko cita.
   replyTo?: string;
@@ -63,6 +65,7 @@ export async function posalji(mejl: Mejl, options?: { idempotencyKey?: string; s
   try {
     const odgovor = await fetch(RESEND_URL, {
       method: "POST",
+      redirect: "error",
       headers: {
         Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
         "Content-Type": "application/json",
@@ -74,6 +77,9 @@ export async function posalji(mejl: Mejl, options?: { idempotencyKey?: string; s
         subject: mejl.subject,
         text: mejl.text,
         html: mejl.html,
+        ...(mejl.pdfAttachment ? { attachments: [{
+          filename: mejl.pdfAttachment.filename, content: mejl.pdfAttachment.content,
+        }] } : {}),
         ...(mejl.replyTo ? { reply_to: mejl.replyTo } : {}),
       }),
       signal: options?.signal ? AbortSignal.any([kontrolor.signal, options.signal]) : kontrolor.signal,

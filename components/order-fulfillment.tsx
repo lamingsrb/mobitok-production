@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { CheckCircle2, Clipboard, CircleAlert, LoaderCircle, PackageCheck, Truck } from "lucide-react";
+import { localOtpDraft, otpObservation, type OtpObservation, type PackingSource } from "@/lib/fulfillment-drafts";
 import {
   dispatchRows, orderDateTime, paymentInstruction, paymentMethodName, PrintButton, rsd,
   type DispatchPrintData, type ShippingCustomer,
@@ -18,7 +19,7 @@ export type CalculusAutomation = {
   deliveryDetailsEnabled: boolean;
   shipmentEmailEnabled: boolean;
 };
-export type OrderFulfillmentState = {
+export type OrderFulfillmentState = OtpObservation & {
   stage: FulfillmentStage;
   version: number;
   packed_at?: string | null;
@@ -27,7 +28,7 @@ export type OrderFulfillmentState = {
   fiscalized_at?: string | null;
   fiscal_checked_at?: string | null;
   fiscal_error?: string | null;
-  otp_state: "not_sent" | "queued" | "sending" | "posted" | "review_required" | "manual";
+  otp_state: "not_sent" | "queued" | "sending" | "draft" | "posted" | "review_required" | "manual";
   otp_document_id?: string | null;
   otp_document_number?: string | null;
   otp_error?: string | null;
@@ -47,19 +48,10 @@ export type OrderFulfillmentState = {
   canRetry: boolean;
 };
 
-type FulfillmentOrder = {
+type FulfillmentOrder = Omit<PackingSource, "fulfillment"> & {
   id: string;
-  reference: string;
-  status: string;
-  demo: boolean;
-  currency: string;
-  total: number;
   customer?: ShippingCustomer;
-  payable_total?: number | null;
-  payment_method?: string | null;
-  payment_status?: string | null;
   fulfillment?: OrderFulfillmentState | null;
-  calculus_export?: { document_id?: string | null; document_number?: string | null } | null;
 };
 
 const stageLabel: Record<FulfillmentStage, string> = {
@@ -78,6 +70,7 @@ const otpLabel: Record<OrderFulfillmentState["otp_state"], string> = {
   not_sent: "Čeka otpremnicu",
   queued: "U redu za obradu",
   sending: "Obrada u toku",
+  draft: "Nacrt u Calculusu",
   posted: "Proknjižena",
   review_required: "Potrebna provera",
   manual: "Evidentirana ručna obrada",
@@ -323,9 +316,10 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
   );
 }
 
-export default function OrderFulfillment({ order, automation, busy, locked, error, onStage, onManual, onRetry, onShipment, onShipmentReturn, onPrintDispatch }: {
+export default function OrderFulfillment({ order, automation, fiscalMail, busy, locked, error, onStage, onManual, onRetry, onShipment, onShipmentReturn, onPrintDispatch }: {
   order: FulfillmentOrder;
   automation?: CalculusAutomation;
+  fiscalMail?: ReactNode;
   busy: boolean;
   locked: boolean;
   error?: string;
@@ -352,6 +346,8 @@ export default function OrderFulfillment({ order, automation, busy, locked, erro
   const fiscalOverdue = active && !fiscalized && Number.isFinite(packedAt) && Date.now() - packedAt > 24 * 60 * 60 * 1000;
   const showCashier = active && Boolean(fulfillment.packed_at) && !fiscalized;
   const currentDocument = order.calculus_export?.document_number;
+  const observedOtp = otpObservation(order);
+  const localOtp = !automation?.packingEnabled && !observedOtp ? localOtpDraft(order) : null;
   const amount = order.payable_total;
   const amountKnown = typeof amount === "number" && Number.isFinite(amount) && amount >= 0 && order.currency === "RSD";
   const canSetManual = order.status !== "cancelled" &&
@@ -397,8 +393,11 @@ export default function OrderFulfillment({ order, automation, busy, locked, erro
         </div>
         <div>
           <span>Otpremnica u Calculusu</span>
-          <strong data-testid="fulfillment-otp-state">{otpLabel[fulfillment.otp_state]}</strong>
+          <strong data-testid="fulfillment-otp-state">
+            {observedOtp ? (observedOtp.linked ? "Povezana sa fakturom" : "Potrebna provera") : otpLabel[fulfillment.otp_state]}
+          </strong>
           {fulfillment.otp_document_number && <small>{fulfillment.otp_document_number}</small>}
+          {fulfillment.otp_checked_at && <small>Poslednja provera {orderDateTime(fulfillment.otp_checked_at)}</small>}
         </div>
         {fulfillment.shipment_number && <div><span>Broj pošiljke</span><strong>{fulfillment.shipment_number}</strong>
           {fulfillment.shipment_provider && <small>{providerName(fulfillment.shipment_provider)}</small>}
@@ -411,6 +410,7 @@ export default function OrderFulfillment({ order, automation, busy, locked, erro
       {fulfillment.fiscal_error && (
         <p className="order-fulfillment-warning" role="status"><CircleAlert size={16} aria-hidden="true" />{fulfillment.fiscal_error}</p>
       )}
+      {fiscalMail}
       {fiscalOverdue && (
         <p className="order-fulfillment-warning" role="status"><CircleAlert size={16} aria-hidden="true" /> Od pakovanja je prošlo više od 24 sata. Fiskalni račun još nije potvrđen.</p>
       )}
@@ -424,10 +424,34 @@ export default function OrderFulfillment({ order, automation, busy, locked, erro
           <PackageCheck size={16} aria-hidden="true" /> Spakovano
         </button>
       )}
-      {active && fulfillment.packed_at && !automation?.packingEnabled && fulfillment.otp_state === "not_sent" && (
-        <p className="order-fulfillment-note">Otpremnicu napravite u Calculusu. Automatsko formiranje je na čekanju.</p>
+      {observedOtp && (
+        <div data-testid="fulfillment-otp-observation" className={observedOtp.linked ? "order-fulfillment-note" : "order-fulfillment-warning"}>
+          <span>
+            <strong>{observedOtp.linked ? "Povezana otpremnica · " + observedOtp.document
+              : observedOtp.mismatch ? "Otpremnica pripada drugoj fakturi." : "Proverite postojeću otpremnicu u Calculusu."}</strong>
+            {!observedOtp.linked && observedOtp.document && " " + observedOtp.document + "."}
+            {" "}Proverite vezu i knjiženje u Calculusu pre potvrde ručne obrade. Ne pravite duplikat.
+          </span>
+        </div>
       )}
-      {deliveredWithoutOtp && (
+      {localOtp && (
+        <section className="order-otp-draft" data-testid="local-otp-draft" aria-label="Lokalni nacrt OTP">
+          <h5>Lokalni nacrt OTP</h5>
+          <p className="order-fulfillment-note">Samo u adminu. {localOtp.reviewOnly
+            ? "Proverite postojeću otpremnicu uz fakturu. Ne pravite duplikat."
+            : "Pre unosa proverite da li uz fakturu već postoji otpremnica u Calculusu."}</p>
+          {localOtp.issue ? <p className="order-fulfillment-warning">{localOtp.issue}</p> : (
+            <details>
+              <summary>{localOtp.total}</summary>
+              <p className="order-fulfillment-note">{currentDocument} · Šifre dobavljača i prodajne cene sa PDV-om</p>
+              {localOtp.rows.map((row, index) => <div key={index}>{row}</div>)}
+            </details>
+          )}
+          <CopyText key={localOtp.clipboard} label="Kopiraj OTP nacrt" value={localOtp.clipboard}
+            disabled={locked || !localOtp.clipboard} />
+        </section>
+      )}
+      {deliveredWithoutOtp && !observedOtp && (
         <p className="order-fulfillment-warning" role="status"><CircleAlert size={16} aria-hidden="true" /> Porudžbina je isporučena, a otpremnica još nije potvrđena u Calculusu.</p>
       )}
       {canSetManual && !manual && (

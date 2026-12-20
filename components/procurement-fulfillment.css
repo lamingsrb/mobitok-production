@@ -33,6 +33,11 @@
 .procful-empty { border: 1px solid var(--proc-line); border-radius: 12px; padding: 16px; }
 .procful-history-items summary { cursor: pointer; min-height: 40px; display: list-item; color: var(--proc-green); font-size: 13px; font-weight: 600; }
 .procful-history-item { padding: 8px 0; border-top: 1px solid var(--proc-line); }
+.procful-draft { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; padding: 10px; border-radius: 10px; background: #f4f8f0; }
+.procful-draft > div:first-child { flex: 1 1 260px; display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.procful-draft h5 { margin: 0; font-size: 14px; }
+.procful-draft strong { font-size: 13px; }
+.procful-draft .button { max-width: 100%; min-height: 44px; white-space: normal; }
 .procful-receipt-groups { display: grid; gap: 8px; }
 .procful-receipt-groups > div { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .procful-receipt-groups > div > span { font-size: 13px; }

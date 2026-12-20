@@ -247,6 +247,21 @@
 .order-fulfillment-copy { display: grid; gap: 5px; min-width: 0; }
 .order-fulfillment-copy small { color: #365e43; font-size: 12px; }
 .order-fulfillment-copy-fallback .field { min-height: 100px; resize: vertical; }
+.order-otp-draft {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid #dce5ee;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+.order-otp-draft h5 { margin: 0; font-size: 14px; }
+.order-otp-draft details { min-width: 0; font-size: 13px; line-height: 1.5; }
+.order-otp-draft summary { cursor: pointer; padding: 12px 0; min-height: 44px; font-weight: 650; }
+.order-otp-draft details > div { padding: 7px 0; border-top: 1px solid #dce5ee; }
+.order-otp-draft .button { max-width: 100%; }
 @media (max-width: 560px) {
   .order-shipment-actions > *,
   .order-fulfillment-copy .button { width: 100%; }

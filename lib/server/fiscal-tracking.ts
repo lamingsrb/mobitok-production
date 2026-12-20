@@ -1,6 +1,7 @@
 import { getAdminClient, HttpError } from "./supabase";
 import { loadCalculusDraftConfig, readCalculusDocument } from "./calculus";
 import type { inspectCalculusOrder } from "./calculus-transfer";
+import { saveOtpObservation } from "./otp-observation";
 
 type Candidate = { order_id: string; document_id: string; reference: string };
 type FiscalEvidence = {
@@ -37,7 +38,11 @@ function fiscalValues(evidence: FiscalEvidence) {
 export async function recordInspectedFiscalEvidence(orderId: string, result: Awaited<ReturnType<typeof inspectCalculusOrder>>) {
   if (!result.document_id) return null;
   const measured = fiscalValues({ ...result.inspection, documentNumber: result.document_number });
-  return storeFiscalCheck(orderId, result.document_id, measured.number, measured.documentNumber, measured.error, true);
+  const row = await storeFiscalCheck(orderId, result.document_id, measured.number, measured.documentNumber, measured.error, true);
+  if (row?.packed_at && row.otp_state === "not_sent" && result.inspection.otpObservation) {
+    await saveOtpObservation(orderId, result.document_id, row.otp_checked_at ?? null, result.inspection.otpObservation).catch(() => false);
+  }
+  return row;
 }
 
 /** Polls only the already exported order documents selected by the DB. */

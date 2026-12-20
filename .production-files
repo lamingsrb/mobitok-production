@@ -5,6 +5,7 @@ app/api/admin/calculus/route.ts
 app/api/admin/catalog-updates/route.ts
 app/api/admin/catalog/route.ts
 app/api/admin/complaints/route.ts
+app/api/admin/fiscal-mail/route.ts
 app/api/admin/fulfillment/route.ts
 app/api/admin/payments/reconcile/route.ts
 app/api/admin/payments/route.ts
@@ -82,6 +83,8 @@ components/customer-order-cancel.module.css
 components/customer-order-cancel.tsx
 components/customer-request-draft.module.css
 components/customer-request-draft.tsx
+components/fiscal-mail.css
+components/fiscal-mail.tsx
 components/home-showcase.css
 components/home-showcase.tsx
 components/home-storefront.tsx
@@ -128,6 +131,7 @@ lib/catalog.ts
 lib/customer-order-cancel-url.ts
 lib/delivery-terms.ts
 lib/device-tiles.ts
+lib/fulfillment-drafts.ts
 lib/home-showcase.ts
 lib/i18n.ts
 lib/in-flight-read.ts
@@ -158,12 +162,15 @@ lib/server/charger-attributes.ts
 lib/server/compress-supplier-photo.ts
 lib/server/device-extract.ts
 lib/server/device-specs.ts
+lib/server/fiscal-mail.ts
+lib/server/fiscal-pdf.ts
 lib/server/fiscal-tracking.ts
 lib/server/fulfillment.ts
 lib/server/http.ts
 lib/server/image-request.ts
 lib/server/mail.ts
 lib/server/order-management.ts
+lib/server/otp-observation.ts
 lib/server/payment-body.ts
 lib/server/payment-callback.ts
 lib/server/payment-config.ts
