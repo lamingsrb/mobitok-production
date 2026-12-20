@@ -79,7 +79,7 @@ async function checkInvoice(expected: Candidate, method: "cod" | "card" | "ips_q
   const deadline = Date.now() + 18_000;
   const fa = await readCalculusDocument(config, expected.document_id, deadline).catch(() => { throw unavailable(); });
   if (!fa || fa.id !== expected.document_id || fa.reference !== expected.reference || !fa.number ||
-    fa.prefix !== config.settings.documentTypes[method] || fa.status !== "B" ||
+    fa.prefix !== config.settings.documentTypes[method] || fa.status !== "B" || fa.stornoCode !== "R" ||
     !fa.fiscalKnown || fa.fiscalNumber !== expected.fiscal_number)
     throw new HttpError(409, "Calculus nije potvrdio važeću fakturu i fiskalni broj za ovu porudžbinu.");
   const links = await readCalculusLinkedDocuments(config, fa.id, deadline).catch(() => { throw unavailable(); });
@@ -94,7 +94,10 @@ function outcome(result: IshodMejla): Result["status"] {
     ? "failed" : "unknown";
 }
 
-export async function sendFiscalMail(actorId: string, input: SendInput, testValidator?: ValidatePdf): Promise<Result> {
+export async function sendFiscalMail(
+  actorId: string, input: SendInput, testValidator?: ValidatePdf,
+  inbox?: { generation: string; lease: string },
+): Promise<Result> {
   if (testValidator && process.env.NODE_ENV !== "test") throw unavailable();
   const parsed = sendInput.safeParse(input);
   if (!parsed.success) throw new HttpError(400, "Proverite podatke računa i PDF do 2 MB.");
@@ -118,7 +121,8 @@ export async function sendFiscalMail(actorId: string, input: SendInput, testVali
     pdfAttachment: { filename: "Fiskalni-racun-" + expected.reference + ".pdf", content: pdfBase64 },
   };
   // The RPC rechecks eligibility and identity under lock. Only its first successful caller gets a ticket.
-  const claim = await db().rpc("claim_fiscal_mail", {
+  const claim = await db().rpc(inbox ? "claim_inbox_mail" : "claim_fiscal_mail", {
+    ...(inbox ? { p_generation: inbox.generation, p_lease: inbox.lease } : {}),
     p_actor_id: actorId, p_order_id: orderId, p_document_id: documentId, p_fiscal_number: fiscalNumber,
     p_reference: expected.reference, p_amount: amount, p_email: email, p_pdf_hash: createHash("sha256").update(pdf).digest("hex"),
   });

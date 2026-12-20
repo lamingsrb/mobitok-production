@@ -11,7 +11,7 @@ export const RESERVED_SLUGS: readonly string[] = Object.freeze([
   "podrska", "dostava", "privatnost", "uslovi", "vodic", "povrat-i-reklamacije", "otkazivanje-porudzbine",
   "reklamacije",
   // Folderi u app/ i app/api/, sistemske adrese i folderi iz public/.
-  "api", "catalog", "complaints", "cron", "health", "orders", "payments", "pricing", "shop-mode",
+  "api", "catalog", "complaints", "cron", "fiscal-inbox", "health", "orders", "payments", "pricing", "shop-mode",
   "sitemap", "robots", "_next", "images", "products",
   // Tab "Za tvoj ritam" na pocetnoj.
   "sve",

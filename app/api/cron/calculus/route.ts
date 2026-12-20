@@ -1,4 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
+import { after } from "next/server";
+import { processFiscalInbox } from "@/lib/server/fiscal-inbox";
 import { calculusTransferReady, processCalculusQueue, removeCancelledCalculusDocuments } from "@/lib/server/calculus-transfer";
 import { apiError } from "@/lib/server/http";
 import { HttpError } from "@/lib/server/supabase";
@@ -39,6 +41,12 @@ export async function GET(request: Request) {
     const processed = enabled ? await processCalculusQueue(3, deadline) : 0;
     if (enabled && !cancellationsFirst && deadline - Date.now() >= 60_000)
       removed = await removeCancelledCalculusDocuments(1).catch(() => 0);
+    if (deadline - Date.now() > 65_000) after(async () => {
+      // Catch up after delayed fiscalization, lost connections or a terminated upload worker.
+      for (let i = 0; i < 3 && deadline - Date.now() > 65_000; i++) {
+        if (!await processFiscalInbox().catch(() => false)) break;
+      }
+    });
     return Response.json({ processed, removed, fiscal, otpChecks, mailChecks, fulfillmentTransfers }, {
       headers: { "Cache-Control": "no-store" },
     });

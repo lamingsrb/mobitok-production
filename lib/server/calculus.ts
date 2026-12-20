@@ -465,7 +465,7 @@ export async function findCalculusCompany(config: CalculusConfig, pib: string, d
 
 export type CalculusDocument = {
   id: string; number: string; prefix: string; status: string; finished: string; warehousePosted: string; booked: string;
-  reference: string; fiscalNumber: string | null; fiscalKnown: boolean;
+  reference: string; fiscalNumber: string | null; fiscalKnown: boolean; stornoCode: string;
   warehouseStatus: string | null; paymentName: string | null; sent: string | null;
 };
 
@@ -476,11 +476,17 @@ export async function readCalculusDocument(config: CalculusConfig, id: string, d
   const row = rows[0];
   if (rows.length !== 1 || row.ID !== id)
     throw new HttpError(409, "Calculus nije potvrdio identitet dokumenta. Proverite ga po referenci porudžbine.");
+  // The deployed service uses stornodok, while the WS manual names it StornoDok.
+  // Only an unambiguous R is positive evidence of a regular, non-reversal document.
+  const flags = Object.entries(row).filter(([name]) => name.toLowerCase() === "stornodok");
+  const flag = row.stornodok ?? row.StornoDok;
+  const stornoCode = (flag === "R" || flag === "S") && flags.every(([, value]) => value === flag) ? flag : "";
   return {
     id,
     number: clean(row.BrojDOk ?? row.BrojDok, 60),
     prefix: row.Prefiks ?? "",
     status: row.Status ?? "",
+    stornoCode,
     finished: row.zavrsen ?? "",
     warehousePosted: row.ProkMag ?? "",
     booked: row.ProkKnj ?? "",
@@ -504,7 +510,7 @@ export async function readCalculusLinkedDocuments(config: CalculusConfig, id: st
 
 // A draft the shop created and nobody fiscalized, completed, posted or booked.
 // Linked documents and the order reference are checked separately before removal.
-export function calculusDraftRemovable(document: CalculusDocument, settings: CalculusDraftSettings) {
+export function calculusDraftRemovable(document: Omit<CalculusDocument, "stornoCode">, settings: CalculusDraftSettings) {
   return Object.values(settings.documentTypes).includes(document.prefix) && document.status === "B" &&
     document.finished === "N" && document.warehousePosted === "N" && document.booked === "N" &&
     document.fiscalKnown && !document.fiscalNumber;

@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { CheckCircle2, CircleAlert, FileText, FolderOpen, Mail, Send, X } from "lucide-react";
 import { orderDateTime } from "./order-print";
+import { FiscalInbox, inboxMessage, type InboxState } from "./fiscal-inbox";
 import "./fiscal-mail.css";
 
 type Api = <T>(path: string, init?: RequestInit, timeoutMs?: number) => Promise<T>;
 type Status = "pending" | "historical" | "ineligible" | "sending" | "accepted" | "delivered" | "failed" | "bounced" | "unknown";
-type DisplayStatus = Status | "awaiting";
+type DisplayStatus = Status | "awaiting" | "processing" | "review";
 export type FiscalMailRecord = {
   order_id: string;
   status: Status;
@@ -39,17 +40,17 @@ const path = "/api/admin/fiscal-mail";
 const maxBytes = 2 * 1024 * 1024;
 const validFiscal = /^[A-Z0-9]{8}-[A-Z0-9]{8}-[1-9]\d{0,9}$/;
 const labels: Record<DisplayStatus, string> = {
-  awaiting: "Čeka fiskalizaciju",
+  awaiting: "Čeka fiskalizaciju", processing: "PDF primljen", review: "Proverite PDF",
   pending: "Čeka PDF", historical: "Pre aktivacije", ineligible: "Van automatskog slanja",
   sending: "Slanje u toku", accepted: "Prihvaćeno za slanje", delivered: "Isporučeno",
   failed: "Slanje nije uspelo", bounced: "Mejl odbijen", unknown: "Ishod nepoznat",
 };
 const filters = {
   all: "Svi računi", action: "Čeka PDF ili proveru", awaiting: "Čeka fiskalizaciju", pending: "Čeka PDF", review: "Za proveru",
-  sending: "Slanje u toku", accepted: "Prihvaćeno za slanje", delivered: "Isporučeno", inactive: "Van slanja",
+  processing: "PDF primljen", sending: "Slanje u toku", accepted: "Prihvaćeno za slanje", delivered: "Isporučeno", inactive: "Van slanja",
 };
 type Filter = keyof typeof filters;
-const review = (status: DisplayStatus) => ["failed", "bounced", "unknown"].includes(status);
+const review = (status: DisplayStatus) => ["failed", "bounced", "unknown", "review"].includes(status);
 const deliveryUnconfirmed = (record?: FiscalMailRecord | null) => Boolean(record?.status === "accepted" &&
   record.accepted_at && Date.now() - Date.parse(record.accepted_at) >= 72 * 60 * 60 * 1000);
 function candidateValid(row: Candidate) {
@@ -88,12 +89,14 @@ async function readPdf(file: File) {
 const invalidFile = "Izaberite originalni PDF do 2 MB. Proverite da li je snimanje završeno.";
 export function useFiscalMail(
   actor: string | null, activeUser: RefObject<string | null>, api: Api, orders: Order[],
-  refresh: (signal: AbortSignal) => Promise<void>,
+  refresh: (signal: AbortSignal) => Promise<void>, fiscalInboxEnabled = false,
 ) {
   const run = useRef<Run | null>(null);
   const latest = useRef(orders);
   useEffect(() => { latest.current = orders; }, [orders]);
   const [connection, setConnection] = useState<Connection | null>(null);
+  const [inbox, setInbox] = useState<InboxState | null>(null);
+  const lastSubmission = useRef<string | null>(null);
   const [progress, setProgress] = useState("");
   const [issue, setIssue] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -108,6 +111,7 @@ export function useFiscalMail(
   // Handles, files and tentative outcomes never enter local/session storage.
   useEffect(() => {
     setConnection(null); setLocal({}); setRejection({}); setFilter("all"); setIssue(""); setProgress(""); setChecking(false);
+    setInbox(null); lastSubmission.current = null;
     if (!actor) return;
     const task: Run = { actor, life: new AbortController(), attempted: new Set(), reading: new Set(),
       rejected: new Map(), unavailable: new Map() };
@@ -119,6 +123,24 @@ export function useFiscalMail(
     run.current?.watch?.abort();
     setConnection(null); setProgress(""); setIssue(""); setChecking(false);
   }, []);
+
+  const inboxChanged = useCallback((next: InboxState) => {
+    const task = run.current;
+    if (!task || !current(task)) return;
+    if (next.mode !== "off") stop();
+    setInbox(next);
+    const submitted = next.recent.find(row => row.status === "submitted");
+    if (submitted && lastSubmission.current !== submitted.updated_at) {
+      lastSubmission.current = submitted.updated_at;
+      void refresh(task.life.signal);
+    }
+  }, [current, refresh, stop]);
+  const direct = fiscalInboxEnabled && inbox?.mode === "live";
+  function receiptFor(order: Order) {
+    const fiscal = order.fulfillment;
+    if (!direct || !fiscal?.fiscal_number || fiscal.fiscal_document_id !== order.calculus_export?.document_id) return;
+    return inbox?.recent.find(row => row.fiscal_number === fiscal.fiscal_number)?.status;
+  }
 
   async function choose() {
     const task = run.current;
@@ -270,7 +292,12 @@ export function useFiscalMail(
     if (record.status === "ineligible" && ["received", "reviewing"].includes(order.status) &&
         order.fulfillment && !order.fulfillment.fiscal_number &&
         ["awaiting_goods", "ready_to_pack", "packed"].includes(order.fulfillment.stage)) return "awaiting";
-    return record.status === "pending" ? local[order.id] ?? "pending" : record.status;
+    if (record.status !== "pending") return record.status;
+    if (local[order.id] && local[order.id] !== "pending") return local[order.id];
+    const result = receiptFor(order);
+    if (result === "review" || result === "duplicate") return "review";
+    if (result === "queued" || result === "retry" || result === "submitted") return "processing";
+    return "pending";
   }
   function matches(order: Order, selected: Filter = filter) {
     const status = statusFor(order);
@@ -295,7 +322,9 @@ export function useFiscalMail(
           Za obradu ({orders.filter(order => matches(order, "action")).length})
         </button>
       </div>
-      {connection?.enabled ? (
+      {fiscalInboxEnabled && actor && <FiscalInbox key={actor} api={api} state={inbox}
+        onChange={inboxChanged} folderActive={!!connection?.enabled} />}
+      {fiscalInboxEnabled && inbox?.mode !== "off" ? null : connection?.enabled ? (
         <div className="fmail-folder">
           <p><strong>Aktivno · {connection.folder.name}</strong> Držite ovaj admin otvoren na ovom računaru.</p>
           <button type="button" className="button button-light" disabled={checking} onClick={() => setScan(value => value + 1)}>
@@ -315,7 +344,7 @@ export function useFiscalMail(
         </div>
       ) : supportsFolders ? (
         <div className="fmail-folder">
-          <p>Sačuvajte originalni PDF iz Calculusa pod imenom <strong>broj fiskalnog računa.pdf</strong>. Možete ga izabrati i uz porudžbinu.</p>
+          <p><strong>Rezervna opcija · fascikla</strong> Sačuvajte originalni PDF iz Calculusa pod imenom <strong>broj fiskalnog računa.pdf</strong>. Možete ga izabrati i uz porudžbinu.</p>
           <button type="button" className="button button-light" onClick={() => void choose()}>
             <FolderOpen size={16} aria-hidden="true" /> Izaberi fasciklu za slanje
           </button>
@@ -323,7 +352,7 @@ export function useFiscalMail(
       ) : (
         <div className="fmail-folder">
           <p>Izaberite originalni PDF uz porudžbinu koja čeka račun i potvrdite slanje kupcu.</p>
-          <small>Za automatsko slanje otvorite admin na računaru u podržanom pregledaču.</small>
+          <small>Za automatsko slanje {fiscalInboxEnabled ? "povežite kasu sa PDFCreator-om." : "otvorite admin na računaru u podržanom pregledaču."}</small>
         </div>
       )}
       {issue && <p className="fmail-warning" role="status">{issue}</p>}
@@ -334,9 +363,10 @@ export function useFiscalMail(
     if (!status || !order.fiscal_mail) return null;
     const candidate = pendingCandidate(order);
     const email = order.customer?.email;
-    return <FiscalMailPanel key={JSON.stringify([order.id, email, candidate?.document_id, candidate?.fiscal_number, status, !!connection?.enabled])}
+    return <FiscalMailPanel key={JSON.stringify([order.id, email, candidate?.document_id, candidate?.fiscal_number, status, !!connection?.enabled, direct])}
       order={order} record={order.fiscal_mail} status={status} candidate={candidate} watching={!!connection?.enabled}
-      supportsFolders={supportsFolders} locked={locked} rejected={rejection[order.id]} onSubmit={async file => {
+      direct={direct} received={receiptFor(order)} supportsFolders={supportsFolders && (!fiscalInboxEnabled || inbox?.mode === "off")}
+      locked={locked} rejected={rejection[order.id]} onSubmit={async file => {
         const task = run.current;
         if (!task || !current(task) || !candidate || !email || connection?.enabled) return "Proverite porudžbinu.";
         return submit(task, candidate, file, task.life.signal, email);
@@ -345,8 +375,9 @@ export function useFiscalMail(
   return { control, panel, matches, stop };
 }
 
-function FiscalMailPanel({ order, record, status, candidate, watching, supportsFolders, locked, rejected, onSubmit }: {
+function FiscalMailPanel({ order, record, status, candidate, watching, supportsFolders, direct, received, locked, rejected, onSubmit }: {
   order: Order; record: FiscalMailRecord; status: DisplayStatus; candidate: Candidate | null;
+  direct: boolean; received?: string;
   watching: boolean; supportsFolders: boolean; locked: boolean; rejected?: string; onSubmit: (file: File) => Promise<string>;
 }) {
   const [file, setFile] = useState<File | null>(null);
@@ -358,10 +389,13 @@ function FiscalMailPanel({ order, record, status, candidate, watching, supportsF
     ...(review(status) ? [[labels[status], record.updated_at]] : []),
   ].filter((row): row is [string, string] => Boolean(row[1]));
   const reason = {
+    processing: inboxMessage(received ?? ""),
+    review: inboxMessage(received ?? ""),
     awaiting: "Kad Calculus potvrdi fiskalni broj, proverićemo uslove za slanje računa.",
     pending: !candidate ? "Proverite mejl kupca i vezu računa sa fakturom." : watching
       ? "Automatsko slanje prati fasciklu. Za ručni izbor prvo zaustavite praćenje."
-      : "Izaberite originalni PDF iz Calculusa do 2 MB.",
+      : direct ? (received ? inboxMessage(received) : "Čeka se PDF iz kase. Izaberite ga ručno samo ako ga niste poslali preko PDFCreator-a.")
+        : "Izaberite originalni PDF iz Calculusa do 2 MB.",
     historical: "Raniji računi se ne šalju naknadno.",
     ineligible: "Proverite podatke porudžbine i fiskalizaciju.",
     sending: "Sačekajte potvrdu servisa. Ne šaljite ponovo.",
@@ -391,7 +425,7 @@ function FiscalMailPanel({ order, record, status, candidate, watching, supportsF
         <li key={label}><strong>{label}</strong><time dateTime={value}>{orderDateTime(value)}</time></li>)}</ol>}
       {status === "pending" && candidate && <>
         {rejected && <p className="fmail-warning" role="alert">{rejected}</p>}
-        <small>{supportsFolders ? "Očekivano ime za automatsko slanje" : "Predloženo ime datoteke"} · <strong>{candidate.fiscal_number}.pdf</strong></small>
+        {!direct && <small>{supportsFolders ? "Očekivano ime za automatsko slanje" : "Predloženo ime datoteke"} · <strong>{candidate.fiscal_number}.pdf</strong></small>}
         {!watching && <div className="fmail-manual">
           <input id={inputId} type="file" accept="application/pdf,.pdf" disabled={working || locked}
             onChange={event => {

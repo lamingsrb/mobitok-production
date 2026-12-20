@@ -169,6 +169,7 @@ type AdminData = {
   pricePublicationPending?: number | null;
   demo: boolean;
   calculusEnabled?: boolean;
+  fiscalInboxEnabled?: boolean;
   calculusAutomation?: CalculusAutomation;
 };
 type CalculusSetup = { enabled: boolean; settings: CalculusTransferSettings; warehouse?: CalculusWarehouse | null };
@@ -581,7 +582,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       setAdmin(previous => previous && withLastCalculusInspection(previous, { ...previous, orders: result.orders }));
   }, [api]);
   const fiscalMail = useFiscalMail(mode === "admin" && admin && view !== "recover" ? session?.user.id ?? null : null,
-    activeUserId, api, admin?.orders ?? [], refreshFiscalMail);
+    activeUserId, api, admin?.orders ?? [], refreshFiscalMail, admin?.fiscalInboxEnabled === true);
 
   const showCalculusSettings = mode === "admin" && adminTab === "calculus" && Boolean(admin);
   const loadCalculusSettings = useCallback(async (signal?: AbortSignal) => {

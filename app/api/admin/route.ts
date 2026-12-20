@@ -134,6 +134,7 @@ export async function GET(request: Request) {
           };
         }),
         calculusEnabled,
+        fiscalInboxEnabled: true,
         calculusAutomation,
         applications: applications.data ?? [],
         settings,
