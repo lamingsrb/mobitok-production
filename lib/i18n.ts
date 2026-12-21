@@ -166,6 +166,7 @@ const EN: Record<string, string> = {
   "Sve kategorije": "All categories",
   "Podkategorije": "Subcategories",
   "Pametan izbor": "Smart picker",
+  "Blog": "Blog",
   "Moj nalog": "My account",
   "Registruj se": "Register",
   "Prijavi se": "Sign in",

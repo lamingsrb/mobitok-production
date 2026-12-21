@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import Storefront from "@/components/storefront";
 import { catalogItems } from "@/lib/server/catalog-search";
 import { getAdminClient } from "@/lib/server/supabase";
+import { productHref } from "@/lib/product-href";
 
 // Vidljivost i SEO proizvoda proveravaju se pri svakom zahtevu, bez ISR rezervnog prikaza.
 export const dynamic = "force-dynamic";
@@ -30,7 +31,17 @@ export async function generateMetadata({ params }: RouteProps): Promise<Metadata
       .eq("product_id", artikal.id).maybeSingle();
     naziv = data?.seo_title ?? naziv;
   } catch {}
-  return { title: naziv.length > 100 ? naziv.slice(0, 99).trimEnd() + "…" : naziv };
+  const title = naziv.length > 100 ? naziv.slice(0, 99).trimEnd() + "…" : naziv;
+  const canonical = productHref(artikal.slug);
+  const description = [artikal.name, artikal.description].filter(Boolean).join(". ").replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ").trim().slice(0, 165);
+  return {
+    title, description, alternates: { canonical },
+    openGraph: {
+      title, description, type: "website", siteName: "MOBITOK", url: canonical, locale: "sr_RS",
+      images: [{ url: "/images/mobitok-brand.jpg", alt: "MOBITOK" }],
+    },
+  };
 }
 
 export default async function ProductPage({ params }: RouteProps) {

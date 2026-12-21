@@ -41,6 +41,7 @@ export const HOME_SIDE_BANNERS: { levo: HomePromo; desno: HomePromo } = {
 export const NAV_STRIP_LINKS: readonly { label: string; href: string }[] = [
   { label: "Početna", href: "/" },
   { label: "Novo u ponudi", href: "/katalog?sort=newest" },
+  { label: "Blog", href: "/blog" },
   { label: "Mobilna oprema", href: "/katalog?kategorija=mobilni" },
   { label: "Laptop i oprema", href: "/katalog?kategorija=laptop" },
   { label: "Pametan izbor", href: "/vodic" },

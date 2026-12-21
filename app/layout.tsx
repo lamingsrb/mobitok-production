@@ -37,7 +37,7 @@ export const metadata: Metadata = {
     type: "website",
     siteName: "MOBITOK",
     locale: "sr_RS",
-    images: [{ url: "/images/hero-audio.webp", width: 1536, height: 1024 }],
+    images: [{ url: "/images/mobitok-brand.jpg", width: 1280, height: 1189, type: "image/jpeg", alt: "MOBITOK" }],
   },
 };
 export const viewport: Viewport = {

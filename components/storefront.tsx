@@ -113,7 +113,7 @@ import { CategoryTree, DeviceTiles, PRETRAGA_OCISTI, PriceRangeFilter, SpecFilte
 import { SPEC_GROUPS, SPEC_SUBS, brandLabel, facetEntries, facetSpecs, modelLabel, tileKind } from "@/lib/device-tiles";
 import { SPEC_MAX_VALUES } from "@/lib/catalog-specs";
 import { relocatedCategory } from "@/lib/catalog-taxonomy";
-import { AVAILABILITY_ONLY_DEFAULT, SITE_LANGUAGE_COOKIE, SITE_LOGO_KEY, siteLinkHref, siteMediaUrl, siteText, usesAvailabilityOnlyLimit } from "@/lib/site-content";
+import { AVAILABILITY_ONLY_DEFAULT, SITE_LANGUAGE_COOKIE, SITE_LOGO_KEY, siteLinkHref, siteMediaUrl, siteText, usesAvailabilityOnlyLimit, type SiteNavItem } from "@/lib/site-content";
 import { useSiteContent } from "./site-content-context";
 
 const AccountPanel = dynamic(() => import("./account-panel"), {
@@ -420,10 +420,14 @@ function HeaderContact() {
     </div>
   );
 }
+const blogItem = (items: SiteNavItem[]) => items.find(item =>
+  item.link.type === "path" && /^\/blog\/?(?:[?#]|$)/.test(item.link.path));
+
 // Izbor jezika je u zaglavlju ili meniju kategorija. Sve cene su u RSD.
-function Switches({ className }: { className: string }) {
+function Switches({ className, onBlog }: { className: string; onBlog?: () => void }) {
   const store = useStore();
-  const { homeSeo } = useSiteContent();
+  const { homeSeo, navItems } = useSiteContent();
+  const blog = blogItem(navItems);
   const router = useRouter();
   return (
     <div className={className}>
@@ -442,13 +446,20 @@ function Switches({ className }: { className: string }) {
               store.setLanguage(kod);
               const secure = window.location.protocol === "https:" ? "; Secure" : "";
               document.cookie = `${SITE_LANGUAGE_COOKIE}=${kod}; Path=/; SameSite=Lax; Max-Age=31536000${secure}`;
-              if (homeSeo && window.location.pathname === "/") router.refresh();
+              const path = window.location.pathname;
+              if ((homeSeo && path === "/") || path === "/blog" || path.startsWith("/blog/")) router.refresh();
             }}
           >
             {kod.toUpperCase()}
           </button>
         ))}
       </div>
+      {onBlog && blog?.enabled !== false && (
+        <Link prefetch={false} className="text-link" style={{ marginInlineStart: "auto", minHeight: 44, minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}
+          href={blog ? siteLinkHref(blog.link) : "/blog"} onClick={event => { ocistiPretragu(event); onBlog(); }}>
+          {siteText(blog?.label ?? { sr: "Blog" }, store.language)} <ArrowRight size={16} aria-hidden="true" />
+        </Link>
+      )}
     </div>
   );
 }
@@ -689,7 +700,8 @@ function CategoryPanel({ setOpen, docked = false }: { setOpen?: (open: boolean) 
         if (sledeci && !panelRef.current?.contains(sledeci) && !sledeci.closest("[data-category-trigger]")) zatvori(false);
       }}
     >
-      {docked ? <h2 className="category-panel-title">{t("Sve kategorije")}</h2> : <Switches className="menu-switches" />}
+      {docked ? <h2 className="category-panel-title">{t("Sve kategorije")}</h2> :
+        <Switches className="menu-switches" onBlog={() => zatvori(false)} />}
       <ul className="category-list" onKeyDown={strelice}>
         {grupe.map((c) => {
           const otvorena = aktivna === c.id;
@@ -885,7 +897,13 @@ function useZaglavljeSeSklanja(zadrzi: boolean) {
 }
 function Header() {
   const t = useT();
-  const navItems = useSiteContent().navItems.filter((item) => item.enabled);
+  const configuredNav = useSiteContent().navItems;
+  const navItems = configuredNav.filter((item) => item.enabled);
+  // Sačuvane trake od pre uvođenja bloga nemaju ovu stavku. Poštuj praznu
+  // traku i izričito isključenu stavku, bez dupliranja prilagođenog linka.
+  if (navItems.length && !blogItem(configuredNav)) {
+    navItems.splice(2, 0, { id: "_blog", enabled: true, label: { sr: "Blog" }, link: { type: "path", path: "/blog" } });
+  }
   const taxonomy = useTaxonomy();
   const formatPrice = usePrice();
   const cena = useCena();
@@ -1168,6 +1186,7 @@ function Footer() {
             <li><Link prefetch={false} href="/nalog">{t("Moj nalog")}</Link></li>
             <li><Link href="/o-nama">{t("Naša priča")}</Link></li>
             <li><Link href="/vodic">{t("Vodič za dobar izbor")}</Link></li>
+            <li><Link prefetch={false} href="/blog">{t("Blog")}</Link></li>
           </ul>
         </nav>
       </div>
@@ -4249,7 +4268,7 @@ function Content({ path, children }: StorefrontProps) {
       <p>Za sada možeš da istražiš katalog i sačuvaš omiljene artikle. Cene i poručivanje još nisu dostupni. Kada otvorimo prodavnicu, poručivanje će biti moguće i bez registracije.</p>
       <Link prefetch={false} href="/katalog" className="button button-dark">Istraži katalog <ArrowRight size={18} /></Link>
     </div></div>;
-  if (!path.length) return children;
+  if (!path.length || path[0] === "blog") return children;
   if (path[0] === "katalog") return <Catalog />;
   if (path[0] === "proizvod") return <ProductPage slug={path[1]} />;
   if (path[0] === "favoriti") return <Favorites />;

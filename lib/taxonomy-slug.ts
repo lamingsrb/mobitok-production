@@ -9,7 +9,7 @@ export const RESERVED_SLUGS: readonly string[] = Object.freeze([
   // Strane iz app/[...slug]/page.tsx (routes i naslovi) i stranica artikla.
   "katalog", "proizvod", "favoriti", "korpa", "placanje", "nalog", "b2b", "admin", "o-nama",
   "podrska", "dostava", "privatnost", "uslovi", "vodic", "povrat-i-reklamacije", "otkazivanje-porudzbine",
-  "reklamacije",
+  "reklamacije", "blog",
   // Folderi u app/ i app/api/, sistemske adrese i folderi iz public/.
   "api", "catalog", "complaints", "cron", "fiscal-inbox", "health", "orders", "payments", "pricing", "shop-mode",
   "sitemap", "robots", "_next", "images", "products",

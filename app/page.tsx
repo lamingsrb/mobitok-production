@@ -24,6 +24,10 @@ export default function Home() {
     "@type": "WebSite",
     name: "MOBITOK",
     url: HOME_URL,
+    publisher: {
+      "@type": "Organization", name: "MOBITOK", url: HOME_URL,
+      logo: new URL("/images/mobitok-brand.jpg", HOME_URL).href,
+    },
   };
   return (
     <>

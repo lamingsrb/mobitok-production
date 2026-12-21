@@ -18,6 +18,7 @@ app/api/admin/site-content/restore/route.ts
 app/api/admin/site-content/route.ts
 app/api/admin/supplier-sources/route.ts
 app/api/b2b/route.ts
+app/api/blog/route.ts
 app/api/catalog/image/[supplier]/[sku]/[n]/route.ts
 app/api/catalog/image/[supplier]/[sku]/route.ts
 app/api/catalog/items/route.ts
@@ -41,6 +42,10 @@ app/api/payments/raiffeisen/notify/route.ts
 app/api/payments/raiffeisen/return/route.ts
 app/api/pricing/route.ts
 app/api/shop-mode/route.ts
+app/blog/[slug]/page.tsx
+app/blog/blog.css
+app/blog/layout.tsx
+app/blog/page.tsx
 app/cinematic-theme.css
 app/globals.css
 app/katalog/page.tsx
@@ -53,7 +58,9 @@ app/placanje/page.tsx
 app/placanje/provera/page.tsx
 app/proizvod/[...slug]/page.tsx
 app/robots.ts
-app/sitemap.ts
+app/sitemap-pages.xml/route.ts
+app/sitemap-products.xml/route.ts
+app/sitemap.xml/route.ts
 app/storefront-brand.css
 app/storefront-header.css
 components/account-panel.css
@@ -117,6 +124,7 @@ components/store-context.tsx
 components/storefront.tsx
 components/supplier-source-editor.css
 components/supplier-source-editor.tsx
+lib/blog.ts
 lib/brand-logos.ts
 lib/calculus-order-report.ts
 lib/catalog-admin-types.ts
@@ -144,6 +152,7 @@ lib/product-href.ts
 lib/public-specs.ts
 lib/request-deadline.ts
 lib/server/bank-transfer-qr.ts
+lib/server/blog.ts
 lib/server/btm-export-legacy.ts
 lib/server/calculus-articles.ts
 lib/server/calculus-fulfillment-writes.ts
@@ -185,6 +194,7 @@ lib/server/post-express-tracking.ts
 lib/server/pricing-defaults.ts
 lib/server/procurement.ts
 lib/server/product-overrides.ts
+lib/server/public-sitemap.ts
 lib/server/raiffeisen-protocol.ts
 lib/server/samsung-code-aliases.ts
 lib/server/shop-mode.ts
