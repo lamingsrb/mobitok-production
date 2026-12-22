@@ -2941,7 +2941,7 @@ function Checkout() {
   const fallbackMethods: PaymentMethodOption[] = [
     { id: "cod", label: english ? "Cash on delivery" : "Pouzećem", description: english ? "Pay the courier when your parcel arrives." : "Plaćaš kuriru kada preuzmeš pošiljku.", available: true },
     { id: "card", label: english ? "Payment card" : "Karticom", description: english ? "Continue to the bank’s payment page." : "Nastavljaš na stranicu banke za plaćanje.", available: false, unavailableReason: english ? "Not enabled yet." : "Trenutno nije omogućeno." },
-    { id: "ips_qr", label: english ? "QR bank transfer" : "QR uplata na račun", description: english ? "Approve the transfer in your banking app. We process the order after verifying the transfer on our bank statement." : "Skeniraj nalog za uplatu. Porudžbinu potvrđujemo po proveri priliva.", available: false, unavailableReason: english ? "QR bank transfer coming soon." : "QR uplata uskoro." },
+    { id: "ips_qr", label: english ? "QR bank transfer" : "QR uplata na račun", description: english ? "Approve the transfer in your banking app. We process the order after verifying the transfer to our account." : "Skeniraj nalog za uplatu. Porudžbinu potvrđujemo po proveri priliva.", available: false, unavailableReason: english ? "QR bank transfer coming soon." : "QR uplata uskoro." },
   ];
   const displayedMethods = (methods || fallbackMethods).map(method => english ? { ...method,
     label: fallbackMethods.find(option => option.id === method.id)!.label,
@@ -3835,7 +3835,7 @@ function InfoPage({ kind }: { kind: string }) {
             Dostupni načini plaćanja prikazani su pri poručivanju. Kod pouzeća
             iznos plaćaš kuriru pri preuzimanju. Ako izabereš karticu, podatke
             unosiš na stranici banke; sredstva se rezervišu, a naplata sledi nakon slanja.
-            Kod QR uplate skeniraš nalog u aplikaciji svoje banke; porudžbinu potvrđujemo po proveri priliva prema izvodu.
+            Kod QR uplate skeniraš nalog u aplikaciji svoje banke; porudžbinu potvrđujemo po proveri priliva na našem računu.
           </p>
           <p>
             Podatke kartice i sigurnosni kod unosiš isključivo na zaštićenoj stranici banke.
@@ -4039,7 +4039,7 @@ function InfoPage({ kind }: { kind: string }) {
             Pouzećem plaćaš kuriru pri preuzimanju. Ako izabereš karticu,
             podatke unosiš na stranici banke; sredstva se rezervišu,
             a naplata sledi nakon slanja.
-            Kod QR uplate porudžbinu potvrđujemo nakon provere priliva prema bankarskom izvodu.
+            Kod QR uplate porudžbinu potvrđujemo nakon provere priliva na našem računu.
           </p>
           <p>
             Podatke kartice i sigurnosni kod unosiš isključivo na zaštićenoj stranici banke.

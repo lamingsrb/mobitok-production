@@ -75,7 +75,10 @@ function ReceiptForm({
   const [open, setOpen] = useState(false);
   const [reference, setReference] = useState("");
   const [occurredAt, setOccurredAt] = useState("");
-  const [note, setNote] = useState("QR uplata proverena na izvodu.");
+  const [evidence, setEvidence] = useState<"activity" | "statement">("activity");
+  const [note, setNote] = useState("");
+  const activity = evidence === "activity";
+  const sourceNote = activity ? "Provereno u prometu poslovnog računa." : "Provereno na bankarskom izvodu.";
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -102,13 +105,16 @@ function ReceiptForm({
       setError("Rok uplate je upravo istekao. Proveri podatke pre evidentiranja zakasnele uplate.");
       return;
     }
-    if (!reference.trim() || note.trim().length < 3 || !Number.isFinite(date.getTime()) || date.getTime() > Date.now()) {
-      setError("Unesi referencu sa izvoda, vreme koje nije u budućnosti i belešku od najmanje tri znaka.");
+    if (!reference.trim() || !Number.isFinite(date.getTime()) || date.getTime() > Date.now()) {
+      setError("Unesi ID transakcije iz banke i stvarno vreme priliva koje nije u budućnosti.");
       return;
     }
     const body = {
       orderId: order.id, operation: "received", reference: reference.trim(), amountMinor,
-      occurredAtISO: date.toISOString(), note: note.trim(), dispatched: false, bankConfirmed: true,
+      // The legacy admin_bank_statement source covers manually verified account entries.
+      // Record the exact evidence used alongside the bank's transaction identifier.
+      occurredAtISO: date.toISOString(), note: [sourceNote, note.trim()].filter(Boolean).join(" "),
+      dispatched: false, bankConfirmed: true,
     };
     const signature = JSON.stringify(body);
     // A retry after a lost response must submit the very same receipt.
@@ -154,10 +160,10 @@ function ReceiptForm({
         <div className="aop-heading">
           <Landmark size={20} aria-hidden="true" />
           <div>
-            <strong>{late ? "Proveri naknadnu QR uplatu" : "Proveri QR uplatu na izvodu"}</strong>
+            <strong>{late ? "Proveri naknadnu QR uplatu" : "Ručna potvrda QR uplate"}</strong>
             <p>{late
               ? "Naknadni priliv ide na proveru. Porudžbina se ne otvara ponovo."
-              : "Prenos u Calculus čeka potvrdu priliva. Do tada ne šalji robu."}</p>
+              : "Ako je novac već na računu firme, ne moraš da čekaš izvod. Prenos u Calculus čeka potvrdu priliva."}</p>
           </div>
         </div>
         <dl className="aop-facts">
@@ -173,8 +179,21 @@ function ReceiptForm({
         </button>
       </div>
       <form id={formId} hidden={!open} onSubmit={recordPayment} autoComplete="off">
+        <fieldset className="aop-source" disabled={disabled}>
+          <legend>Gde je potvrđen priliv?</legend>
+          {(["activity", "statement"] as const).map(source => (
+            <label key={source}>
+              <input type="radio" name={formId + "-source"} checked={evidence === source}
+                onChange={() => { edit(); setEvidence(source); setReference(""); setOccurredAt(""); setNote(""); }} />
+              {source === "activity" ? "Promet u aplikaciji banke" : "Bankarski izvod"}
+            </label>
+          ))}
+        </fieldset>
+        <p className="aop-instruction">{activity
+          ? "U prometu računa MOBITOK-a otvori primljenu uplatu. Uporedi iznos i poziv na broj, pa prepiši ID i vreme transakcije. Poruka kupca ili skeniran QR nisu potvrda priliva."
+          : "Uporedi priliv sa iznosom i pozivom na broj iz naloga. Prepiši referencu i vreme sa izvoda."}</p>
         <div className="aop-fields">
-          <label>Referenca sa izvoda
+          <label>{activity ? "ID transakcije u banci" : "Referenca sa izvoda"}
             <input type="text" value={reference} placeholder="ID transakcije u banci" maxLength={128}
               required disabled={disabled} onChange={e => { edit(); setReference(e.target.value); }} />
           </label>
@@ -182,8 +201,8 @@ function ReceiptForm({
             <input type="datetime-local" value={occurredAt} required disabled={disabled}
               onChange={e => { edit(); setOccurredAt(e.target.value); }} />
           </label>
-          <label>Beleška uz uplatu
-            <input type="text" value={note} required minLength={3} maxLength={1000} disabled={disabled}
+          <label>Beleška uz uplatu (opciono)
+            <input type="text" value={note} maxLength={900} disabled={disabled}
               onChange={e => { edit(); setNote(e.target.value); }} />
           </label>
         </div>
@@ -191,9 +210,9 @@ function ReceiptForm({
           <label className="aop-confirm">
             <input type="checkbox" checked={confirmed} required disabled={disabled}
               onChange={e => setConfirmed(e.target.checked)} />
-            <span>Na izvodu je potvrđen priliv od <b>{amount}</b> za porudžbinu <b>{order.reference}</b>.</span>
+            <span>{activity ? "U prometu je potvrđen" : "Na izvodu je potvrđen"} priliv od <b>{amount}</b> za porudžbinu <b>{order.reference}</b>. Iznos i poziv na broj se poklapaju.</span>
           </label>
-          <button type="submit" className="aop-button" disabled={disabled || !confirmed || !reference.trim() || !occurredAt || note.trim().length < 3}>
+          <button type="submit" className="aop-button" disabled={disabled || !confirmed || !reference.trim() || !occurredAt}>
             {saving ? <LoaderCircle className="account-spin" size={16} aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
             {saving ? "Čuvanje…" : late ? "Evidentiraj za proveru" : "Potvrdi uplatu"}
           </button>

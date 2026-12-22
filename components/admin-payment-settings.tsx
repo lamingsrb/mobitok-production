@@ -378,7 +378,7 @@ export default function AdminPaymentSettings({
               </div>
               <div className="admin-payment-qr-settings">
                 <h3>QR uplata na račun</h3>
-                <p>Kupac skenira nalog u aplikaciji banke. Priliv potvrđuješ prema bankarskom izvodu.</p>
+                <p>Kupac skenira nalog u aplikaciji banke. Ako je novac vidljiv u prometu računa firme, u Porudžbinama klikni „Evidentiraj uplatu“. Ne moraš da čekaš izvod.</p>
                 <label className="admin-payment-amount">
                   Poslovni račun MOBITOK-a
                   <input
@@ -452,7 +452,7 @@ export default function AdminPaymentSettings({
               <ChevronDown size={17} className="admin-payment-chevron" aria-hidden="true" />
             </summary>
             <div className="admin-payment-capture">
-              <p>Sredstva su rezervisana do konačne naplate. Nakon otpreme potvrdi naplatu u portalu banke. Oslobađanje rezervacije ili povraćaj evidentiraj kada banka potvrdi ishod. Za QR uplatu koristi potvrđenu stavku bankarskog izvoda.</p>
+              <p>Sredstva su rezervisana do konačne naplate. Nakon otpreme potvrdi naplatu u portalu banke. Oslobađanje rezervacije ili povraćaj evidentiraj kada banka potvrdi ishod. Ovde možeš da evidentiraš stavku izvoda. Priliv iz aplikacije banke možeš odmah da potvrdiš uz porudžbinu.</p>
               {portal && <a href={portal} target="_blank" rel="noopener noreferrer" aria-label="Otvori portal banke (novi prozor)">Otvori portal banke<ExternalLink size={14} aria-hidden="true" /></a>}
             </div>
             <form className="admin-payment-reconcile" onSubmit={reconcile}>

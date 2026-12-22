@@ -141,7 +141,7 @@ const stanjePlacanja: Record<PaymentStatus, string> = {
 
 function placanjeRecenica(p: PlacanjeMejla) {
   if (p.method === "ips_qr" && (p.status === "pending" || p.status === "unpaid")) {
-    return "Način plaćanja: Uplata na račun (QR). Uplata se evidentira posle provere izvoda prodavnice.";
+    return "Način plaćanja: Uplata na račun (QR). Uplata se evidentira posle provere priliva na računu prodavnice.";
   }
   return p.method === "cod"
     ? "Plaća se pouzećem, kuriru pri preuzimanju."
@@ -152,8 +152,8 @@ function zahtevZaPlacanje(p?: PlacanjeMejla) {
   if (!p || p.method === "cod" || !["pending", "unpaid"].includes(p.status)) return null;
   return p.method === "ips_qr" ? {
     naslov: "QR nalog za uplatu",
-    kupac: "Ovo nije potvrda uplate. Nalog potvrdi u aplikaciji banke. Porudžbinu obrađujemo kada proverimo priliv na izvodu. Ako je novac već poslat, nemoj ponovo da plaćaš.",
-    prodavnica: "Pre obrade proverite iznos i poziv na broj na izvodu. Evidentirajte uplatu u admin panelu samo ako se podaci poklapaju.",
+    kupac: "Ovo nije potvrda uplate. Nalog potvrdi u aplikaciji banke. Porudžbinu obrađujemo kada proverimo priliv na našem računu. Ako je novac već poslat, nemoj ponovo da plaćaš.",
+    prodavnica: "Pre obrade proverite iznos i poziv na broj u prometu na računu firme ili na izvodu. Evidentirajte uplatu u admin panelu samo ako se podaci poklapaju.",
   } : {
     naslov: "Zahtev za plaćanje karticom",
     kupac: "Ovo nije potvrda plaćanja. Porudžbinu obrađujemo kada banka potvrdi rezervaciju sredstava. Ako si već završio plaćanje, sačekaj potvrdu.",
@@ -572,7 +572,7 @@ export type BankTransferReceiptData = {
 };
 
 /** Only after record_bank_transfer_receipt returns paymentStatus=paid and idempotent=false.
- * The merchant verified a business-account statement; no automatic bank callback is implied.
+ * The merchant verified an incoming transfer on the business account.
  */
 function bankTransferStatementReceipt(p: BankTransferReceiptData, refunded: boolean): Omit<Mejl, "to"> {
   if (!poznatIznos(p.amount) || p.amount <= 0 ||

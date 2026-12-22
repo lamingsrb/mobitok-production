@@ -72,7 +72,7 @@ export function procurementError(message: string): never {
     ORDER_CLOSED_OR_PAYMENT_REQUIRED: [409, "Porudžbina je zatvorena ili plaćanje još nije potvrđeno."],
     FULFILLMENT_RECEIPT_REQUIRED: [409, "Evidentirajte stvarno primljene količine u Centru nabavke, na kartici Prijem robe."],
     FULFILLMENT_DELIVERY_REQUIRED: [409, "Porudžbinu završite tek posle evidentirane isporuke kupcu."],
-    PAYMENT_NOT_PAID: [409, "Najpre potvrdite priliv QR uplate prema bankarskom izvodu."],
+    PAYMENT_NOT_PAID: [409, "Otvorite Porudžbine i potvrdite QR uplatu kada vidite priliv na računu firme."],
     PAYMENT_NOT_AUTHORIZED: [409, "Najpre sačekajte potvrdu rezervacije sredstava iz banke."],
     PAYMENT_CAPTURE_REQUIRED: [409, "Konačna naplata mora biti potvrđena u banci pre završetka porudžbine."],
     PAYMENT_REQUIRED: [409, "Najpre sačekajte potvrđenu rezervaciju sredstava za ovu porudžbinu."],

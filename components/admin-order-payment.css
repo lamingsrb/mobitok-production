@@ -78,6 +78,30 @@
   margin-top: 14px;
   padding-top: 14px;
 }
+.admin-order-payment .aop-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+}
+.admin-order-payment .aop-source legend { padding: 0 0 6px; font-weight: 700; }
+.admin-order-payment .aop-source label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 7px 12px;
+  border: 1px solid #b9d5d3;
+  border-radius: 9px;
+  background: white;
+  cursor: pointer;
+}
+.admin-order-payment .aop-source label:has(:checked) { border-color: #006465; background: #d5f1ec; }
+.admin-order-payment .aop-source input { margin: 0; width: 17px; height: 17px; accent-color: #006465; }
+.admin-order-payment .aop-instruction { font-size: 13px; }
 .admin-order-payment .aop-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));

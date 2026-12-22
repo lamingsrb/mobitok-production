@@ -285,8 +285,8 @@ export default function PaymentReturnPanel({ paymentId, autoStart = false, langu
       ? (en ? "Your payment order is ready." : "Tvoj nalog za uplatu je spreman.")
       : (en ? "Awaiting transfer verification." : "Čekamo proveru priliva.");
     visibleDescription = transfer
-      ? (en ? "Approve the transfer in your banking app. We process your order after checking our bank statement. If you already paid, do not pay again."
-        : "Potvrdi uplatu u aplikaciji banke. Porudžbinu obrađujemo nakon provere priliva na izvodu. Ako je novac već poslat, nemoj ponovo da plaćaš.")
+      ? (en ? "Approve the transfer in your banking app. We process your order after verifying the incoming transfer. If you already paid, do not pay again."
+        : "Potvrdi uplatu u aplikaciji banke. Porudžbinu obrađujemo nakon provere priliva na našem računu. Ako je novac već poslat, nemoj ponovo da plaćaš.")
       : (en ? "We process your order after verifying the transfer. If you already paid, do not pay again. Contact Support if you need the payment details."
         : "Porudžbinu obrađujemo nakon provere priliva. Ako je novac već poslat, nemoj ponovo da plaćaš. Ako ti nedostaju podaci za uplatu, obrati se Podršci.");
   } else if (current?.status === "pending" && !continuation) {
@@ -313,7 +313,7 @@ export default function PaymentReturnPanel({ paymentId, autoStart = false, langu
       <div><dt>{current.testMode ? (en ? "Test amount" : "Test iznos") : (en ? "Order amount" : "Iznos porudžbine")}</dt><dd>{current.payableTotal === null ? (en ? "Awaiting confirmation" : "Čeka potvrdu") : `${new Intl.NumberFormat(en ? "en-GB" : "sr-RS", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(current.payableTotal)} RSD`}</dd></div>
     </dl>}
     {transfer && <section className="payment-transfer" aria-label={en ? "Bank transfer payment order" : "Nalog za uplatu"}>
-      <div className="payment-transfer-heading"><QrCode size={21} aria-hidden="true" /><div><span className="payment-transfer-format">NBS IPS QR</span><h2>{en ? "Payment order" : "Nalog za uplatu"}</h2><p>{en ? "We verify incoming transfers against our bank statement." : "Proveravamo priliv prema izvodu."}</p></div></div>
+      <div className="payment-transfer-heading"><QrCode size={21} aria-hidden="true" /><div><span className="payment-transfer-format">NBS IPS QR</span><h2>{en ? "Payment order" : "Nalog za uplatu"}</h2><p>{en ? "We verify receipt of funds in our account." : "Proveravamo priliv na našem računu."}</p></div></div>
       <div className="payment-transfer-grid">
         {qrUrl && !qrFailed && <div className="payment-transfer-qr"><img src={qrUrl} width={260} height={260} onError={() => setQrFailed(true)} alt={en ? "QR code with the payment order details shown alongside it" : "QR kod sa podacima naloga za uplatu prikazanim pored"} /><a href={qrUrl} download={`MOBITOK-nalog-${paymentId}.png`}><Download size={15} aria-hidden="true" />{en ? "Save QR image" : "Sačuvaj QR sliku"}</a></div>}
         <dl className="payment-transfer-fields">
@@ -328,7 +328,7 @@ export default function PaymentReturnPanel({ paymentId, autoStart = false, langu
       {(!qrUrl || qrFailed) && <p className="payment-return-help" role="status">{en ? "The QR code is not available. Refresh the status before making a transfer." : "QR kod trenutno nije dostupan. Osveži status pre uplate."}</p>}
       <p className="payment-return-help">{en ? "Scanning or saving this code does not confirm payment. Use the exact amount and reference shown. If you have already paid, keep the payment confirmation while we verify the incoming transfer." : "Skeniranje i čuvanje koda ne potvrđuje uplatu. Koristi prikazan tačan iznos i poziv na broj. Ako si već uplatio/la, sačuvaj potvrdu dok proveravamo priliv."}</p>
     </section>}
-    {current?.status === "paid" && current.method === "ips_qr" && current.confirmationSource === "admin_bank_statement" && <p className="payment-return-help">{en ? "Incoming transfer manually confirmed against the bank statement." : "Priliv je ručno potvrđen prema bankarskom izvodu."}</p>}
+    {current?.status === "paid" && current.method === "ips_qr" && current.confirmationSource === "admin_bank_statement" && <p className="payment-return-help">{en ? "The store has manually verified receipt of your payment." : "Priliv je ručno potvrđen na računu prodavnice."}</p>}
     {current?.method === "card" && current.status !== "pending" && current.status !== "unpaid" && current.confirmationSource === "admin_portal" && <p className="payment-return-help">{en ? "The bank operation was manually recorded by the store; it was not verified automatically." : "Prodavnica je ručno evidentirala potvrdu iz portala banke; operacija nije automatski proverena."}</p>}
     {error && <p className="payment-return-error" role="alert">{error}</p>}
     {pollingStopped && current?.status === "pending" && <p className="payment-return-help">{en ? "This page has paused automatic updates. We still check payments. You do not need to place a new order." : "Ova stranica je pauzirala osvežavanje. Provera uplate se nastavlja. Ne moraš ponovo da poručuješ."}</p>}

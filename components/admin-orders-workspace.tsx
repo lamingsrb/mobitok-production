@@ -37,7 +37,10 @@ export function shortcut(order: Order): OrderShortcut {
   if (!inView(order, "active") || order.demo)
     return { label: f?.stage === "returned" ? "Vraćeno" : f?.stage === "shipped" ? "Prati isporuku" : "Detalji", to: "details" };
   if (order.payment_method === "ips_qr" && order.payment_status !== "paid")
-    return { label: "Proveri uplatu", to: "payment", warning: true };
+    return { label: order.payment_status === "pending" && order.bank_transfer?.status === "pending" &&
+      order.bank_transfer.amount_minor === Math.round(Number(order.payable_total) * 100) &&
+      Date.parse(order.bank_transfer.expires_at) > Date.now() ? "Evidentiraj uplatu" : "Proveri uplatu",
+      to: "payment", warning: true };
   if (paymentInstruction(order).tone === "hold")
     return { label: "Proveri plaćanje", to: "payment", warning: true };
   if (f?.stage === "fiscalized" && f.canRecordShipment && !f.shipment_number &&
