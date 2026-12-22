@@ -41,7 +41,7 @@ type TransferOrder = {
   payment_method?: string;
   payment_status?: string;
   calculus_export?: CalculusOrderTransfer | null;
-  fulfillment?: { fiscal_document_id?: string | null; fiscal_number?: string | null } | null;
+  fulfillment?: { cardDispatchUntil?: string | null; fiscal_document_id?: string | null; fiscal_number?: string | null } | null;
 };
 
 const states = {
@@ -134,6 +134,8 @@ export function CalculusOrderTools({ filter, onFilter, shown, total, downloadabl
 function transferEligible(order: TransferOrder) {
   return !order.demo && order.currency === "RSD" && (order.status === "received" || order.status === "reviewing") && (
     (order.payment_method === "cod" && order.payment_status === "unpaid") ||
+    (order.payment_method === "card" && order.payment_status === "authorized" &&
+      Date.parse(order.fulfillment?.cardDispatchUntil ?? "") > Date.now()) ||
     ((order.payment_method === "card" || order.payment_method === "ips_qr") && order.payment_status === "paid"));
 }
 

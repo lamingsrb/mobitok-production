@@ -53,6 +53,7 @@
 .admin-order-badge.is-status-completed { background: #e8f5ec; border-color: #c8e5d2; color: #21553a; }
 .admin-order-badge.is-status-cancelled { background: #f4f4f4; border-color: #dddddd; color: #5c5c5c; }
 .admin-order-badge.is-pay-collect { background: #f4fadf; border-color: #d9eaa4; color: #3f5208; }
+.admin-order-badge.is-pay-reserved { background: #e6f1ff; border-color: #c9dbf2; color: #244d73; }
 .admin-order-badge.is-pay-settled { background: #e8f5ec; border-color: #c8e5d2; color: #21553a; }
 .admin-order-badge.is-pay-hold { background: #fdeee6; border-color: #f2cdb9; color: #8a2f0c; }
 .admin-order-badge.is-proc-issue { background: #fdeee6; border-color: #f2cdb9; color: #8a2f0c; }

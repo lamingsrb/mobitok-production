@@ -35,6 +35,7 @@ export async function POST(request: Request) {
         PAYMENT_ALREADY_RECORDED: "Bankarska operacija je već evidentirana. Osvežite pregled.",
         PAYMENT_IDEMPOTENCY_CONFLICT: "Podaci potvrde su promenjeni. Osvežite prikaz pre novog evidentiranja.",
         PAYMENT_CONTEXT_MISMATCH: "Iznos ili vreme potvrde ne odgovaraju ovoj porudžbini. Proverite bankarski izvod.",
+        PAYMENT_DISPATCH_REQUIRED: "Najpre evidentirajte predaju kuriru. Vreme naplate ne može biti pre predaje.",
         PAYMENT_OPERATION_STATE: "Ova operacija nije dostupna za trenutno stanje plaćanja.",
         PAYMENT_ACTIVE_PROCUREMENT: "Najpre razrešite aktivne nabavke ove porudžbine.",
         PAYMENT_INVALID_INPUT: "Proverite potvrdu banke, vreme, iznos i obavezne podatke.",

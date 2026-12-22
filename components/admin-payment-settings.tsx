@@ -14,6 +14,7 @@ type EligibleOperation = {
   paymentStatus: PaymentStatus;
   payableTotal: number;
   providerReference?: string | null;
+  captureAllowed?: boolean;
 };
 type BankOperation = "captured" | "voided" | "refunded" | "received";
 type PaymentSetup = {
@@ -33,6 +34,8 @@ type PaymentSetup = {
   portalUrl: string | null;
   methods: PaymentMethodOption[];
   operationsEligible: EligibleOperation[];
+  offset?: number;
+  hasMore?: boolean;
 };
 const SANDBOX_KEY = "mobitok-admin-sandbox-attempt-v1";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,10 +52,13 @@ function parseSetup(value: unknown): PaymentSetup {
     || !(row.portalUrl === null || typeof row.portalUrl === "string")
     || !Array.isArray(row.methods) || row.methods.some(method => !method || !["cod", "card", "ips_qr"].includes(method.id)
       || typeof method.label !== "string" || typeof method.description !== "string" || typeof method.available !== "boolean")
+    || (row.offset !== undefined && (!Number.isSafeInteger(row.offset) || row.offset < 0))
+    || (row.hasMore !== undefined && typeof row.hasMore !== "boolean")
     || !Array.isArray(row.operationsEligible) || row.operationsEligible.length > 50 || row.operationsEligible.some(order =>
       !order || !UUID.test(order.id) || typeof order.reference !== "string" || !["card", "ips_qr"].includes(order.method)
       || !(order.method === "ips_qr" ? ["pending", "expired", "paid", "review_required"] : ["authorized", "review_required", "paid", "refund_pending"]).includes(order.paymentStatus)
       || typeof order.payableTotal !== "number" || !Number.isFinite(order.payableTotal) || order.payableTotal <= 0
+      || (order.captureAllowed !== undefined && typeof order.captureAllowed !== "boolean")
       || (order.providerReference !== undefined && order.providerReference !== null && typeof order.providerReference !== "string"))) {
     throw new Error("Podešavanja plaćanja trenutno nisu dostupna. Pokušaj ponovo.");
   }
@@ -132,12 +138,12 @@ export default function AdminPaymentSettings({
   const hasLoaded = useRef(false);
   const requestId = useRef(0);
   const previousDeliveryRevision = useRef(deliveryRevision);
-  const load = useCallback(async (resetDraft = true) => {
+  const load = useCallback(async (resetDraft = true, offset = 0) => {
     const request = ++requestId.current;
     setLoading(true);
     setError("");
     try {
-      const value = parseSetup(await api("/api/admin/payments"));
+      const value = parseSetup(await api(offset ? `/api/admin/payments?offset=${offset}` : "/api/admin/payments"));
       if (mounted.current && request === requestId.current) {
         setSetup(value);
         if (resetDraft || !hasLoaded.current) {
@@ -170,11 +176,18 @@ export default function AdminPaymentSettings({
   const canEnableQr = Boolean(setup?.qrConfigured && setup.deliveryConfigured);
   const portal = portalPath(setup?.portalUrl || null);
   const selectedOrder = setup?.operationsEligible.find(order => order.id === orderId);
-  const availableOperations = allowedOperations(selectedOrder?.paymentStatus, selectedOrder?.method);
+  const availableOperations = allowedOperations(selectedOrder?.paymentStatus, selectedOrder?.method)
+    .filter(item => item !== "captured" || selectedOrder?.captureAllowed === true);
   const settingsChanged = Boolean(setup && (cardEnabled !== setup.settings.cardEnabled || qrEnabled !== setup.settings.ipsQrEnabled || bankAccount.trim() !== (setup.settings.bankAccount || "")));
 
   function resetConfirmation() {
     setBankConfirmed(false); setDispatched(false); reconcileAttempt.current = null;
+  }
+
+  function showPayments(offset: number) {
+    setOrderId(""); setOperation(""); setBankReference(""); setOccurredAt(""); setOperationNote("");
+    resetConfirmation();
+    void load(false, offset);
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -205,10 +218,23 @@ export default function AdminPaymentSettings({
         method: "POST", body: JSON.stringify({ idempotencyKey: attempt.current.idempotencyKey, amountMinor, testMode: true }),
       }, 25000);
       const path = safePaymentPagePath(result.payment?.continueUrl, window.location.origin);
-      if (!UUID.test(result.attemptId) || result.payment?.method !== "card" || result.payment.status !== "pending"
+      if (!UUID.test(result.attemptId) || result.payment?.method !== "card"
         || result.payment.currency !== "RSD" || !Number.isFinite(result.payment.payableTotal) || Math.round(result.payment.payableTotal * 100) !== amountMinor
         || !path || path.split("?")[0].toLowerCase() !== `/placanje/${result.attemptId.toLowerCase()}`) {
         throw new Error("Nastavak test plaćanja nije potvrđen. Pokušaj ponovo sa istim iznosom.");
+      }
+      if (result.payment.status !== "pending") {
+        // The first click only resolves the old key. A fresh attempt requires a new explicit click.
+        if (!["authorized", "failed", "expired", "cancelled", "review_required", "paid"].includes(result.payment.status)) {
+          throw new Error("Status prethodnog testa nije potvrđen. Pokušaj ponovo sa istim iznosom.");
+        }
+        attempt.current = null;
+        try { sessionStorage.removeItem(SANDBOX_KEY); } catch {}
+        if (mounted.current) {
+          setResume(null);
+          setMessage("Prethodni pokušaj je završen. Za novi test sa istim iznosom ponovo pritisni „Pokreni bankarski test”.");
+        }
+        return;
       }
       try { sessionStorage.setItem(SANDBOX_KEY, JSON.stringify({ ...attempt.current, continueUrl: path })); } catch {}
       if (!mounted.current) return;
@@ -326,7 +352,7 @@ export default function AdminPaymentSettings({
             </ul>
             {portal && <details className="admin-payment-terminal">
               <summary>Podešavanje terminala u portalu</summary>
-              <p>Pri prvoj prijavi portal može da zatraži promenu početne lozinke. U delu Terminal → Podaci terminala sačuvaj ove adrese.</p>
+              <p>U delu Terminal → Podaci terminala postavi broj pokušaja unosa kartice na 1 i sačuvaj ove adrese. Tako se kupac posle odbijanja vraća na status porudžbine. Proveri i da naziv trgovca i adresa prodavnice odgovaraju MOBITOK-u.</p>
               <dl>
                 <div><dt>Uspešan URL i URL za grešku</dt><dd><code>https://mobitok.rs/api/payments/raiffeisen/return</code></dd></div>
                 <div><dt>Notify URL</dt><dd><code>https://mobitok.rs/api/payments/raiffeisen/notify</code></dd></div>
@@ -430,6 +456,11 @@ export default function AdminPaymentSettings({
               {portal && <a href={portal} target="_blank" rel="noopener noreferrer" aria-label="Otvori portal banke (novi prozor)">Otvori portal banke<ExternalLink size={14} aria-hidden="true" /></a>}
             </div>
             <form className="admin-payment-reconcile" onSubmit={reconcile}>
+              {(setup.hasMore || Boolean(setup.offset)) && <div className="admin-payment-pages">
+                <button type="button" className="button" disabled={!setup.offset || loading || Boolean(busy)} onClick={() => showPayments(Math.max(0, (setup.offset ?? 0) - 50))}>Novije uplate</button>
+                <span>Strana {1 + Math.floor((setup.offset ?? 0) / 50)}</span>
+                <button type="button" className="button" disabled={!setup.hasMore || loading || Boolean(busy)} onClick={() => showPayments((setup.offset ?? 0) + 50)}>Starije uplate</button>
+              </div>}
               {setup.operationsEligible.length === 0 ? <p className="admin-payment-note">Trenutno nema porudžbina za ručnu bankarsku potvrdu.</p> : <>
                 <div className="admin-payment-reconcile-fields">
                   <label>Porudžbina<select value={orderId} required disabled={Boolean(busy) || loading} onChange={event => {
@@ -441,7 +472,10 @@ export default function AdminPaymentSettings({
                   <label>Datum i vreme operacije (lokalno)<input type="datetime-local" value={occurredAt} onChange={event => { setOccurredAt(event.target.value); setBankConfirmed(false); }} required disabled={!operation || Boolean(busy) || loading} /></label>
                   <label className="admin-payment-reconcile-note">Beleška uz potvrdu<textarea value={operationNote} onChange={event => { setOperationNote(event.target.value); setBankConfirmed(false); }} required minLength={3} maxLength={1000} rows={3} disabled={!operation || Boolean(busy) || loading} /></label>
                 </div>
-                <small id="admin-payment-full-amount">Evidentira se ceo iznos porudžbine. Delimične operacije nisu podržane. {selectedOrder?.providerReference && <>Referenca transakcije: {selectedOrder.providerReference}.</>}</small>
+                {selectedOrder?.paymentStatus === "authorized" && !selectedOrder.captureAllowed && (
+                  <p className="admin-payment-note">Naplata je dostupna tek kada u porudžbini evidentiraš predaju kuriru. Proveri i da pošiljka nije vraćena.</p>
+                )}
+                <small id="admin-payment-full-amount">Evidentira se ceo iznos porudžbine. Delimične operacije nisu podržane. {selectedOrder?.providerReference && <>{selectedOrder.method === "card" ? "ID naloga u portalu banke" : "Referenca transakcije"} <strong>{selectedOrder.providerReference}</strong></>}</small>
                 {selectedOrder?.method === "ips_qr" && ["expired", "review_required"].includes(selectedOrder.paymentStatus) && <p className="admin-payment-note">Kasni ili sporni priliv zahteva ručnu proveru porudžbine. Povraćaj prvo izvrši u banci; evidentiranje ne obnavlja prethodnu rezervaciju.</p>}
                 {operation === "captured" && <label className="admin-payment-toggle"><input type="checkbox" checked={dispatched} onChange={event => setDispatched(event.target.checked)} required disabled={Boolean(busy) || loading} /><span>Roba je poslata kupcu.</span></label>}
                 <label className="admin-payment-toggle"><input type="checkbox" checked={bankConfirmed} onChange={event => setBankConfirmed(event.target.checked)} required disabled={!operation || Boolean(busy) || loading} /><span>{selectedOrder?.method === "ips_qr" ? operation === "refunded" ? "Proverio/la sam bankarski izvod: povraćaj za ovu porudžbinu, referencu i pun iznos je već uspešno izvršen u banci." : "Proverio/la sam bankarski izvod: priliv za ovu porudžbinu, referencu i pun iznos je stvarno primljen na račun MOBITOK-a." : "Proverio/la sam portal banke: izabrana operacija je uspešno završena za ovu porudžbinu, referencu i pun iznos."}</span></label>

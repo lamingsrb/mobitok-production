@@ -381,3 +381,13 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.admin-payment-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.admin-payment-pages .button { min-height: 44px; padding: 8px 12px; }
+#admin-payment-full-amount strong { overflow-wrap: anywhere; }

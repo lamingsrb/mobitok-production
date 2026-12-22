@@ -20,7 +20,7 @@ import { observeOtp } from "./otp-observation";
 const claimSchema = calculusExportRow.extend({ claimed: z.boolean() });
 const stateFields = "state,document_id,document_number,updated_at";
 const unavailable = "Evidencija prenosa u Calculus trenutno nije dostupna.";
-const ineligible = "U Calculus se šalje stvarna porudžbina koja je primljena ili u obradi: pouzećem, ili plaćena karticom ili IPS QR uplatom.";
+const ineligible = "Za prenos u Calculus porudžbina mora biti primljena ili u obradi. Proverite da li se plaća pouzećem, ima važeću rezervaciju na kartici ili potvrđenu uplatu.";
 const adminRequired = "Potreban je administratorski pristup.";
 type ExportRow = z.infer<typeof calculusExportRow>;
 const orderFields =
@@ -36,13 +36,14 @@ export function calculusTransferReady() {
   }
 }
 
-// Mirrors public._calculus_order_eligible in the database.
+// The locked claim in PostgreSQL also verifies the matching bank event and its dispatch deadline.
 export function calculusOrderEligible(order: {
   demo?: boolean | null; currency?: string | null; status?: string | null;
   payment_method?: string | null; payment_status?: string | null;
 }) {
   return order.demo === false && order.currency === "RSD" && (order.status === "received" || order.status === "reviewing") && (
     (order.payment_method === "cod" && order.payment_status === "unpaid") ||
+    (order.payment_method === "card" && order.payment_status === "authorized") ||
     ((order.payment_method === "card" || order.payment_method === "ips_qr") && order.payment_status === "paid")
   );
 }

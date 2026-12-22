@@ -91,7 +91,7 @@ export default function AdminOrderCard({
   const detailsId = `admin-order-details-${id}`;
   const customer = order.customer;
   const payment = paymentInstruction(order);
-  const displayAmount = payment.tone === "settled" ? order.payable_total : payment.collect;
+  const displayAmount = payment.tone === "settled" || payment.tone === "reserved" ? order.payable_total : payment.collect;
   const shipping = procurementState(procurement);
   const recipient = addressLines(customer).join(", ");
   return (
@@ -123,7 +123,7 @@ export default function AdminOrderCard({
           {order.demo && <span className="admin-order-badge is-demo">Demo</span>}
         </div>
         <div className={`admin-order-due is-${payment.tone}`}>
-          <small>{payment.tone === "collect" ? "Za naplatu" : payment.tone === "settled" ? "Plaćeno" : "Ne slati"}</small>
+          <small>{payment.tone === "collect" ? "Za naplatu" : payment.tone === "settled" ? "Plaćeno" : payment.tone === "reserved" ? "Za proveru u banci" : "Ne slati"}</small>
           <strong>{typeof displayAmount === "number" && Number.isFinite(displayAmount) && displayAmount >= 0 ? rsd(displayAmount) : "—"}</strong>
         </div>
       </div>

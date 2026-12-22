@@ -39,6 +39,7 @@ export type PrintOrder = {
   customer?: ShippingCustomer;
   payment_method?: string | null;
   payment_status?: string | null;
+  fulfillment?: { cardDispatchUntil?: string | null; shipped_at?: string | null } | null;
   subtotal?: number | null;
   discount_percent?: number | null;
   total: number;
@@ -108,13 +109,13 @@ export function orderAmountDue(order: PrintOrder) {
 
 /**
  * Šta kurir naplaćuje: ceo iznos kod pouzeća, ništa kad je plaćanje potvrđeno.
- * Uplata karticom ili QR kodom koja još nije potvrđena znači da paket ne sme da ode.
+ * Potvrđena rezervacija kartice ima rok za otpremu. QR zahteva evidentiranu uplatu.
  */
-export function paymentInstruction(order: Pick<PrintOrder, "payment_method" | "payment_status" | "payable_total" | "total" | "demo">): {
+export function paymentInstruction(order: Pick<PrintOrder, "payment_method" | "payment_status" | "payable_total" | "total" | "demo" | "fulfillment">): {
   label: string;
   short: string;
   collect: number | null;
-  tone: "collect" | "settled" | "hold";
+  tone: "collect" | "settled" | "reserved" | "hold";
 } {
   const method = order.payment_method || (order.demo ? "cod" : null);
   const status = order.payment_status || (order.demo ? "unpaid" : null);
@@ -128,8 +129,15 @@ export function paymentInstruction(order: Pick<PrintOrder, "payment_method" | "p
       return { label: "Naplatiti pri preuzimanju", short: "naplata pri preuzimanju", collect, tone: "collect" };
     return { label: "Otkupnina nije potvrđena — ne slati", short: "čeka iznos", collect: null, tone: "hold" };
   }
-  if (method === "card" && status === "authorized")
-    return { label: "Sredstva rezervisana karticom — sačekati potvrdu naplate", short: "rezervisano", collect: null, tone: "hold" };
+  if (method === "card" && status === "authorized") {
+    if (order.fulfillment?.shipped_at)
+      return { label: "Bez otkupnine. Proverite naplatu u banci.", short: "proveri naplatu", collect: 0, tone: "reserved" };
+    const deadline = order.fulfillment?.cardDispatchUntil;
+    if (deadline && Date.parse(deadline) > Date.now() && known(order.payable_total) && order.payable_total > 0)
+      return { label: "Kartica rezervisana do " + orderDateTime(deadline) + ". Bez otkupnine. Naplata posle predaje kuriru.",
+        short: "rezervisano", collect: 0, tone: "reserved" };
+    return { label: "Proverite rok rezervacije u banci pre slanja.", short: "proveri rezervaciju", collect: null, tone: "hold" };
+  }
   return { label: `${method ? paymentMethodName(method) : "Plaćanje"} — uplata još nije potvrđena, ne slati`, short: "čeka uplatu", collect: null, tone: "hold" };
 }
 

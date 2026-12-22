@@ -280,6 +280,7 @@ function printableOrder(order: Order): PrintOrder {
     customer: order.customer,
     payment_method: order.payment_method ?? null,
     payment_status: order.payment_status ?? null,
+    fulfillment: order.fulfillment,
     subtotal: order.subtotal ?? null,
     discount_percent: order.discount_percent ?? null,
     total: Number(order.total),

@@ -40,6 +40,7 @@ type Action = z.infer<typeof fulfillmentActionSchema>;
 type AdminClient = ReturnType<typeof getAdminClient>;
 
 const failureMessages: Record<string, [number, string]> = {
+  CARD_DISPATCH_WINDOW: [409, "Termin predaje je van roka rezervacije na kartici. Izaberite raniji termin ili proverite rezervaciju sa bankom."],
   INVALID_SHIPMENT: [400, "Proverite naziv kurirske službe, broj pošiljke i masu."],
   SHIPMENT_NOT_READY: [409, "Najpre evidentirajte prijem, pakovanje, fiskalni račun i potrebno plaćanje."],
   SHIPMENT_LOCKED: [409, "Podaci o pošiljci su zaključani nakon predaje kuriru. Proverite istoriju i javite se administratoru."],

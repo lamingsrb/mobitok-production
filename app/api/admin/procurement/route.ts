@@ -1,6 +1,7 @@
 import { apiError, parseBody, rateLimit } from "@/lib/server/http";
 import { getAdminClient, HttpError, requireAdmin } from "@/lib/server/supabase";
 import { getProcurementOverview, parseSupplierStatsFlag, procurementActionSchema, procurementError } from "@/lib/server/procurement";
+import { fulfillmentOrderOverview } from "@/lib/server/fulfillment";
 import { publishSupplierCatalog } from "@/lib/server/catalog-publish";
 
 export const runtime = "nodejs";
@@ -15,7 +16,21 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const offset = Number(url.searchParams.get("offset") ?? 0);
     if (!Number.isInteger(offset) || offset < 0 || offset > 1000000) throw new HttpError(400, "Stranica nabavke nije ispravna.");
-    return Response.json(await getProcurementOverview(url.searchParams.get("supplier") ?? undefined, url.searchParams.get("catalogQuery") ?? "", offset, parseSupplierStatsFlag(url.searchParams.get("supplierStats"))), { headers: { "Cache-Control": "no-store" } });
+    const overview = await getProcurementOverview(url.searchParams.get("supplier") ?? undefined,
+      url.searchParams.get("catalogQuery") ?? "", offset, parseSupplierStatsFlag(url.searchParams.get("supplierStats")));
+    // The procurement printout must use the same verified dispatch window as Orders.
+    const ids = [...new Set(overview.orders.filter(group => group.order.payment_method === "card" &&
+      group.order.payment_status === "authorized").map(group => group.order_id))];
+    for (let i = 0; i < ids.length; i += 100) {
+      const rows = await fulfillmentOrderOverview(getAdminClient(), user.id, ids.slice(i, i + 100));
+      for (const group of overview.orders) {
+        const row = rows.get(group.order_id);
+        if (row) Object.assign(group.order, {
+          fulfillment: { cardDispatchUntil: row.cardDispatchUntil, shipped_at: row.shipped_at },
+        });
+      }
+    }
+    return Response.json(overview, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return apiError(error);
   }

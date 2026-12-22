@@ -105,6 +105,7 @@ type ProcurementGroup = {
     created_at: string;
     payment_method?: string | null;
     payment_status?: string | null;
+    fulfillment?: PrintOrder["fulfillment"];
     subtotal?: number | null;
     discount_percent?: number | null;
     delivery_fee_snapshot?: number | null;
@@ -241,6 +242,7 @@ function printableOrder(group: ProcurementGroup, groups: ProcurementGroup[]): Pr
     customer: group.order.customer,
     payment_method: group.order.payment_method ?? null,
     payment_status: group.order.payment_status ?? null,
+    fulfillment: group.order.fulfillment,
     subtotal: group.order.subtotal ?? null,
     discount_percent: group.order.discount_percent ?? null,
     total: Number(group.order.total),

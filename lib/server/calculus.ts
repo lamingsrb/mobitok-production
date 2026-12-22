@@ -120,6 +120,7 @@ type Money = number | string | null;
 export type CalculusOrderSnapshot = {
   reference: string;
   payment_method: string;
+  payment_status?: string | null;
   customer?: unknown;
   total: Money;
   discount_percent: Money;
@@ -153,7 +154,7 @@ const customerSchema = z.object({
 
 const paymentLabels: Record<string, string> = {
   cod: "plaćanje pouzećem",
-  card: "plaćeno karticom",
+  card: "plaćanje karticom",
   ips_qr: "plaćeno IPS QR uplatom",
 };
 
@@ -163,7 +164,7 @@ function clean(value: unknown, max: number) {
 
 // Same layout as the manual template in Calculus (FA POS-2-5/26 from 10.12.2026):
 // name, address, phone, e-mail, then company, customer note and the shop reference.
-export function calculusCustomerNote(order: Pick<CalculusOrderSnapshot, "reference" | "payment_method" | "customer">) {
+export function calculusCustomerNote(order: Pick<CalculusOrderSnapshot, "reference" | "payment_method" | "payment_status" | "customer">) {
   const parsed = customerSchema.safeParse(order.customer ?? {});
   const customer = parsed.success ? parsed.data : {};
   const place = [clean(customer.postalCode, 12), clean(customer.city, 80)].filter(Boolean).join(" ");
@@ -178,7 +179,11 @@ export function calculusCustomerNote(order: Pick<CalculusOrderSnapshot, "referen
     lines.push(`Firma: ${clean(company.name, 160)}${clean(company.pib, 20) ? `, PIB ${clean(company.pib, 20)}` : ""}`);
   const note = clean(customer.note, 300);
   if (note) lines.push(`Napomena kupca: ${note}`);
-  lines.push(`Porudžbina ${order.reference} (${paymentLabels[order.payment_method] ?? order.payment_method})`);
+  const payment = order.payment_method === "card" && order.payment_status === "authorized"
+    ? "kartica, sredstva rezervisana pri izradi nacrta, bez otkupnine"
+    : order.payment_method === "card" && order.payment_status === "paid"
+      ? "plaćeno karticom" : paymentLabels[order.payment_method] ?? order.payment_method;
+  lines.push(`Porudžbina ${order.reference} (${payment})`);
   return lines.filter(Boolean).join("\n");
 }
 

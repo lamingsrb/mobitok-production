@@ -102,6 +102,10 @@
   border-color: #c9dd8f;
   background: #f5fbe2;
 }
+.order-ship-pay.is-reserved {
+  border-color: #c9dbf2;
+  background: #eef5ff;
+}
 .order-ship-pay.is-settled {
   border-color: #bfe0c9;
   background: #eef8f1;
