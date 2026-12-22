@@ -27,15 +27,18 @@ export async function GET(request: Request) {
   try {
     const actor = await requireAdmin(request);
     const admin = getAdminClient();
+    const page = Number(new URL(request.url).searchParams.get("page") ?? 0);
+    if (!Number.isSafeInteger(page) || page < 0 || page > 100000) throw new HttpError(400, "Neispravna strana.");
     const [orders, applications, products, orderCount, pendingCount] =
       await Promise.all([
         admin
           .from("orders")
           .select(
-            "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,order_items(product_id,name,quantity,unit_price,line_total,stock_confirmation_required,supplier,supplier_label,supplier_sku),supplier_orders(status,supplier,supplier_label)",
+            "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,bank_transfer:bank_transfer_payments(reference,expires_at,amount_minor,status),post_express:post_express_jobs(status,code),order_items(product_id,name,quantity,unit_price,line_total,stock_confirmation_required,supplier,supplier_label,supplier_sku),supplier_orders(status,supplier,supplier_label)",
           )
           .order("created_at", { ascending: false })
-          .limit(100),
+          .order("id", { ascending: false })
+          .range(page * 100, page * 100 + 99),
         admin
           .from("b2b_applications")
           .select("*")

@@ -70,8 +70,8 @@ export function clearCheckoutAttempt(key: string): void {
 
 const labels: Record<Language, Record<PaymentStatus, [string, string]>> = {
   sr: {
-    unpaid: ["Plaćanje čeka potvrdu", "Porudžbina je sačuvana. Plaćanje još nije potvrđeno."],
-    pending: ["Tvoja porudžbina je sačuvana.", "Plaćanje još čeka potvrdu banke. Ako ga nisi završio, možeš da nastaviš na stranici banke."],
+    unpaid: ["Plaćanje čeka potvrdu", "Plaćanje još nije potvrđeno. Ako je novac već poslat, nemoj ponovo da plaćaš."],
+    pending: ["Čekamo potvrdu banke.", "Nastavi na stranici banke samo ako plaćanje nije završeno. Porudžbinu obrađujemo nakon potvrde rezervacije sredstava."],
     authorized: ["Sredstva su rezervisana.", "Banka je potvrdila rezervaciju sredstava. Naplata sledi nakon slanja porudžbine."],
     paid: ["Plaćanje je potvrđeno.", "Uplata za ovu porudžbinu je potvrđena."],
     failed: ["Plaćanje nije uspelo.", "Artikle možeš da vratiš u korpu i ponovo proveriš cene i dostupnost pre nove porudžbine."],
@@ -82,8 +82,8 @@ const labels: Record<Language, Record<PaymentStatus, [string, string]>> = {
     refunded: ["Povraćaj je potvrđen.", "Banka je potvrdila povraćaj za ovu porudžbinu."],
   },
   en: {
-    unpaid: ["Payment awaits confirmation", "Your order is saved. Payment has not been confirmed yet."],
-    pending: ["Your order is saved.", "Payment is awaiting confirmation from the bank. You can continue on the bank’s page if you have not finished."],
+    unpaid: ["Payment awaits confirmation", "Payment has not been confirmed yet. If you have already paid, do not pay again."],
+    pending: ["Awaiting bank confirmation.", "Only continue to the bank if you have not finished paying. We process your order after the bank authorizes the payment."],
     authorized: ["Funds have been reserved.", "The bank confirmed the reservation. You are charged after your order is dispatched."],
     paid: ["Payment confirmed.", "Payment for this order has been confirmed."],
     failed: ["Payment was unsuccessful.", "Restore your items to the cart and review current prices and availability before placing a new order."],
@@ -212,17 +212,17 @@ export default function PaymentReturnPanel({ paymentId, autoStart = false, langu
         controller = null;
         if (active) {
           setRefreshing(false);
-          if (resumeRequested && !document.hidden && Date.now() < until) { resumeRequested = false; void read(); }
+          if (resumeRequested && !document.hidden) { resumeRequested = false; void read(); }
           else if (allowPoll && latest?.status === "pending" && !document.hidden && Date.now() < until) timer = setTimeout(() => void read(), 2500);
           else if (latest?.status === "pending" && !document.hidden) setPollingStopped(true);
         }
       }
     }
+    // Returning from a banking app should refresh once even if the polling window has closed.
     const visible = () => {
       clearTimeout(timer);
       if (document.hidden) controller?.abort();
-      else if ((!latest || latest.status === "pending") && Date.now() < until) { if (inFlight) resumeRequested = true; else void read(); }
-      else if (latest?.status === "pending") setPollingStopped(true);
+      else if (!latest || latest.status === "pending") { if (inFlight) resumeRequested = true; else void read(); }
     };
     document.addEventListener("visibilitychange", visible);
     void read();
@@ -255,18 +255,54 @@ export default function PaymentReturnPanel({ paymentId, autoStart = false, langu
   const Icon = !current ? LoaderCircle : good ? (status === "authorized" ? ShieldCheck : CheckCircle2) : unsuccessful || status === "review_required" ? CircleAlert : Clock3;
   const [title, description] = current ? labels[locale][current.status] : [en ? "Checking your payment…" : "Proveravamo tvoje plaćanje…", en ? "Please wait while we check the current status." : "Sačekaj trenutak dok proverimo trenutno stanje."];
   const continuation = current?.method === "card" && current.status === "pending" ? bankTransitionPath(current.continueUrl, paymentId) : null;
-  const transfer = current?.method === "ips_qr" && current.status === "pending" ? current.bankTransfer : null;
-  const qrUrl = transfer && Date.parse(transfer.expiresAt) > Date.now() ? qrImagePath(transfer.qrUrl, paymentId) : null;
+  const pendingTransfer = current?.method === "ips_qr" && current.status === "pending" ? current.bankTransfer : null;
+  const deadline = pendingTransfer?.expiresAt;
+  const [expiredDeadline, setExpiredDeadline] = useState<string>();
+  useEffect(() => {
+    if (!deadline) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function expireWhenDue(value: string) {
+      const remaining = Date.parse(value) - Date.now();
+      if (remaining > 0) timer = setTimeout(() => expireWhenDue(value), Math.min(remaining, 2147483647));
+      else setExpiredDeadline(value);
+    }
+    expireWhenDue(deadline);
+    return () => clearTimeout(timer);
+  }, [deadline]);
+  const transferExpired = Boolean(deadline && (deadline === expiredDeadline || Date.parse(deadline) <= Date.now()));
+  const transfer = transferExpired ? null : pendingTransfer;
+  const qrUrl = transfer ? qrImagePath(transfer.qrUrl, paymentId) : null;
   useEffect(() => { setQrFailed(false); }, [qrUrl, refresh]);
-  const visibleTitle = current?.method === "ips_qr" && current.status === "pending"
-    ? (en ? "Your payment order is ready." : "Tvoj nalog za uplatu je spreman.") : title;
-  const visibleDescription = current?.method === "ips_qr" && current.status === "pending"
-    ? (en ? "Scan the payment order in your banking app. We confirm your order after checking the incoming transfer on our bank statement." : "Skeniraj nalog u aplikaciji svoje banke. Porudžbinu potvrđujemo nakon provere priliva na bankarskom izvodu.")
-    : current?.status === "pending" && !continuation
-    ? (en ? "Your order is saved. We are waiting for the bank to confirm the payment status." : "Porudžbina je sačuvana. Čekamo potvrdu statusa plaćanja od banke.") : description;
+  let visibleTitle = title;
+  let visibleDescription = description;
+  if (current?.method === "ips_qr" && (current.status === "expired" || transferExpired)) {
+    visibleTitle = labels[locale].expired[0];
+    visibleDescription = en
+      ? "Do not use the expired payment slip. If you already paid, do not pay again. Send the order reference and proof of payment to Support."
+      : "Ne koristi istekli nalog. Ako je novac već poslat, nemoj ponovo da plaćaš. Pošalji Podršci broj porudžbine i potvrdu o uplati.";
+  } else if (current?.method === "ips_qr" && current.status === "pending") {
+    visibleTitle = transfer
+      ? (en ? "Your payment order is ready." : "Tvoj nalog za uplatu je spreman.")
+      : (en ? "Awaiting transfer verification." : "Čekamo proveru priliva.");
+    visibleDescription = transfer
+      ? (en ? "Approve the transfer in your banking app. We process your order after checking our bank statement. If you already paid, do not pay again."
+        : "Potvrdi uplatu u aplikaciji banke. Porudžbinu obrađujemo nakon provere priliva na izvodu. Ako je novac već poslat, nemoj ponovo da plaćaš.")
+      : (en ? "We process your order after verifying the transfer. If you already paid, do not pay again. Contact Support if you need the payment details."
+        : "Porudžbinu obrađujemo nakon provere priliva. Ako je novac već poslat, nemoj ponovo da plaćaš. Ako ti nedostaju podaci za uplatu, obrati se Podršci.");
+  } else if (current?.status === "pending" && !continuation) {
+    visibleDescription = en
+      ? "We will process your order once the bank confirms the payment authorization. If you already paid, do not pay again."
+      : "Porudžbinu obrađujemo kada banka potvrdi rezervaciju sredstava. Ako je novac već poslat, nemoj ponovo da plaćaš.";
+  }
+  if (current?.testMode) {
+    visibleTitle = `Test · ${visibleTitle}`;
+    visibleDescription = en
+      ? "This is a bank test. It does not charge a card or start an actual order."
+      : "Ovo je test banke. Nema stvarne naplate ni obrade porudžbine.";
+  }
   return <section className={`payment-return-panel${good ? " is-confirmed" : ""}`} aria-labelledby="payment-return-title">
     <div className="payment-return-mark" aria-hidden="true"><Icon size={32} strokeWidth={1.4} className={!current && refreshing ? "payment-return-spin" : ""} /></div>
-    <span className="payment-return-eyebrow">{en ? "YOUR ORDER · PAYMENT" : "TVOJA PORUDŽBINA · PLAĆANJE"}</span>
+    <span className="payment-return-eyebrow">{current?.testMode ? (en ? "PAYMENT TEST" : "TEST PLAĆANJA") : (en ? "YOUR ORDER · PAYMENT" : "TVOJA PORUDŽBINA · PLAĆANJE")}</span>
     {current?.testMode && <span className="payment-return-test">{en ? "Bank test environment — no real charge" : "Test okruženje banke — bez stvarne naplate"}</span>}
     <div role="status" aria-live="polite" aria-atomic="true">
       <h1 id="payment-return-title">{error && !current ? (en ? "We cannot show the status yet." : "Status još ne možemo da prikažemo.") : visibleTitle}</h1>
@@ -274,7 +310,7 @@ export default function PaymentReturnPanel({ paymentId, autoStart = false, langu
     </div>
     {current && <dl className="payment-return-details">
       {current.reference && <div><dt>{en ? "Order reference" : "Broj porudžbine"}</dt><dd>{current.reference}</dd></div>}
-      <div><dt>{en ? "Order amount" : "Iznos porudžbine"}</dt><dd>{current.payableTotal === null ? (en ? "Awaiting confirmation" : "Čeka potvrdu") : `${new Intl.NumberFormat(en ? "en-GB" : "sr-RS", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(current.payableTotal)} RSD`}</dd></div>
+      <div><dt>{current.testMode ? (en ? "Test amount" : "Test iznos") : (en ? "Order amount" : "Iznos porudžbine")}</dt><dd>{current.payableTotal === null ? (en ? "Awaiting confirmation" : "Čeka potvrdu") : `${new Intl.NumberFormat(en ? "en-GB" : "sr-RS", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(current.payableTotal)} RSD`}</dd></div>
     </dl>}
     {transfer && <section className="payment-transfer" aria-label={en ? "Bank transfer payment order" : "Nalog za uplatu"}>
       <div className="payment-transfer-heading"><QrCode size={21} aria-hidden="true" /><div><span className="payment-transfer-format">NBS IPS QR</span><h2>{en ? "Payment order" : "Nalog za uplatu"}</h2><p>{en ? "We verify incoming transfers against our bank statement." : "Proveravamo priliv prema izvodu."}</p></div></div>
@@ -292,10 +328,10 @@ export default function PaymentReturnPanel({ paymentId, autoStart = false, langu
       {(!qrUrl || qrFailed) && <p className="payment-return-help" role="status">{en ? "The QR code is not available. Refresh the status before making a transfer." : "QR kod trenutno nije dostupan. Osveži status pre uplate."}</p>}
       <p className="payment-return-help">{en ? "Scanning or saving this code does not confirm payment. Use the exact amount and reference shown. If you have already paid, keep the payment confirmation while we verify the incoming transfer." : "Skeniranje i čuvanje koda ne potvrđuje uplatu. Koristi prikazan tačan iznos i poziv na broj. Ako si već uplatio/la, sačuvaj potvrdu dok proveravamo priliv."}</p>
     </section>}
-    {current?.confirmationSource === "admin_bank_statement" && <p className="payment-return-help">{en ? "Incoming transfer manually confirmed against the bank statement." : "Priliv je ručno potvrđen prema bankarskom izvodu."}</p>}
-    {current?.confirmationSource === "admin_portal" && <p className="payment-return-help">{en ? "The bank operation was manually recorded by the store; it was not verified automatically." : "Prodavnica je ručno evidentirala potvrdu iz portala banke; operacija nije automatski proverena."}</p>}
+    {current?.status === "paid" && current.method === "ips_qr" && current.confirmationSource === "admin_bank_statement" && <p className="payment-return-help">{en ? "Incoming transfer manually confirmed against the bank statement." : "Priliv je ručno potvrđen prema bankarskom izvodu."}</p>}
+    {current?.method === "card" && current.status !== "pending" && current.status !== "unpaid" && current.confirmationSource === "admin_portal" && <p className="payment-return-help">{en ? "The bank operation was manually recorded by the store; it was not verified automatically." : "Prodavnica je ručno evidentirala potvrdu iz portala banke; operacija nije automatski proverena."}</p>}
     {error && <p className="payment-return-error" role="alert">{error}</p>}
-    {pollingStopped && current?.status === "pending" && <p className="payment-return-help">{en ? "Automatic checking has paused. Refresh the status when you are ready." : "Automatska provera je zaustavljena. Osveži status kada želiš da proveriš ponovo."}</p>}
+    {pollingStopped && current?.status === "pending" && <p className="payment-return-help">{en ? "This page has paused automatic updates. We still check payments. You do not need to place a new order." : "Ova stranica je pauzirala osvežavanje. Provera uplate se nastavlja. Ne moraš ponovo da poručuješ."}</p>}
     <div className="payment-return-actions">
       {continuation && <button type="button" className="button button-dark" onClick={() => navigate(continuation)} disabled={navigating}>
         {navigating ? <LoaderCircle size={17} className="payment-return-spin" /> : <CreditCard size={17} />}

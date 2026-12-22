@@ -51,12 +51,42 @@ export type PostExpressState = {
   wspStatus: "not_registered" | "verified" | "unknown";
   heartbeatAt: string | null;
   job: PostExpressJob | null;
+  retry?: PostExpressInput;
 };
 
 export function splitShipmentAddress(address: string) {
-  const match = /^(.+?)\s+(\d{1,9}|BB)([A-ZČĆŠĐŽ])?(?:\s*,\s*(.*))?$/iu.exec(address.trim());
-  if (!match) return { street: address.trim(), number: "", subnumber: "", addressNote: "" };
-  return { street: match[1].trim(), number: match[2].toUpperCase(), subnumber: match[3] ?? "", addressNote: match[4] ?? "" };
+  const match = /^(.+?)\s+(\d{1,9}|BB)([A-ZČĆŠĐŽ])?(?:\s*\/\s*(\d{1,8}[A-ZČĆŠĐŽ]?|\d{9}))?(?:\s*,\s*(.*))?$/iu.exec(address.trim());
+  if (!match) return { street: address.trim(), number: "", subnumber: "", apartment: "", addressNote: "" };
+  return { street: match[1].trim(), number: match[2].toUpperCase(), subnumber: match[3] ?? "", apartment: match[4] ?? "", addressNote: match[5] ?? "" };
+}
+
+export function postExpressAddress(city: string, address: ReturnType<typeof splitShipmentAddress>) {
+  const zvezdara = /^(?:Zvezdara|Звездара)$/iu.test(city.trim());
+  if (!zvezdara) return { ...address, city };
+  const addressNote = /(?:Zvezdara|Звездара)/iu.test(address.addressNote)
+    ? address.addressNote : [address.addressNote, "Opština Zvezdara"].filter(Boolean).join(", ");
+  return { ...address, city: "Beograd", addressNote };
+}
+
+export function lastPostExpressDay(today = belgradeDay()) {
+  const day = new Date(today + "T00:00:00Z");
+  day.setUTCDate(day.getUTCDate() + 7);
+  return day.toISOString().slice(0, 10);
+}
+
+// Restore only a validated draft from the same order and fulfillment revision.
+// Recheck the current payout account instead of reviving an obsolete one.
+export function postExpressRetryInput(input: unknown, orderId: string, version: number, preferences: PostExpressPreferences, today = belgradeDay()) {
+  const parsed = postExpressInput.safeParse(input);
+  if (!parsed.success || parsed.data.orderId !== orderId || parsed.data.version !== version) return;
+  const data = parsed.data;
+  const { city, street, number, subnumber, apartment, addressNote } = data;
+  return {
+    ...data, ...postExpressAddress(city, { street, number, subnumber, apartment, addressNote }),
+    date: data.date < today || data.date > lastPostExpressDay(today) ? today : data.date,
+    preferences: { ...data.preferences, bank: preferences.bank },
+    savePreferences: false,
+  };
 }
 
 export function belgradeDay(date = new Date()) {
@@ -75,10 +105,10 @@ export const postExpressStatusLabels: Record<PostExpressJob["status"], string> =
 export const postExpressErrorText: Record<string, string> = {
   login: "Pristup portalu nije uspeo. Proverite nalog kod Pošte.",
   form: "Poštin obrazac se promenio ili nije dostupan.",
-  address: "Pošta nije potvrdila naselje ili ulicu. Proverite adresu i pokušajte ponovo.",
+  address: "Pošta nije prepoznala adresu. U polje Mesto unesite naselje, a u Ulicu samo naziv ulice. Kućni broj, podbroj i stan imaju posebna polja.",
   date: "Datum ili termin predaje nije prihvaćen. Izaberite novi termin.",
   payment: "Proverite podešavanja plaćanja i tekući račun za otkupninu.",
-  validation: "Pošta traži dopunu podataka. Proverite adresu, termin, masu i plaćanje.",
+  validation: "Pošta nije prihvatila podatke. Proverite broj telefona primaoca, masu u gramima i termin predaje. Za srpske brojeve automatski prilagođavamo prefiks +381.",
   stale: "Porudžbina ili isporuka se promenila. Osvežite podatke.",
   expired: "Obrada je prekinuta pre čuvanja. Možete pokušati ponovo.",
   uncertain: "Portal nije potvrdio ishod. Pronađite zahtev po primaocu u Web Express-u pre bilo kakvog novog unosa.",

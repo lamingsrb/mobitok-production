@@ -150,14 +150,15 @@ export async function POST(request: Request) {
         console.error("Pokretanje Calculus reda nije uspelo. Red ostaje sačuvan.");
       }));
     }
-    // Posle odgovora idu dva mejla: potvrda kupcu i obavestenje prodavnici na
-    // kontakt adresu iz podesavanja. Odgovor na potvrdu stize prodavnici, a
+    // Za stvarnu porudžbinu šaljemo dva mejla. Dok se čeka QR ili kartična
+    // uplata, oba sadrže samo zahtev za plaćanje i korake za proveru.
+    // Odgovor na poruku kupcu stiže prodavnici, a
     // odgovor na obavestenje kupcu. Cekanje na mejl ne usporava potvrdu
     // porudzbine, ponovljen (idempotentan) zahtev ne salje nove mejlove, a
     // neuspeh slanja se belezi u log i ne obara vec sacuvanu porudzbinu.
     // Mejlovi idu jedan za drugim, da dva istovremena zahteva ne udare u
     // Resend ogranicenje broja zahteva u sekundi.
-    if (!data.idempotent && mejlPodesen()) {
+    if (!data.idempotent && !data.demo && mejlPodesen()) {
       const referenca = String(data.reference);
       const kupac = body.customer;
       const iznos = Number(data.total);

@@ -76,6 +76,10 @@ components/admin-order-actions.css
 components/admin-order-actions.tsx
 components/admin-order-card.css
 components/admin-order-card.tsx
+components/admin-order-payment.css
+components/admin-order-payment.tsx
+components/admin-orders-workspace.css
+components/admin-orders-workspace.tsx
 components/admin-payment-settings.css
 components/admin-payment-settings.tsx
 components/admin-site-content-fields.tsx

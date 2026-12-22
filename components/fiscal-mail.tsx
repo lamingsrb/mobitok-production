@@ -372,7 +372,7 @@ export function useFiscalMail(
         return submit(task, candidate, file, task.life.signal, email);
       }} />;
   }
-  return { control, panel, matches, stop };
+  return { control, panel, matches, stop, filter, resetFilter: () => setFilter("all") };
 }
 
 function FiscalMailPanel({ order, record, status, candidate, watching, supportsFolders, direct, received, locked, rejected, onSubmit }: {
@@ -395,7 +395,7 @@ function FiscalMailPanel({ order, record, status, candidate, watching, supportsF
     pending: !candidate ? "Proverite mejl kupca i vezu računa sa fakturom." : watching
       ? "Automatsko slanje prati fasciklu. Za ručni izbor prvo zaustavite praćenje."
       : direct ? (received ? inboxMessage(received) : "Čeka se PDF iz kase. Izaberite ga ručno samo ako ga niste poslali preko PDFCreator-a.")
-        : "Izaberite originalni PDF iz Calculusa do 2 MB.",
+        : "Izaberite originalni PDF iz Calculusa ili preuzeti prilog iz mejla, do 2 MB.",
     historical: "Raniji računi se ne šalju naknadno.",
     ineligible: "Proverite podatke porudžbine i fiskalizaciju.",
     sending: "Sačekajte potvrdu servisa. Ne šaljite ponovo.",
@@ -435,6 +435,11 @@ function FiscalMailPanel({ order, record, status, candidate, watching, supportsF
               setFile(selected && !badFile(selected) ? selected : null);
             }} />
           <label htmlFor={inputId} className="button button-light"><FileText size={16} aria-hidden="true" /> Izaberi PDF računa</label>
+          <details>
+            <summary>QR kod se slabo vidi?</summary>
+            <p>Preuzmite originalni PDF iz kase ili mejla. Provera čita sam fajl, čak i kad je umanjen prikaz mutan.</p>
+            <p>Ako provera ne uspe, u kasi ponovo sačuvajte isti račun u izvornoj veličini. Proverite da li je ceo QR kod na jednoj strani, sa belom ivicom. Slika ekrana nije dovoljna.</p>
+          </details>
           {error && error !== rejected && <p role="alert" className="fmail-warning">{error}</p>}
           {file && <>
             <p>Prilog <strong>{file.name}</strong> · {Math.ceil(file.size / 1024)} KB</p>

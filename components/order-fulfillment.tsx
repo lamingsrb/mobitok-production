@@ -219,7 +219,7 @@ function CopyText({ value, label, disabled = false }: { value: string; label: st
   );
 }
 
-function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onShipment, onPrintDispatch, postExpressApi }: {
+function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onShipment, onPrintDispatch, postExpressApi, onPostStatus }: {
   order: FulfillmentOrder;
   fulfillment: OrderFulfillmentState;
   allowPreparation: boolean;
@@ -227,6 +227,7 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
   onShipment: (shipment: ShipmentSubmission) => Promise<boolean>;
   onPrintDispatch: (data: DispatchPrintData) => void;
   postExpressApi?: PostExpressApi;
+  onPostStatus?: (id: string, status: string) => void;
 }) {
   const titleId = useId();
   const canRecord = fulfillment.canRecordShipment === true;
@@ -269,7 +270,7 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
       )}
       {postExpressApi && dispatch && canRecord && fulfillment.stage === "fiscalized" &&
         normalizedProvider === "post_express" && !fulfillment.shipment_number &&
-        <PostExpressPreparation api={postExpressApi} orderId={order.id} version={fulfillment.version}
+        <PostExpressPreparation onStatus={onPostStatus} api={postExpressApi} orderId={order.id} version={fulfillment.version}
           dispatch={dispatch} disabled={locked} />}
       {normalizedProvider === "post_express" && fulfillment.shipment_number &&
         <div className="order-shipment-actions">
@@ -330,7 +331,7 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
   );
 }
 
-export default function OrderFulfillment({ order, automation, fiscalMail, busy, locked, error, onStage, onManual, onRetry, onShipment, onShipmentReturn, onPrintDispatch, postExpressApi }: {
+export default function OrderFulfillment({ order, automation, fiscalMail, busy, locked, error, onStage, onManual, onRetry, onShipment, onShipmentReturn, onPrintDispatch, postExpressApi, onPostStatus }: {
   order: FulfillmentOrder;
   automation?: CalculusAutomation;
   fiscalMail?: ReactNode;
@@ -344,6 +345,7 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
   onShipmentReturn: (note: string) => Promise<boolean>;
   onPrintDispatch: (data: DispatchPrintData) => void;
   postExpressApi?: PostExpressApi;
+  onPostStatus?: (id: string, status: string) => void;
 }) {
   const titleId = useId();
   const [manual, setManual] = useState(false);
@@ -528,7 +530,7 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
       {(allowShipmentPreparation || canEnterShipment) && (
         <ShipmentPreparation key={JSON.stringify([fulfillment.shipment_provider, fulfillment.shipment_number, fulfillment.shipment_weight_grams])}
           order={order} fulfillment={fulfillment} allowPreparation={allowShipmentPreparation}
-          locked={locked} onShipment={onShipment} onPrintDispatch={onPrintDispatch} postExpressApi={postExpressApi} />
+          locked={locked} onShipment={onShipment} onPrintDispatch={onPrintDispatch} postExpressApi={postExpressApi} onPostStatus={onPostStatus} />
       )}
       {notice && <CopyText key={notice} value={notice} label="Kopiraj poruku kupcu o slanju" disabled={locked} />}
       {shipping && fiscalized && (

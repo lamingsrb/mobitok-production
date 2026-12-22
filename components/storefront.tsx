@@ -2928,7 +2928,7 @@ function Checkout() {
   const [recovery, setRecovery] = useState<CheckoutAttempt | null>(null);
   const [pending, setPending] = useState(false),
     [error, setError] = useState(""),
-    [result, setResult] = useState<{ reference: string; total: number; subtotal?: number; discountPercent?: number; currency?: string;
+    [result, setResult] = useState<{ reference: string; demo?: boolean; total: number; subtotal?: number; discountPercent?: number; currency?: string;
       payment?: CheckoutPayment; delivery: { fee: number | null; time: string; courier: string | null };
       items?: { name: string; quantity: number }[]; cancelOrderUrl?: string | null } | null>(
       null,
@@ -2941,7 +2941,7 @@ function Checkout() {
   const fallbackMethods: PaymentMethodOption[] = [
     { id: "cod", label: english ? "Cash on delivery" : "Pouzećem", description: english ? "Pay the courier when your parcel arrives." : "Plaćaš kuriru kada preuzmeš pošiljku.", available: true },
     { id: "card", label: english ? "Payment card" : "Karticom", description: english ? "Continue to the bank’s payment page." : "Nastavljaš na stranicu banke za plaćanje.", available: false, unavailableReason: english ? "Not enabled yet." : "Trenutno nije omogućeno." },
-    { id: "ips_qr", label: english ? "QR bank transfer" : "QR uplata na račun", description: english ? "Scan the payment order. We confirm payment after checking our bank statement." : "Skeniraj nalog za uplatu. Porudžbinu potvrđujemo po proveri priliva.", available: false, unavailableReason: english ? "QR bank transfer coming soon." : "QR uplata uskoro." },
+    { id: "ips_qr", label: english ? "QR bank transfer" : "QR uplata na račun", description: english ? "Approve the transfer in your banking app. We process the order after verifying the transfer on our bank statement." : "Skeniraj nalog za uplatu. Porudžbinu potvrđujemo po proveri priliva.", available: false, unavailableReason: english ? "QR bank transfer coming soon." : "QR uplata uskoro." },
   ];
   const displayedMethods = (methods || fallbackMethods).map(method => english ? { ...method,
     label: fallbackMethods.find(option => option.id === method.id)!.label,
@@ -3068,7 +3068,7 @@ function Checkout() {
         } catch {}
         store.clear();
         try { window.location.assign(continueUrl); }
-        catch { setError(english ? "Your order is saved. Use the continue link to open the payment page." : "Porudžbina je sačuvana. Otvori plaćanje preko dugmeta za nastavak."); }
+        catch { setError(english ? "The payment page did not open. Use the button below to check its status." : "Stranica za plaćanje se nije otvorila. Proveri status na dugmetu ispod."); }
         return;
       }
       // Sadrzaj porudzbine za potvrdu se pamti pre praznjenja korpe.
@@ -3094,13 +3094,22 @@ function Checkout() {
   };
   if (recovery?.continueUrl) return <section className="payment-return-panel" aria-labelledby="checkout-resume-title">
     <div className="payment-return-mark" aria-hidden="true"><ShieldCheck size={32} /></div>
-    <span className="payment-return-eyebrow">{english ? "YOUR ORDER IS SAVED" : "PORUDŽBINA JE SAČUVANA"}</span>
+    <span className="payment-return-eyebrow">{english ? "PAYMENT REQUEST" : "ZAHTEV ZA PLAĆANJE"}</span>
     <h1 id="checkout-resume-title">{english ? "Continue your payment." : "Nastavi plaćanje."}</h1>
-    <p className="payment-return-description">{english ? "You can return to the saved order without submitting a new one." : "Vrati se na sačuvanu porudžbinu bez ponovnog poručivanja."}</p>
+    <p className="payment-return-description">{english ? "Check the payment status. If you have already paid, do not pay again." : "Proveri status plaćanja. Ako je novac već poslat, nemoj ponovo da plaćaš."}</p>
     {recovery.reference && <p>{english ? "Order reference: " : "Broj porudžbine: "}<strong>{recovery.reference}</strong></p>}
     {error && <p className="payment-return-error" role="alert">{error}</p>}
-    <div className="payment-return-actions"><a className="button button-dark" href={recovery.continueUrl}>{english ? "Continue payment" : "Nastavi na plaćanje"}<ArrowRight size={18} /></a></div>
+    <div className="payment-return-actions"><a className="button button-dark" href={recovery.continueUrl}>{english ? "Check payment status" : "Proveri status plaćanja"}<ArrowRight size={18} /></a></div>
   </section>;
+  if (result?.demo) return (
+    <section className="page-width checkout-success">
+      <span className="eyebrow">{english ? "TEST MODE" : "TEST OKRUŽENJE"}</span>
+      <h1>{english ? "Test order saved." : "Test porudžbina je sačuvana."}</h1>
+      <p>{result.reference}</p>
+      <p>{english ? "This test does not trigger payment, dispatch or a confirmation email." : "Test ne pokreće naplatu, slanje robe ni mejl potvrde."}</p>
+      <Link href="/katalog" className="button button-dark">{english ? "Browse the store" : "Nastavi istraživanje"} <ArrowUpRight size={18} /></Link>
+    </section>
+  );
   if (result)
     return (
       <div className="page-width checkout-success">
@@ -3366,8 +3375,9 @@ function Checkout() {
           <label className="checkbox-label consent-label checkout-consent">
             <input type="checkbox" name="termsAccepted" required disabled={pending} />
             <span>
+              {english ? <>I accept the <Link href="/uslovi">terms of purchase</Link>. See our <Link href="/privatnost">privacy notice</Link> for details on how we use your data.</> : <>
               Prihvatam <Link href="/uslovi">uslove kupovine</Link>. Kako
-              koristimo podatke piše u <Link href="/privatnost">informaciji o privatnosti</Link>.
+              koristimo podatke piše u <Link href="/privatnost">informaciji o privatnosti</Link>.</>}
             </span>
           </label>
           {error && (
@@ -3382,17 +3392,23 @@ function Checkout() {
           >
             {pending ? (
               <>
-                <LoaderCircle className="spin" size={19} /> Čuvamo porudžbinu…
+                <LoaderCircle className="spin" size={19} /> {paymentMethod === "cod"
+                  ? (english ? "Saving your order…" : "Čuvamo porudžbinu…")
+                  : (english ? "Preparing payment…" : "Pripremamo plaćanje…")}
               </>
             ) : (
               <>
-                {paymentMethod === "card" ? (english ? "Continue to card payment" : "Nastavi na plaćanje karticom") : paymentMethod === "ips_qr" ? (english ? "Confirm and continue" : "Potvrdi i nastavi") : (english ? "Place order with payment obligation" : "Poruči uz obavezu plaćanja")}
+                {paymentMethod === "card" ? (english ? "Continue to card payment" : "Nastavi na plaćanje karticom") : paymentMethod === "ips_qr" ? (english ? "Show QR payment slip" : "Prikaži QR nalog") : (english ? "Place order with payment obligation" : "Poruči uz obavezu plaćanja")}
                 <ArrowRight size={18} />
               </>
             )}
           </button>
           <span className="summary-safe">
-            <ShieldCheck size={15} /> {paymentMethod === "cod" ? (english ? "Pay when your parcel arrives" : "Plaćanje pri preuzimanju") : (english ? "Payment continues on the bank’s page" : "Plaćanje se nastavlja na stranici banke")}
+            <ShieldCheck size={15} /> {paymentMethod === "cod"
+              ? (english ? "Pay when your parcel arrives" : "Plaćanje pri preuzimanju")
+              : paymentMethod === "ips_qr"
+                ? (english ? "Approve the transfer in your banking app. We process the order after verifying the transfer." : "Potvrdi uplatu u aplikaciji banke. Porudžbinu obrađujemo nakon provere priliva.")
+                : (english ? "Continue on the bank’s page. We process the order after the bank authorizes the payment." : "Plaćanje nastavljaš na stranici banke. Porudžbinu obrađujemo kada banka odobri rezervaciju.")}
           </span>
         </aside>
       </form>

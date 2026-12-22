@@ -1,0 +1,205 @@
+"use client";
+
+import { useId, useRef, useState, type FormEvent } from "react";
+import { ArrowUpRight, Check, ChevronDown, Landmark, LoaderCircle } from "lucide-react";
+import { rsd } from "./order-print";
+import "./admin-order-payment.css";
+
+type Transfer = { reference: string; expires_at: string; amount_minor: number; status: string };
+type PaymentOrder = {
+  id: string;
+  reference: string;
+  status: string;
+  demo: boolean;
+  currency: string;
+  payment_method?: string;
+  payment_status?: string;
+  payable_total?: number | null;
+  bank_transfer?: Transfer | null;
+};
+
+type Props = {
+  order: PaymentOrder;
+  api: <T,>(path: string, init?: RequestInit, timeoutMs?: number) => Promise<T>;
+  onSaved: (status: "paid" | "review_required") => Promise<void> | void;
+  locked?: boolean;
+  onBusyChange?: (busy: boolean) => void;
+};
+
+type ReceiptResult = {
+  orderId: string;
+  paymentStatus: "paid" | "review_required";
+  confirmationSource: string;
+  amountMinor: number;
+  currency: string;
+  bankVerifiedAutomatically: boolean;
+};
+
+function PaymentHelp({ text }: { text: string }) {
+  return (
+    <div className="admin-order-payment aop-help">
+      <p>{text}</p>
+      <a href="/admin?sekcija=placanje-dostava">Plaćanje i dostava <ArrowUpRight size={16} aria-hidden="true" /></a>
+    </div>
+  );
+}
+
+export default function AdminOrderPayment(props: Props) {
+  const { order } = props;
+  if (order.demo) return null;
+  if (order.payment_method === "card" && order.payment_status === "authorized") {
+    return <PaymentHelp text="Sredstva su rezervisana. Posle predaje kuriru potvrdi naplatu u portalu banke, pa je evidentiraj u adminu." />;
+  }
+  if (order.payment_method !== "ips_qr") return null;
+  if (order.payment_status === "review_required") {
+    return <PaymentHelp text="Priliv je evidentiran, ali porudžbina zahteva proveru. Ne šalji robu dok ne razrešiš uplatu." />;
+  }
+  if (order.payment_status !== "pending" && order.payment_status !== "expired") return null;
+
+  const transfer = order.bank_transfer;
+  const amountMinor = Math.round(Number(order.payable_total) * 100);
+  if (order.currency !== "RSD" || !Number.isSafeInteger(amountMinor) || amountMinor < 1 ||
+      !transfer?.reference || !Number.isFinite(Date.parse(transfer.expires_at)) ||
+      Number(transfer.amount_minor) !== amountMinor || transfer.status !== order.payment_status) {
+    return <PaymentHelp text="Podaci za proveru QR uplate nisu potpuni ili se ne poklapaju. Osveži porudžbinu i proveri nalog pre potvrde." />;
+  }
+  // Discard a draft if a refresh changes the order, payment or expected amount.
+  const key = [order.id, order.status, transfer.status, transfer.reference, transfer.expires_at, amountMinor].join("/");
+  return <ReceiptForm key={key} {...props} transfer={transfer} amountMinor={amountMinor} />;
+}
+
+function ReceiptForm({
+  order, api, onSaved, locked, onBusyChange, transfer, amountMinor,
+}: Props & { transfer: Transfer; amountMinor: number }) {
+  const formId = useId();
+  const [open, setOpen] = useState(false);
+  const [reference, setReference] = useState("");
+  const [occurredAt, setOccurredAt] = useState("");
+  const [note, setNote] = useState("QR uplata proverena na izvodu.");
+  const [confirmed, setConfirmed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState<ReceiptResult["paymentStatus"]>();
+  const attempt = useRef<{ signature: string; key: string } | null>(null);
+  const inFlight = useRef(false);
+  const disabled = locked || saving;
+  const amount = rsd(amountMinor / 100);
+  const deadline = new Date(transfer.expires_at);
+  const late = transfer.status === "expired" || !["received", "reviewing"].includes(order.status)
+    || deadline.getTime() <= Date.now();
+
+  function edit() {
+    setError("");
+    setConfirmed(false);
+  }
+
+  async function recordPayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (disabled || saved || inFlight.current || !confirmed) return;
+    const date = new Date(occurredAt);
+    if (!late && deadline.getTime() <= Date.now()) {
+      setConfirmed(false);
+      setError("Rok uplate je upravo istekao. Proveri podatke pre evidentiranja zakasnele uplate.");
+      return;
+    }
+    if (!reference.trim() || note.trim().length < 3 || !Number.isFinite(date.getTime()) || date.getTime() > Date.now()) {
+      setError("Unesi referencu sa izvoda, vreme koje nije u budućnosti i belešku od najmanje tri znaka.");
+      return;
+    }
+    const body = {
+      orderId: order.id, operation: "received", reference: reference.trim(), amountMinor,
+      occurredAtISO: date.toISOString(), note: note.trim(), dispatched: false, bankConfirmed: true,
+    };
+    const signature = JSON.stringify(body);
+    // A retry after a lost response must submit the very same receipt.
+    if (attempt.current?.signature !== signature) attempt.current = { signature, key: crypto.randomUUID() };
+    inFlight.current = true;
+    setSaving(true);
+    setError("");
+    onBusyChange?.(true);
+    try {
+      const { result } = await api<{ result: ReceiptResult }>("/api/admin/payments/reconcile", {
+        method: "POST", body: JSON.stringify({ ...body, idempotencyKey: attempt.current.key }),
+      }, 25000);
+      if (result?.orderId !== order.id || result.amountMinor !== amountMinor || result.currency !== "RSD" ||
+          result.confirmationSource !== "admin_bank_statement" || result.bankVerifiedAutomatically !== false ||
+          !["paid", "review_required"].includes(result.paymentStatus)) {
+        throw new Error("Nije potvrđen ishod upisa. Osveži porudžbinu i proveri status uplate.");
+      }
+      setSaved(result.paymentStatus);
+      try {
+        await onSaved(result.paymentStatus);
+      } catch {
+        setError("Priliv je evidentiran. Osveži pregled da učitaš novo stanje.");
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Nije potvrđen upis. Proveri stanje pre ponovnog pokušaja.");
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+      onBusyChange?.(false);
+    }
+  }
+
+  if (saved) {
+    return <div className="admin-order-payment aop-help">
+      <p role="status">{saved === "paid" ? "Uplata je evidentirana." : "Kasna uplata je evidentirana za proveru. Ne šalji robu."}</p>
+      {error && <p role="alert">{error}</p>}
+    </div>;
+  }
+
+  return (
+    <section className="admin-order-payment" aria-label="Provera QR uplate">
+      <div className="aop-summary">
+        <div className="aop-heading">
+          <Landmark size={20} aria-hidden="true" />
+          <div>
+            <strong>{late ? "Proveri naknadnu QR uplatu" : "Proveri QR uplatu na izvodu"}</strong>
+            <p>{late
+              ? "Naknadni priliv ide na proveru. Porudžbina se ne otvara ponovo."
+              : "Prenos u Calculus čeka potvrdu priliva. Do tada ne šalji robu."}</p>
+          </div>
+        </div>
+        <dl className="aop-facts">
+          <div><dt>Ukupno sa dostavom</dt><dd>{amount}</dd></div>
+          <div><dt>Poziv na broj</dt><dd>00 / {transfer.reference}</dd></div>
+          <div><dt>Rok uplate</dt><dd><time dateTime={transfer.expires_at}>{deadline.toLocaleString("sr-Latn-RS", {
+            year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+          })}</time></dd></div>
+        </dl>
+        <button type="button" className="aop-button" aria-expanded={open} aria-controls={formId} disabled={disabled}
+          onClick={() => { edit(); setOpen(!open); }}>
+          {open ? "Zatvori obrazac" : "Evidentiraj uplatu"} <ChevronDown size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <form id={formId} hidden={!open} onSubmit={recordPayment} autoComplete="off">
+        <div className="aop-fields">
+          <label>Referenca sa izvoda
+            <input type="text" value={reference} placeholder="ID transakcije u banci" maxLength={128}
+              required disabled={disabled} onChange={e => { edit(); setReference(e.target.value); }} />
+          </label>
+          <label>Datum i vreme uplate
+            <input type="datetime-local" value={occurredAt} required disabled={disabled}
+              onChange={e => { edit(); setOccurredAt(e.target.value); }} />
+          </label>
+          <label>Beleška uz uplatu
+            <input type="text" value={note} required minLength={3} maxLength={1000} disabled={disabled}
+              onChange={e => { edit(); setNote(e.target.value); }} />
+          </label>
+        </div>
+        <div className="aop-actions">
+          <label className="aop-confirm">
+            <input type="checkbox" checked={confirmed} required disabled={disabled}
+              onChange={e => setConfirmed(e.target.checked)} />
+            <span>Na izvodu je potvrđen priliv od <b>{amount}</b> za porudžbinu <b>{order.reference}</b>.</span>
+          </label>
+          <button type="submit" className="aop-button" disabled={disabled || !confirmed || !reference.trim() || !occurredAt || note.trim().length < 3}>
+            {saving ? <LoaderCircle className="account-spin" size={16} aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
+            {saving ? "Čuvanje…" : late ? "Evidentiraj za proveru" : "Potvrdi uplatu"}
+          </button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </form>
+    </section>
+  );
+}

@@ -71,6 +71,7 @@
   color: #85351e;
   background: #fff0e3;
 }
+.fmail-manual details { min-width: 0; flex-basis: 100%; }
 .fmail-manual > p { flex: 0 0 100%; }
 .fmail-manual input[type=file] {
   position: absolute;
@@ -139,8 +140,8 @@
 .finbox-keys span { flex: 1 1 120px; min-width: 0; font-size: 12px; }
 .finbox-keys strong { display: block; font-weight: 650; overflow-wrap: anywhere; }
 .finbox-test strong { color: #245c3e; font-size: 13px; }
-.finbox summary { cursor: pointer; font-weight: 650; min-height: 44px; padding: 12px 0; }
-.finbox details p + p { margin-top: 6px; }
+.fmail-manual summary, .finbox summary { cursor: pointer; font-weight: 650; min-height: 44px; padding: 12px 0; }
+.fmail-manual details p + p, .finbox details p + p { margin-top: 6px; }
 .finbox-confirm { background: #fef4e3; }
 .finbox-confirm p { flex: 1 0 100%; color: #703512; }
 .finbox-recent > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 5px; }

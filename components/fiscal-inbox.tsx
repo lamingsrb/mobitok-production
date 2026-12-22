@@ -22,7 +22,7 @@ const username = "mobitok";
 const modeText = { off: "Nije povezana", test: "Provera", live: "Aktivno" };
 const messages = new Map([
   ["tested", "Proba je uspela. Probni račun nije sačuvan niti poslat."],
-  ["invalid", "Proverite originalni PDF i čitljivost QR koda."],
+  ["invalid", "Proverite originalni PDF i čitljivost QR koda. Izaberite jedan račun do 2 MB sa celim QR kodom na jednoj strani."],
   ["unavailable", "Provera trenutno nije dostupna. Proverite vezu i poslednje prijeme."],
   ["queued", "PDF je primljen i čeka povezivanje sa porudžbinom."],
   ["duplicate", "Ovaj račun je već primljen. Proverite porudžbinu pre ponovnog slanja."],
@@ -204,6 +204,7 @@ export function FiscalInbox({ api, state, onChange, folderActive }: {
           <summary>Pomoć oko povezivanja</summary>
           <p>Proverite da li je u kasi izabran namenski profil PDFCreator-a sa HTTP slanjem, da li radi internet i da li su adresa i lozinka tačne.
             Ako nemate HTTP u svom izdanju, koristite ručni izbor PDF-a na porudžbini ili praćenje fascikle.</p>
+          <p>Ako je QR kod odsečen ili mutan, sačuvajte isti račun u izvornoj veličini. Proverite da li se oko celog koda vidi bela ivica.</p>
           <p>Za svaki račun koristite samo jedan način slanja. Direktna veza radi i kada zatvorite admin.</p>
         </details>
         {action && generation ? (

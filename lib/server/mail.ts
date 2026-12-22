@@ -148,6 +148,19 @@ function placanjeRecenica(p: PlacanjeMejla) {
     : `Način plaćanja: ${naziviPlacanja[p.method] || "Elektronsko plaćanje"}. ${stanjePlacanja[p.status] || "Status plaćanja čeka proveru."}`;
 }
 
+function zahtevZaPlacanje(p?: PlacanjeMejla) {
+  if (!p || p.method === "cod" || !["pending", "unpaid"].includes(p.status)) return null;
+  return p.method === "ips_qr" ? {
+    naslov: "QR nalog za uplatu",
+    kupac: "Ovo nije potvrda uplate. Nalog potvrdi u aplikaciji banke. Porudžbinu obrađujemo kada proverimo priliv na izvodu. Ako je novac već poslat, nemoj ponovo da plaćaš.",
+    prodavnica: "Pre obrade proverite iznos i poziv na broj na izvodu. Evidentirajte uplatu u admin panelu samo ako se podaci poklapaju.",
+  } : {
+    naslov: "Zahtev za plaćanje karticom",
+    kupac: "Ovo nije potvrda plaćanja. Porudžbinu obrađujemo kada banka potvrdi rezervaciju sredstava. Ako si već završio plaćanje, sačekaj potvrdu.",
+    prodavnica: "Pre obrade sačekajte da banka potvrdi rezervaciju sredstava. Proverite status u admin panelu.",
+  };
+}
+
 function sume(p: { total: number; placanje?: PlacanjeMejla }): [string, number][] {
   if (!p.placanje) return [["Ukupno", p.total]];
   const rows: [string, number][] = [["Artikli", p.total]];
@@ -264,6 +277,7 @@ function obrazacOdustanka(p: PodaciPotvrde) {
 // Potvrda nosi obavestenje o pravu na odustanak i obrazac, da ih kupac ima
 // sacuvane, a ne samo na stranici sajta (pregled 18.10.2026).
 export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
+  const zahtev = zahtevZaPlacanje(p.placanje);
   const ime = p.fullName.split(" ")[0] || p.fullName;
   const pitanje = p.kontakt ? "Ako imaš pitanje, samo odgovori na ovaj mejl." : "";
   const kanali = [
@@ -287,7 +301,7 @@ export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
   const text = [
     `Zdravo ${ime},`,
     "",
-    `primili smo tvoju porudžbinu ${p.reference}.`,
+    ...(zahtev ? [`${zahtev.naslov} · ${p.reference}`, zahtev.kupac] : [`primili smo tvoju porudžbinu ${p.reference}.`]),
     "",
     ...stavkeTekst(p.items, p.currency),
     "",
@@ -310,8 +324,9 @@ export function potvrdaPorudzbine(p: PodaciPotvrde): Omit<Mejl, "to"> {
   const html = `<!doctype html><html lang="sr"><body style="margin:0;background:#f5f5f7;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#1d1d1f">
 <div style="max-width:560px;margin:0 auto;padding:32px 24px">
 <p style="font-size:13px;letter-spacing:.12em;color:#6e6e73;margin:0 0 24px">MOBITOK</p>
-<h1 style="font-size:24px;font-weight:600;margin:0 0 8px">Primili smo tvoju porudžbinu.</h1>
+<h1 style="font-size:24px;font-weight:600;margin:0 0 8px">${zahtev ? bez(zahtev.naslov) : "Primili smo tvoju porudžbinu."}</h1>
 <p style="font-size:15px;color:#6e6e73;margin:0 0 24px">Broj porudžbine ${bez(p.reference)}</p>
+${zahtev ? `<p style="font-size:15px;line-height:1.5">${bez(zahtev.kupac)}</p>` : ""}
 <table style="width:100%;border-collapse:collapse;font-size:15px">
 ${stavkeHtml(p.items, p.currency)}
 ${sumeHtml(p)}
@@ -322,7 +337,7 @@ ${otkazivanje ? `<p style="font-size:14px;line-height:1.6;margin:12px 0 0"><a hr
 <p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0">${bez(odustanak.join(" "))} <a href="${bez(postupak)}" style="color:#0066cc">Postupak, povrat i reklamacije</a>.</p>
 <pre style="font-family:inherit;font-size:13px;line-height:1.6;white-space:pre-wrap;background:#ffffff;border:1px solid #e5e5ea;border-radius:12px;padding:16px;margin:16px 0 0;color:#1d1d1f">${bez(obrazac)}</pre>
 </div></body></html>`;
-  return { subject: `Porudžbina ${p.reference} je primljena`, text, html };
+  return { subject: zahtev ? `${zahtev.naslov} · ${p.reference}` : `Porudžbina ${p.reference} je primljena`, text, html };
 }
 
 export type PodaciOtkazivanja = {
@@ -420,6 +435,10 @@ export type PodaciObavestenja = {
 // njega ide pravo kupcu, pa se dostupnost, cena dostave i rok dogovaraju u
 // istom razgovoru.
 export function novaPorudzbina(p: PodaciObavestenja): Omit<Mejl, "to"> {
+  const zahtev = zahtevZaPlacanje(p.placanje);
+  const naslov = zahtev ? `${zahtev.naslov} · čeka potvrdu` : "Nova porudžbina";
+  const detalji = /^MT-[A-F0-9]{10}$/.test(p.reference)
+    ? `${p.adminUrl}?sekcija=porudzbine&porudzbina=${encodeURIComponent(p.reference)}` : p.adminUrl;
   const k = p.kupac;
   const nalog = p.prijavljen ? "registrovan kupac" : "gost";
   const adresa = `${k.address}, ${k.postalCode} ${k.city}`;
@@ -430,7 +449,8 @@ export function novaPorudzbina(p: PodaciObavestenja): Omit<Mejl, "to"> {
       ? `${new Intl.NumberFormat("sr-Latn-RS", { maximumFractionDigits: 2 }).format(p.discountPercent)}%`
       : "";
   const text = [
-    `Nova porudžbina ${p.reference}`,
+    `${naslov} ${p.reference}`,
+    ...(zahtev ? [zahtev.prodavnica] : []),
     "",
     `Kupac: ${k.fullName} (${nalog})`,
     ...(k.billingCompany ? [`Firma: ${k.billingCompany.name}`, `PIB: ${k.billingCompany.pib}`] : []),
@@ -448,7 +468,7 @@ export function novaPorudzbina(p: PodaciObavestenja): Omit<Mejl, "to"> {
     ...sumeTekst(p),
     ...(p.placanje ? [placanjeRecenica(p.placanje)] : []),
     "",
-    `Porudžbina je u admin panelu: ${p.adminUrl}`,
+    `Porudžbina je u admin panelu: ${detalji}`,
     "Odgovor na ovaj mejl ide kupcu.",
   ].join("\n");
   const podatak = (naziv: string, vrednost: string) =>
@@ -456,7 +476,8 @@ export function novaPorudzbina(p: PodaciObavestenja): Omit<Mejl, "to"> {
   const html = `<!doctype html><html lang="sr"><body style="margin:0;background:#f5f5f7;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#1d1d1f">
 <div style="max-width:560px;margin:0 auto;padding:32px 24px">
 <p style="font-size:13px;letter-spacing:.12em;color:#6e6e73;margin:0 0 24px">MOBITOK</p>
-<h1 style="font-size:24px;font-weight:600;margin:0 0 8px">Nova porudžbina ${bez(p.reference)}</h1>
+<h1 style="font-size:24px;font-weight:600;margin:0 0 8px">${bez(naslov)} ${bez(p.reference)}</h1>
+${zahtev ? `<p style="font-size:15px;line-height:1.5">${bez(zahtev.prodavnica)}</p>` : ""}
 <p style="font-size:15px;color:#6e6e73;margin:0 0 24px">${p.placanje && poznatIznos(p.placanje.payableTotal) ? "Ukupno za plaćanje" : p.placanje ? "Artikli" : "Ukupno"} ${cena(p.placanje && poznatIznos(p.placanje.payableTotal) ? p.placanje.payableTotal : p.total, p.currency)}</p>
 ${p.placanje ? `<p style="font-size:14px;line-height:1.6">${bez(placanjeRecenica(p.placanje))}</p>` : ""}
 ${upozorenje ? `<p style="font-size:14px;line-height:1.6">${bez(upozorenje)}</p>` : ""}
@@ -468,10 +489,10 @@ ${stavkeHtml(p.items, p.currency)}
 ${popust ? `<tr><td style="padding:14px 0 0;color:#6e6e73">Zbir</td><td style="padding:14px 0 0;text-align:right;color:#6e6e73;white-space:nowrap">${cena(p.subtotal, p.currency)}</td></tr><tr><td style="padding:4px 0 0;color:#6e6e73">Popust</td><td style="padding:4px 0 0;text-align:right;color:#6e6e73">${popust}</td></tr>` : ""}
 ${sumeHtml(p)}
 </table>
-<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0"><a href="${bez(p.adminUrl)}" style="color:#0066cc">Otvori admin panel</a>. Odgovor na ovaj mejl ide kupcu.</p>
+<p style="font-size:14px;line-height:1.6;color:#6e6e73;margin:24px 0 0"><a href="${bez(detalji)}" style="color:#0066cc">Otvori admin panel</a>. Odgovor na ovaj mejl ide kupcu.</p>
 </div></body></html>`;
   return {
-    subject: `Nova porudžbina ${p.reference} — ${cena(p.placanje && poznatIznos(p.placanje.payableTotal) ? p.placanje.payableTotal : p.total, p.currency)}`,
+    subject: `${naslov} ${p.reference} — ${cena(p.placanje && poznatIznos(p.placanje.payableTotal) ? p.placanje.payableTotal : p.total, p.currency)}${p.placanje && !poznatIznos(p.placanje.payableTotal) ? " (artikli)" : ""}`,
     text,
     html,
   };

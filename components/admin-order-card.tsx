@@ -5,6 +5,7 @@
 // naplaćuje; otvoren red pokazuje artikle, kupca, plaćanje, nabavku i radnje.
 
 import type { ReactNode } from "react";
+import type { OrderShortcut } from "./admin-orders-workspace";
 import { ChevronDown, MapPin, MessageSquareText, Phone } from "lucide-react";
 import {
   OrderTotals,
@@ -73,7 +74,7 @@ export default function AdminOrderCard({
   open,
   onToggle,
   onPrint,
-  paymentNote,
+  paymentNote, paymentAction, selected, onSelect, next,
   children,
 }: {
   id: string;
@@ -86,30 +87,89 @@ export default function AdminOrderCard({
   onToggle: () => void;
   onPrint: () => void;
   paymentNote?: ReactNode;
+  paymentAction?: ReactNode;
+  selected: boolean;
+  onSelect?: () => void;
+  next: OrderShortcut;
   children?: ReactNode;
 }) {
   const detailsId = `admin-order-details-${id}`;
   const customer = order.customer;
   const payment = paymentInstruction(order);
-  const displayAmount = payment.tone === "settled" || payment.tone === "reserved" ? order.payable_total : payment.collect;
-  const shipping = procurementState(procurement);
+  const displayAmount = payment.tone === "collect" ? payment.collect : order.payable_total;
+  const shipping = status === "cancelled" ? null : procurementState(procurement);
   const recipient = addressLines(customer).join(", ");
+  function jump() {
+    if (next.to === "details") return onToggle();
+    if (!open) onToggle();
+    // Shortcuts only reveal controls. Saving a parcel, payment or stage needs its own confirmation.
+    requestAnimationFrame(() => {
+      const area = document.getElementById(detailsId)?.parentElement;
+      if (!area) return;
+      const selector = {
+        post: "button[data-open-post-express]",
+        payment: ".admin-order-payment .aop-button, .admin-order-payment a",
+        stage: ".order-fulfillment-primary",
+        shipping: ".order-shipment-preparation, .order-fulfillment",
+        details: ".admin-order-details",
+      }[next.to];
+      const target = area.querySelector<HTMLElement>(selector) ??
+        area.querySelector<HTMLElement>(".order-fulfillment, .admin-order-details");
+      if (!target) return;
+      if ((target.matches("button[data-open-post-express]") || target.matches(".aop-button")) &&
+        target.getAttribute("aria-expanded") === "false") target.click();
+      if (!target.matches("button, a")) target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "start" });
+    });
+  }
   return (
     <div
       className={`account-admin-order admin-order-card${linked ? " is-linked-order" : ""}${open ? " is-open" : ""}`}
       data-admin-order-reference={order.reference}
       data-order-status={status}
+      data-selected={selected}
       tabIndex={-1}
     >
       <div className="admin-order-summary">
+        <input type="checkbox" className="order-select" checked={selected} onChange={onSelect}
+          disabled={!onSelect} aria-label={`Izaberi ${order.reference}`} />
         <div className="admin-order-id">
-          <strong>{order.reference}</strong>
+          <button type="button" aria-expanded={open} aria-controls={detailsId} onClick={onToggle}>
+            {order.reference}
+          </button>
           <span>{orderDateTime(order.created_at)} · {itemCount(order)}</span>
         </div>
+        <div className="admin-order-recipient">
+          <p>
+            <MapPin size={15} aria-hidden="true" />
+            <span>
+              <b>{customer?.fullName || "Ime nije upisano"}</b>
+              {customer?.billingCompany?.name && <> · {customer.billingCompany.name}</>}
+              <br />
+              {recipient || "Adresa nije upisana"}
+            </span>
+          </p>
+          {customer?.phone && (
+            <a href={phoneHref(customer.phone)}>
+              <Phone size={14} aria-hidden="true" /> {customer.phone}
+            </a>
+          )}
+          {customer?.note && (
+            <span className="admin-order-has-note" title={customer.note}>
+              <MessageSquareText size={14} aria-hidden="true" /> Napomena kupca
+            </span>
+          )}
+        </div>
+
+        <p className="admin-order-items-line">
+          {order.items.map((item) => `${item.quantity} × ${item.name}`).join(" · ")}
+        </p>
+
         <div className="admin-order-badges">
           <span className={`admin-order-badge is-status-${status}`}>{orderStatusNames[status] ?? status}</span>
-          <span className={`admin-order-badge is-pay-${payment.tone}`}>
-            {paymentMethodName(order.payment_method)} · {payment.short}
+          <span className={`admin-order-badge is-pay-${status === "cancelled" ? "closed" : payment.tone}`}>
+            {paymentMethodName(order.payment_method)}{status !== "cancelled" && <> · {payment.short}</>}
           </span>
           {shipping && <span className={`admin-order-badge is-proc-${shipping.key}`}>{shipping.label}</span>}
           {calculus && (
@@ -123,49 +183,26 @@ export default function AdminOrderCard({
           {order.demo && <span className="admin-order-badge is-demo">Demo</span>}
         </div>
         <div className={`admin-order-due is-${payment.tone}`}>
-          <small>{payment.tone === "collect" ? "Za naplatu" : payment.tone === "settled" ? "Plaćeno" : payment.tone === "reserved" ? "Za proveru u banci" : "Ne slati"}</small>
+          <small>{status === "cancelled" ? "Otkazana" : status === "completed" ? "Ukupno" : payment.tone === "collect" ? "Za naplatu" : payment.tone === "settled" ? "Plaćeno" : payment.tone === "reserved" ? "Za proveru u banci" : "Ne slati"}</small>
           <strong>{typeof displayAmount === "number" && Number.isFinite(displayAmount) && displayAmount >= 0 ? rsd(displayAmount) : "—"}</strong>
         </div>
+        <div className="admin-order-toolbar">
+          <button type="button" className={next.warning ? "order-next is-warning" : "order-next"}
+            onClick={jump}>{next.label}</button>
+          <button
+            type="button"
+            className="admin-order-toggle"
+            aria-label={open ? "Sakrij detalje" : "Detalji: kupac, plaćanje, artikli i nabavka"}
+            aria-expanded={open}
+            aria-controls={detailsId}
+            onClick={onToggle}
+          >
+            <ChevronDown size={17} aria-hidden="true" />
+          </button>
+          <PrintButton onClick={onPrint} disabled={status === "cancelled"} className="button button-light admin-order-print" />
+        </div>
       </div>
-      <div className="admin-order-recipient">
-        <p>
-          <MapPin size={15} aria-hidden="true" />
-          <span>
-            <b>{customer?.fullName || "Ime nije upisano"}</b>
-            {customer?.billingCompany?.name && <> · {customer.billingCompany.name}</>}
-            {" · "}
-            {recipient || "Adresa nije upisana"}
-          </span>
-        </p>
-        {customer?.phone && (
-          <a href={phoneHref(customer.phone)}>
-            <Phone size={14} aria-hidden="true" /> {customer.phone}
-          </a>
-        )}
-        {customer?.note && (
-          <span className="admin-order-has-note" title={customer.note}>
-            <MessageSquareText size={14} aria-hidden="true" /> Napomena kupca
-          </span>
-        )}
-      </div>
-      {!open && (
-        <p className="admin-order-items-line">
-          {order.items.map((item) => `${item.quantity} × ${item.name}`).join(" · ")}
-        </p>
-      )}
-      <div className="admin-order-toolbar">
-        <button
-          type="button"
-          className="admin-order-toggle"
-          aria-expanded={open}
-          aria-controls={detailsId}
-          onClick={onToggle}
-        >
-          <ChevronDown size={17} aria-hidden="true" />
-          {open ? "Sakrij detalje" : "Detalji: kupac, plaćanje, artikli i nabavka"}
-        </button>
-        <PrintButton onClick={onPrint} className="button button-light admin-order-print" />
-      </div>
+      <div className="order-actions-payment" hidden={!open}>{paymentAction}</div>
       <div className="admin-order-details" id={detailsId} hidden={!open}>
         <div className="admin-order-main">
           <h4>Artikli</h4>
@@ -216,7 +253,7 @@ export default function AdminOrderCard({
           )}
         </aside>
       </div>
-      <div className="admin-order-actions-area">{children}</div>
+      <div className="admin-order-actions-area" hidden={!open}>{children}</div>
     </div>
   );
 }

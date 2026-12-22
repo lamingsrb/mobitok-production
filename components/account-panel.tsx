@@ -57,6 +57,8 @@ import AdminSiteContentPanel from "./admin-site-content";
 import AdminComplaints from "./admin-complaints";
 import AdminOrderActions from "./admin-order-actions";
 import AdminOrderCard from "./admin-order-card";
+import AdminOrderPayment from "./admin-order-payment";
+import OrderWorkspace, { batchReady, canPrepare, shortcut, useOrderList, type BatchStage } from "./admin-orders-workspace";
 import { useFiscalMail, type FiscalMailRecord } from "./fiscal-mail";
 import OrderFulfillment, {
   ShippingOrderFilter,
@@ -86,7 +88,9 @@ const adminSections = [
 type AdminSection = typeof adminSections[number];
 
 type AuthView = "login" | "register" | "forgot" | "recover";
-type Order = {
+export type Order = {
+  bank_transfer?: { reference: string; expires_at: string; amount_minor: number; status: string } | null;
+  post_express?: { status: string; code?: string | null } | null;
   id: string;
   reference: string;
   total: number;
@@ -298,7 +302,7 @@ function printableOrder(order: Order): PrintOrder {
     })),
   };
 }
-const shippableOrder = (order: Order) => !["completed", "cancelled"].includes(order.status);
+
 
 function Notice({
   children,
@@ -340,6 +344,9 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const [admin, setAdmin] = useState<AdminData | null>(null);
   const [adminTab, setAdminTab] = useState<AdminSection["id"]>("procurement");
   const [requestedOrder, setRequestedOrder] = useState("");
+  const [orderPage, setOrderPage] = useState(0);
+  const adminDataUrl = orderPage ? "/api/admin?page=" + orderPage : "/api/admin";
+  const [batchMessage, setBatchMessage] = useState("");
   const focusedOrder = useRef("");
   const [deliveryRevision, setDeliveryRevision] = useState(0);
   const [dataBusy, setDataBusy] = useState(false);
@@ -384,7 +391,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       .find((node) => node.dataset.adminOrderReference === requestedOrder);
     if (!element) return;
     focusedOrder.current = requestedOrder;
-    element.scrollIntoView({ block: "center", behavior: "auto" });
+    element.scrollIntoView({ block: "start", behavior: "auto" });
     element.focus({ preventScroll: true });
   }, [adminTab, requestedOrder, admin, calculusFilter, shippingFilter]);
 
@@ -444,6 +451,9 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
         activeUserId.current = id;
         requestId.current += 1;
         setOrders([]);
+        setOrderPage(0);
+        setBatchMessage("");
+        setOpenOrders({});
         setBusiness(null);
         setAdmin(null);
         setDataError("");
@@ -551,7 +561,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     setDataError("");
     try {
       if (mode === "admin") {
-        const result = await api<AdminData>("/api/admin");
+        const result = await api<AdminData>(adminDataUrl);
         if (requestId.current === currentRequest) setAdmin((previous) => withLastCalculusInspection(previous, result));
       } else if (mode === "b2b") {
         const result = await api<BusinessData>("/api/b2b");
@@ -571,17 +581,17 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     } finally {
       if (requestId.current === currentRequest) setDataBusy(false);
     }
-  }, [session, mode, api]);
+  }, [session, mode, api, adminDataUrl]);
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
   const refreshFiscalMail = useCallback(async (signal: AbortSignal) => {
     const revision = requestId.current;
-    const result = await api<AdminData>("/api/admin", { signal }).catch(() => null);
+    const result = await api<AdminData>(adminDataUrl, { signal }).catch(() => null);
     if (result && !signal.aborted && revision === requestId.current)
       setAdmin(previous => previous && withLastCalculusInspection(previous, { ...previous, orders: result.orders }));
-  }, [api]);
+  }, [api, adminDataUrl]);
   const fiscalMail = useFiscalMail(mode === "admin" && admin && view !== "recover" ? session?.user.id ?? null : null,
     activeUserId, api, admin?.orders ?? [], refreshFiscalMail, admin?.fiscalInboxEnabled === true);
 
@@ -606,9 +616,17 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     return () => controller.abort();
   }, [loadCalculusSettings, showCalculusSettings]);
 
+  const onPostStatus = useCallback((id: string, status: string) => {
+    setAdmin(previous => {
+      if (!previous || previous.orders.find(order => order.id === id)?.post_express?.status === status) return previous;
+      return { ...previous, orders: previous.orders.map(order =>
+        order.id === id ? { ...order, post_express: { status } } : order) };
+    });
+  }, []);
   const pendingCalculusOrders = mode === "admin" && adminTab === "orders" && Boolean(admin?.calculusEnabled &&
     admin.orders.some((order) => ["queued", "sending"].includes(order.calculus_export?.state ?? "")));
   const pendingFulfillmentOrders = mode === "admin" && adminTab === "orders" && Boolean(admin?.orders.some((order) => {
+    if (order.post_express && ["queued", "preparing", "submitting"].includes(order.post_express.status)) return true;
     if (order.fiscal_mail && ["sending", "accepted"].includes(order.fiscal_mail.status)) return true;
     const fulfillment = order.fulfillment;
     if (!fulfillment || order.demo || ["completed", "cancelled"].includes(order.status)) return false;
@@ -625,7 +643,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       if (document.hidden) return;
       const sequence = ++poll;
       const revision = requestId.current;
-      const result = await api<AdminData>("/api/admin", { signal: controller.signal }).catch(() => null);
+      const result = await api<AdminData>(adminDataUrl, { signal: controller.signal }).catch(() => null);
       if (result && !controller.signal.aborted && sequence === poll && requestId.current === revision)
         setAdmin((previous) => withLastCalculusInspection(previous, result));
     }
@@ -639,7 +657,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       window.clearTimeout(second);
       window.clearInterval(fulfillmentPoll);
     };
-  }, [api, pendingCalculusOrders, pendingFulfillmentOrders]);
+  }, [api, pendingCalculusOrders, pendingFulfillmentOrders, adminDataUrl]);
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1118,9 +1136,47 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   }
 
   const calculusFilteredOrders = filterCalculusOrders(admin?.orders ?? [], calculusFilter);
-  const visibleAdminOrders = filterShippingOrders(calculusFilteredOrders, shippingFilter).filter(order => fiscalMail.matches(order));
+  const orderList = useOrderList(
+    filterShippingOrders(calculusFilteredOrders, shippingFilter).filter(order => fiscalMail.matches(order)),
+    requestedOrder,
+  );
+  const visibleAdminOrders = orderList.visible;
   const downloadableOrders = visibleAdminOrders.filter((order) => !order.demo).length;
-  const shippableOrders = visibleAdminOrders.filter(shippableOrder);
+  const shippableOrders = orderList.selected.length ? orderList.selected : orderList.selectable;
+
+  async function batchStage(stage: BatchStage, selected: Order[]) {
+    const actor = activeUserId.current;
+    if (!actor || savingId || !selected.length || selected.length > 50 || !selected.every(o => batchReady(o, stage))) return;
+    const question = stage === "packed"
+      ? "Potvrdi da su svi izabrani paketi spakovani."
+      : "Potvrdi da su svi izabrani paketi predati kuriru. Kupci mogu dobiti obaveštenje o slanju.";
+    if (!window.confirm(question + "\n\n" + selected.map(o => o.reference).join(", "))) return;
+    const failures: string[] = [];
+    setSavingId("order-batch");
+    try {
+      for (const [index, order] of selected.entries()) {
+        if (actor !== activeUserId.current) return;
+        setBatchMessage(`Obrada ${index + 1} od ${selected.length} · ${order.reference}`);
+        try {
+          const result = await api<{ stage?: string }>("/api/admin/fulfillment", {
+            method: "POST", body: JSON.stringify({ action: "stage", orderId: order.id, version: order.fulfillment!.version, stage }),
+          }, 40_000);
+          // If the matching receipt was already found, packing advances directly to fiscalized.
+          if (result.stage !== stage && !(stage === "packed" && result.stage === "fiscalized"))
+            failures.push(order.reference);
+        } catch {
+          failures.push(order.reference);
+        }
+      }
+      if (actor !== activeUserId.current) return;
+      orderList.clear();
+      setBatchMessage(`Potvrđeno ${selected.length - failures.length} od ${selected.length}.` +
+        (failures.length ? " Otvori i proveri pre ponovnog pokušaja · " + failures.join(", ") : ""));
+      await loadData();
+    } finally {
+      setSavingId(current => current === "order-batch" ? null : current);
+    }
+  }
   const orderOpen = (order: Order) => openOrders[order.id] ?? requestedOrder === order.reference;
   function toggleOrder(order: Order) {
     setOpenOrders((previous) => ({ ...previous, [order.id]: !orderOpen(order) }));
@@ -1889,7 +1945,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       </button>
                     ))}
                   </nav>
-                  <section className="account-preparation panel" aria-label="Režim prodavnice">
+                  {adminTab !== "orders" && <section className="account-preparation panel" aria-label="Režim prodavnice">
                     <div>
                       <span className="account-shop-status"><span aria-hidden="true" />Status prodavnice</span>
                       <h2>{admin.settings.preparation_mode ? "Sajt je u pripremi" : "Prodaja je uključena"}</h2>
@@ -1901,7 +1957,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       {savingId === "preparation-mode" ? <LoaderCircle size={17} className="account-spin" /> : <Zap size={17} />}
                       {admin.settings.preparation_mode ? "Uključi prodaju" : "Uključi režim pripreme"}
                     </button>
-                  </section>
+                  </section>}
                   <div className="account-admin-top">
                     {admin.demo && <Notice>Proveri cene dobavljača, uslove dostave i načine plaćanja pre otvaranja prodaje.</Notice>}
                     {adminTab !== "orders" && <button
@@ -1920,7 +1976,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       Osveži
                     </button>}
                   </div>
-                  <div className="account-stats">
+                  {adminTab !== "orders" && <div className="account-stats">
                     {[
                       ["Artikli u katalogu", admin.counts.products],
                       ["Porudžbine", admin.counts.orders],
@@ -1931,7 +1987,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                         <strong>{value}</strong>
                       </div>
                     ))}
-                  </div>
+                  </div>}
                   {(adminTab === "procurement" || adminTab === "catalog") && <CatalogUpdatesPanel api={api} />}
                   {adminTab === "procurement" && <ProcurementPanel api={api} />}
                   {adminTab === "complaints" && <AdminComplaints api={api} />}
@@ -2173,54 +2229,55 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                   </div>
                   )}
                   {adminTab === "orders" && (
-                  <div className="panel account-admin-section">
-                    <div className="account-section-title">
-                      <h2>Porudžbine</h2>
-                      <Package size={23} />
-                    </div>
-                    {fiscalMail.control}
-                    <CalculusOrderTools
-                      filter={calculusFilter}
-                      onFilter={setCalculusFilter}
-                      shown={visibleAdminOrders.length}
-                      total={admin.orders.length}
-                      downloadable={downloadableOrders}
-                      onDownload={downloadCalculusOrders}
-                      onRefresh={() => void loadData()}
-                      refreshing={dataBusy}
+                  <div className="panel account-admin-section orders-space">
+                    <OrderWorkspace list={orderList} count={admin.counts.orders} page={orderPage}
+                      onPage={n => { orderList.clear(); setOrderPage(n); setOpenOrders({}); }}
+                      extraCount={[calculusFilter, shippingFilter, fiscalMail.filter].filter(f => f !== "all").length}
+                      onReset={() => { orderList.reset(); setCalculusFilter("all"); setShippingFilter("all"); fiscalMail.resetFilter(); }}
+                      busy={!!savingId} refreshing={dataBusy} onRefresh={() => void loadData()}
+                      onStage={(stage, rows) => void batchStage(stage, rows)}
+                      advanced={<>
+                        {fiscalMail.control}
+                        <CalculusOrderTools
+                          filter={calculusFilter}
+                          onFilter={value => { orderList.changeView("all"); setCalculusFilter(value); }}
+                          shown={visibleAdminOrders.length}
+                          total={admin.orders.length}
+                          downloadable={downloadableOrders}
+                          onDownload={downloadCalculusOrders}
+                          onRefresh={() => void loadData()}
+                          refreshing={dataBusy}
+                        />
+                        {(admin.calculusAutomation || admin.orders.some((order) => order.fulfillment)) && (
+                          <>
+                            <ShippingOrderFilter orders={calculusFilteredOrders} filter={shippingFilter} onFilter={value => { orderList.changeView("all"); setShippingFilter(value); }} />
+                            <div className="order-cod-report">
+                              <button className="button button-light" type="button" disabled={codReportBusy} onClick={() => void downloadCodDue()}>
+                                {codReportBusy ? <LoaderCircle className="account-spin" size={16} aria-hidden="true" /> : <FileCheck2 size={16} aria-hidden="true" />}
+                                Preuzmi otkupnine za usklađivanje
+                              </button>
+                              <small>Pregled svih predatih ili isporučenih porudžbina sa još neevidentiranom otkupninom.</small>
+                              {codReportResult && <p role={codReportResult.error ? "alert" : "status"}>{codReportResult.text}</p>}
+                            </div>
+                          </>
+                        )}
+                      </>}
+                      print={visibleAdminOrders.length > 0 && <>
+                        <PrintButton label={`Štampaj spisak za slanje (${shippableOrders.length})`}
+                          disabled={!shippableOrders.length}
+                          onClick={() => printOrders(shippableOrders.map(printableOrder), "list")} />
+                        <PrintButton label={`Štampaj ${orderList.selected.length ? "izabrane" : "sve"} naloge (${shippableOrders.length})`}
+                          disabled={!shippableOrders.length}
+                          onClick={() => printOrders(shippableOrders.map(printableOrder), "sheet")} />
+                        <button type="button" onClick={() => setAllOrdersOpen(true)}>Otvori sve</button>
+                        <button type="button" onClick={() => setAllOrdersOpen(false)}>Zatvori sve</button>
+                      </>}
                     />
-                    {(admin.calculusAutomation || admin.orders.some((order) => order.fulfillment)) && (
-                      <>
-                        <ShippingOrderFilter orders={calculusFilteredOrders} filter={shippingFilter} onFilter={setShippingFilter} />
-                        <div className="order-cod-report">
-                          <button className="button button-light" type="button" disabled={codReportBusy} onClick={() => void downloadCodDue()}>
-                            {codReportBusy ? <LoaderCircle className="account-spin" size={16} aria-hidden="true" /> : <FileCheck2 size={16} aria-hidden="true" />}
-                            Preuzmi otkupnine za usklađivanje
-                          </button>
-                          <small>Pregled svih predatih ili isporučenih porudžbina sa još neevidentiranom otkupninom.</small>
-                          {codReportResult && <p role={codReportResult.error ? "alert" : "status"}>{codReportResult.text}</p>}
-                        </div>
-                      </>
-                    )}
+                    {batchMessage && <p className="order-batch-result" role="status">{batchMessage}</p>}
                     {visibleAdminOrders.length > 0 && (
-                      <div className="admin-orders-print-bar">
-                        <div>
-                          <PrintButton
-                            label={`Štampaj spisak za slanje (${shippableOrders.length})`}
-                            disabled={!shippableOrders.length}
-                            onClick={() => printOrders(shippableOrders.map(printableOrder), "list")}
-                          />
-                          <PrintButton
-                            label={`Štampaj sve naloge (${shippableOrders.length})`}
-                            disabled={!shippableOrders.length}
-                            onClick={() => printOrders(shippableOrders.map(printableOrder), "sheet")}
-                          />
-                        </div>
-                        <div>
-                          <button className="button button-light" type="button" onClick={() => setAllOrdersOpen(true)}>Otvori sve</button>
-                          <button className="button button-light" type="button" onClick={() => setAllOrdersOpen(false)}>Zatvori sve</button>
-                        </div>
-                        <p>Štampaju se otvorene porudžbine iz prikazane liste (bez završenih i otkazanih), jedan nalog po strani.</p>
+                      <div className="orders-head-row" aria-hidden="true">
+                        <span /><span>Broj i vreme</span><span>Kupac i adresa</span>
+                        <span>Status i plaćanje</span><span>Iznos</span><span>Radnje</span>
                       </div>
                     )}
                     {!visibleAdminOrders.length && (
@@ -2232,6 +2289,17 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                         id={order.id}
                         order={printableOrder(order)}
                         status={order.status}
+                        selected={orderList.selected.some(row => row.id === order.id)}
+                        onSelect={!savingId && canPrepare(order) && (orderList.selected.length < 50 ||
+                          orderList.selected.some(row => row.id === order.id)) ? () => orderList.select(order.id) : undefined}
+                        next={shortcut(order)}
+                        paymentAction={<AdminOrderPayment order={order} api={api} locked={!!savingId}
+                          onBusyChange={busy => setSavingId(current => busy ? "ips-" + order.id : current === "ips-" + order.id ? null : current)}
+                          onSaved={async status => {
+                            setActionMessage(status === "paid" ? "Uplata je potvrđena za " + order.reference + "." :
+                              "Priliv je evidentiran za proveru · " + order.reference);
+                            await loadData(true);
+                          }} />}
                         procurement={order.supplier_orders}
                         calculus={order.calculus_export}
                         linked={requestedOrder === order.reference}
@@ -2259,7 +2327,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                               action: "stage", orderId: order.id, version: order.fulfillment!.version, stage,
                             })}
                             onPrintDispatch={printDispatch}
-                            postExpressApi={api}
+                            postExpressApi={api} onPostStatus={onPostStatus}
                             onShipment={(shipment) => changeOrderFulfillment(order.id, {
                               action: "shipment", orderId: order.id, version: order.fulfillment!.version, ...shipment,
                             })}
