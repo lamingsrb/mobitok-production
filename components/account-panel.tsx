@@ -2258,6 +2258,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                               action: "stage", orderId: order.id, version: order.fulfillment!.version, stage,
                             })}
                             onPrintDispatch={printDispatch}
+                            postExpressApi={api}
                             onShipment={(shipment) => changeOrderFulfillment(order.id, {
                               action: "shipment", orderId: order.id, version: order.fulfillment!.version, ...shipment,
                             })}

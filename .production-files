@@ -11,6 +11,7 @@ app/api/admin/fulfillment/route.ts
 app/api/admin/payments/reconcile/route.ts
 app/api/admin/payments/route.ts
 app/api/admin/payments/sandbox/route.ts
+app/api/admin/post-express/route.ts
 app/api/admin/procurement/route.ts
 app/api/admin/route.ts
 app/api/admin/site-content/media/route.ts
@@ -112,6 +113,8 @@ components/payment-return-panel.css
 components/payment-return-panel.tsx
 components/payment-security-marks.css
 components/payment-security-marks.tsx
+components/post-express.css
+components/post-express.tsx
 components/procurement-fulfillment.css
 components/procurement-fulfillment.tsx
 components/procurement-panel.css
@@ -147,6 +150,7 @@ lib/home-showcase.ts
 lib/i18n.ts
 lib/in-flight-read.ts
 lib/payment-types.ts
+lib/post-express.ts
 lib/pricing.ts
 lib/product-href.ts
 lib/public-specs.ts

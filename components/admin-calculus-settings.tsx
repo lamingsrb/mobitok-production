@@ -633,16 +633,13 @@ function ServiceConnections() {
       <div className="admin-calculus-connection-grid">
         <article>
           <header>
-            <h4>Post Express (WSP)</h4>
-            <span className="admin-calculus-connection-status">Čeka potvrdu ugovora</span>
+            <h4>Post Express</h4>
+            <span className="admin-calculus-connection-status">Web Express</span>
           </header>
-          <p>Priprema i ručna evidencija pošiljke dostupne su na porudžbini. Za automatsku adresnicu i praćenje potrebno je da Pošta potvrdi:</p>
-          <ul>
-            <li>B2B ugovor, registrovan WSP nalog i testni pristup.</li>
-            <li>Ugovorenu uslugu, način prijema i plaćanje poštarine.</li>
-            <li>Račun, model i poziv na broj za otkupninu, povrat broja pošiljke i štampu nalepnice.</li>
-          </ul>
-          <a href="https://www.posta.rs/wsp-help/uvod/registracija-korisnika.aspx" target="_blank" rel="noreferrer noopener">Uputstvo Pošte za povezivanje <span aria-hidden="true">↗</span></a>
+          <p>Na spakovanoj i fiskalizovanoj porudžbini otvorite „Pripremi adresnicu“. Unesite masu, proverite adresu, termin i račun za otkupninu. Zahtev se čuva u portalu Pošte, odakle se potvrđuje i štampa.</p>
+          <p>Za automatsko praćenje potrebno je da Pošta aktivira WSP nalog. Status naloga prikazuje se uz pripremu adresnice.</p>
+          <a href="https://webexpress.posta.rs/Pages/PERList.aspx" target="_blank" rel="noreferrer noopener">Pregled zahteva kod Pošte <span aria-hidden="true">↗</span></a>
+          <a href="https://www.posta.rs/wsp-help/uvod/registracija-korisnika.aspx" target="_blank" rel="noreferrer noopener">WSP povezivanje <span aria-hidden="true">↗</span></a>
         </article>
         <article>
           <header>

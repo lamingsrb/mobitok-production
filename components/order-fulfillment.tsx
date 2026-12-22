@@ -8,6 +8,9 @@ import {
   type DispatchPrintData, type ShippingCustomer,
 } from "./order-print";
 import "./order-fulfillment.css";
+import PostExpressPreparation from "./post-express";
+import { postExpressTracking, webExpressPortal } from "@/lib/post-express";
+type PostExpressApi = <T>(path: string, init?: RequestInit, timeoutMs?: number) => Promise<T>;
 
 export type FulfillmentStage = "awaiting_goods" | "ready_to_pack" | "packed" | "fiscalized" | "label_created" |
   "shipped" | "delivered" | "returned" | "cancelled";
@@ -215,13 +218,14 @@ function CopyText({ value, label, disabled = false }: { value: string; label: st
   );
 }
 
-function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onShipment, onPrintDispatch }: {
+function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onShipment, onPrintDispatch, postExpressApi }: {
   order: FulfillmentOrder;
   fulfillment: OrderFulfillmentState;
   allowPreparation: boolean;
   locked: boolean;
   onShipment: (shipment: ShipmentSubmission) => Promise<boolean>;
   onPrintDispatch: (data: DispatchPrintData) => void;
+  postExpressApi?: PostExpressApi;
 }) {
   const titleId = useId();
   const canRecord = fulfillment.canRecordShipment === true;
@@ -262,6 +266,15 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
           ) : <p className="order-fulfillment-warning" role="status">Za pripremu naloga proverite adresu, telefon, plaćanje, iznos porudžbine i unete podatke pošiljke.</p>}
         </>
       )}
+      {postExpressApi && dispatch && canRecord && fulfillment.stage === "fiscalized" &&
+        normalizedProvider === "post_express" && !fulfillment.shipment_number &&
+        <PostExpressPreparation api={postExpressApi} orderId={order.id} version={fulfillment.version}
+          dispatch={dispatch} disabled={locked} />}
+      {normalizedProvider === "post_express" && fulfillment.shipment_number &&
+        <div className="order-shipment-actions">
+          <a className="button button-light" href={postExpressTracking} target="_blank" rel="noopener noreferrer">Prati pošiljku</a>
+          <a className="button button-light" href={webExpressPortal} target="_blank" rel="noopener noreferrer">Zahtevi i adresnice</a>
+        </div>}
       {editingForm ? (
         <form className="order-shipment-form" onSubmit={async (event) => {
           event.preventDefault();
@@ -316,7 +329,7 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
   );
 }
 
-export default function OrderFulfillment({ order, automation, fiscalMail, busy, locked, error, onStage, onManual, onRetry, onShipment, onShipmentReturn, onPrintDispatch }: {
+export default function OrderFulfillment({ order, automation, fiscalMail, busy, locked, error, onStage, onManual, onRetry, onShipment, onShipmentReturn, onPrintDispatch, postExpressApi }: {
   order: FulfillmentOrder;
   automation?: CalculusAutomation;
   fiscalMail?: ReactNode;
@@ -329,6 +342,7 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
   onShipment: (shipment: ShipmentSubmission) => Promise<boolean>;
   onShipmentReturn: (note: string) => Promise<boolean>;
   onPrintDispatch: (data: DispatchPrintData) => void;
+  postExpressApi?: PostExpressApi;
 }) {
   const titleId = useId();
   const [manual, setManual] = useState(false);
@@ -501,7 +515,7 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
       {(allowShipmentPreparation || canEnterShipment) && (
         <ShipmentPreparation key={JSON.stringify([fulfillment.shipment_provider, fulfillment.shipment_number, fulfillment.shipment_weight_grams])}
           order={order} fulfillment={fulfillment} allowPreparation={allowShipmentPreparation}
-          locked={locked} onShipment={onShipment} onPrintDispatch={onPrintDispatch} />
+          locked={locked} onShipment={onShipment} onPrintDispatch={onPrintDispatch} postExpressApi={postExpressApi} />
       )}
       {notice && <CopyText key={notice} value={notice} label="Kopiraj poruku kupcu o slanju" disabled={locked} />}
       {shipping && fiscalized && (
