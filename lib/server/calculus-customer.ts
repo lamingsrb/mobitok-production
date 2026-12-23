@@ -86,10 +86,12 @@ export async function resolveRetailBuyer(config: CalculusConfig, orderId: string
       console.warn("Calculus buyer: card not inserted", reserved ? "deadline" : "already attempted");
       return uncertain;
     }
-    // General Komitenti register with a physical person flag. Never synthesize
-    // a tax ID or use the distinct FL method which requires a national ID.
+    // General Komitenti register with a physical person flag, not the distinct FL method
+    // which requires a national ID. This Calculus refuses a card without a PIB and gives no
+    // message (verified 24.12.2026). "FL" is a plain mark for a private person, like the
+    // marks staff enter by hand; it is never a number that could pass for a tax ID.
     const result = (await callCalculus(config, "UbaciKomitenta", {
-      naziv: c.fullName, adresa: c.address, postbr: c.postalCode, mesto: c.city,
+      naziv: c.fullName, pib: "FL", adresa: c.address, postbr: c.postalCode, mesto: c.city,
       tel: c.phone, mail: c.email, pravnofizicko: "F",
     }, { deadline: deadline - 2500, timeout: 6000, maxBytes: 16_384 }).catch(() => "")).trim();
     // The returned key is the card. Calculus may store the place or phone in its
