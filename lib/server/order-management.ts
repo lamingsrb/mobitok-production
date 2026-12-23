@@ -18,10 +18,12 @@ type OrderGate = {
   payment_method: string;
   payment_status: string;
   supplier_orders?: { status: string }[] | null;
+  order_fulfillments?: { packed_at?: string | null } | { packed_at?: string | null }[] | null;
 };
 
 export function orderUnfulfilled(order: OrderGate) {
-  return (order.status === "received" || order.status === "reviewing") &&
+  const packed = Array.isArray(order.order_fulfillments) ? order.order_fulfillments.some(f => f.packed_at) : order.order_fulfillments?.packed_at;
+  return !packed && (order.status === "received" || order.status === "reviewing") &&
     (order.supplier_orders ?? []).every(group => group.status === "pending" || group.status === "cancelled");
 }
 

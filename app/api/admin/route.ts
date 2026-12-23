@@ -143,7 +143,8 @@ export async function GET(request: Request) {
           pendingB2b: pendingCount.count ?? 0,
         },
         orders: orderRows.map(({ supplier_orders, ...order }) => {
-          const eligible = !calculusResult?.error && !queueResult?.error && orderUnfulfilled({ ...order, supplier_orders });
+          const eligible = !!fulfillmentRows && !fulfillmentRows.get(order.id)?.packed_at &&
+            !calculusResult?.error && !queueResult?.error && orderUnfulfilled({ ...order, supplier_orders });
           const fulfillment = fulfillmentRows?.get(order.id) ?? null;
           const hasDocument = calculusExports.has(order.id);
           const queue = queueStates.get(order.id);

@@ -42,7 +42,7 @@ type AdminClient = ReturnType<typeof getAdminClient>;
 const failureMessages: Record<string, [number, string]> = {
   CARD_DISPATCH_WINDOW: [409, "Termin predaje je van roka rezervacije na kartici. Izaberite raniji termin ili proverite rezervaciju sa bankom."],
   INVALID_SHIPMENT: [400, "Proverite naziv kurirske službe, broj pošiljke i masu."],
-  SHIPMENT_NOT_READY: [409, "Najpre evidentirajte prijem, pakovanje, fiskalni račun i potrebno plaćanje."],
+  SHIPMENT_NOT_READY: [409, "Proverite pakovanje, fiskalni račun i plaćanje."],
   SHIPMENT_LOCKED: [409, "Podaci o pošiljci su zaključani nakon predaje kuriru. Proverite istoriju i javite se administratoru."],
   SHIPMENT_DUPLICATE: [409, "Ovaj broj pošiljke već je povezan sa drugom porudžbinom. Proverite broj kod kurira."],
   INVALID_SHIPMENT_RETURN: [400, "Upišite razlog povrata kurira (3–500 znakova)."],
@@ -50,7 +50,7 @@ const failureMessages: Record<string, [number, string]> = {
   IDEMPOTENCY_CONFLICT: [409, "Ovaj prijem je već evidentiran sa drugačijim podacima. Osvežite prikaz prijema."],
   RECEIPT_COST_REASON_REQUIRED: [400, "Unesite razlog za izmenjenu ili nepotvrđenu nabavnu cenu."],
   RECEIPT_ALREADY_SENT: [409, "Prijem je već obrađen u Calculusu. Izmenu uskladite sa knjigovođom."],
-  INVALID_FULFILLMENT_STAGE: [409, "Proverite prethodne korake prijema, pakovanja, fiskalizacije i plaćanja."],
+  INVALID_FULFILLMENT_STAGE: [409, "Proverite pakovanje, fiskalizaciju, plaćanje i eventualni problem u nabavci."],
   ORDER_CLOSED_OR_PAYMENT_REQUIRED: [409, "Porudžbina je zatvorena ili plaćanje još nije potvrđeno."],
   AUTOMATION_NOT_APPROVED: [409, "Korak čeka potvrdu Calculus podrške i knjigovođe."],
   INVALID_JOB_RETRY: [409, "Pre ponovnog pokušaja proverite sačuvane dokumente u Calculusu."],

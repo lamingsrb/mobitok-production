@@ -135,6 +135,7 @@
 }
 
 .order-fulfillment-primary { min-width: min(100%, 180px); }
+.order-fulfillment-pack { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; }
 .order-fulfillment-dispatch { display: grid; gap: 8px; justify-items: start; }
 
 .order-fulfillment-manual,

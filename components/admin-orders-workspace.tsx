@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { ChevronDown, Filter, RefreshCw, Search, X } from "lucide-react";
 import { belgradeDay } from "@/lib/post-express";
 import type { Order } from "./account-panel";
+import { canPackOrder } from "./order-fulfillment";
 import { paymentInstruction } from "./order-print";
 import "./admin-orders-workspace.css";
 
@@ -21,14 +22,16 @@ function inView(order: Order, view: OrderView) {
   if (stage === "shipped" || stage === "delivered") return view === "sent";
   if (view === "payment") return paymentInstruction(order).tone === "hold";
   if (view === "dispatch") return !order.demo && paymentInstruction(order).tone !== "hold" &&
-    (stage === "fiscalized" || stage === "label_created");
+    (stage === "fiscalized" || stage === "label_created" ||
+      (canPackOrder(order) && !!order.fulfillment?.fiscal_number && !!order.calculus_export?.document_id &&
+        order.fulfillment.fiscal_document_id === order.calculus_export.document_id));
   return view === "active";
 }
 export const canPrepare = (order: Order) => inView(order, "active") && paymentInstruction(order).tone !== "hold";
 export function batchReady(order: Order, stage: BatchStage) {
   const f = order.fulfillment;
   if (!f || order.demo || !canPrepare(order)) return false;
-  return stage === "packed" ? f.stage === "ready_to_pack" && f.canPack :
+  return stage === "packed" ? canPackOrder(order) :
     f.stage === "label_created" && Boolean(f.shipment_number && f.canShip);
 }
 
@@ -45,7 +48,6 @@ export function shortcut(order: Order): OrderShortcut {
   if (paymentInstruction(order).tone === "hold")
     return { label: "Proveri plaćanje", to: "payment", warning: true };
   if (f?.stage === "fiscalized" && f.canRecordShipment && !f.shipment_number &&
-      (order.payment_status === "paid" || (order.payment_method === "cod" && order.payment_status === "unpaid")) &&
       (!f.shipment_provider || f.shipment_provider === "post_express")) {
     const status = order.post_express?.status;
     if (status === "review") return { label: "Proveri u Pošti", to: "post", warning: true };
@@ -55,7 +57,7 @@ export function shortcut(order: Order): OrderShortcut {
   }
   if (f?.stage === "label_created") return { label: "Predaja kuriru", to: "stage" };
   if (f?.stage === "fiscalized") return { label: "Isporuka", to: "shipping" };
-  if (f?.stage === "ready_to_pack") return { label: "Pakovanje", to: "stage" };
+  if (canPackOrder(order)) return { label: "Pakovanje", to: "stage" };
   if (f?.stage === "packed") return { label: "Fiskalni račun", to: "shipping" };
   return { label: "Pregled", to: "details" };
 }

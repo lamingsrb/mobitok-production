@@ -59,9 +59,9 @@ export const procurementTransitions: Record<ProcurementStatus, ProcurementStatus
 
 const nextActions: Record<ProcurementStatus, string> = {
   pending: "Proverite lager i uslove, pa pošaljite pripremljen spisak dobavljaču i označite Poručeno.",
-  ordered: "Kada dobavljač pošalje robu, označite Poslato.",
-  confirmed: "Uporedite primljenu robu sa stavkama, pa označite Primljeno.",
-  partially_received: "Stigao je deo robe. Upišite koliko je komada primljeno i dogovorite ostatak sa dobavljačem.",
+  ordered: "Kada pripremite ceo paket, u Porudžbinama izaberite „Spakovano“.",
+  confirmed: "Kad pripremite paket, u Porudžbinama izaberite „Spakovano“.",
+  partially_received: "Kad stignu sve stavke, spakujte paket i u Porudžbinama izaberite „Spakovano“.",
   received: "Roba ove nabavke je primljena. Kada stignu svi artikli, pripremite isporuku kupcu.",
   issue: "Razrešite zabeležen problem sa dobavljačem i kupcem, pa upišite dogovor i odgovarajući status.",
   cancelled: "Nabavka je otkazana. Proverite ostale grupe i dogovorite nastavak sa kupcem.",
@@ -70,7 +70,7 @@ const nextActions: Record<ProcurementStatus, string> = {
 export function procurementError(message: string): never {
   const messages: Record<string, [number, string]> = {
     ORDER_CLOSED_OR_PAYMENT_REQUIRED: [409, "Porudžbina je zatvorena ili plaćanje još nije potvrđeno."],
-    FULFILLMENT_RECEIPT_REQUIRED: [409, "Evidentirajte stvarno primljene količine u Centru nabavke, na kartici Prijem robe."],
+    FULFILLMENT_RECEIPT_REQUIRED: [409, "Za isporuku je dovoljno da u Porudžbinama potvrdite pakovanje celog paketa."],
     FULFILLMENT_DELIVERY_REQUIRED: [409, "Porudžbinu završite tek posle evidentirane isporuke kupcu."],
     PAYMENT_NOT_PAID: [409, "Otvorite Porudžbine i potvrdite QR uplatu kada vidite priliv na računu firme."],
     PAYMENT_NOT_AUTHORIZED: [409, "Najpre sačekajte potvrdu rezervacije sredstava iz banke."],
@@ -91,7 +91,7 @@ export function procurementError(message: string): never {
     INVALID_RECEIPT: [400, "Primljena količina ne može biti veća od poručene. Proverite unos."],
     RECEIPT_EMPTY: [400, "Upišite koliko je komada stiglo da biste zabeležili delimičan prijem."],
     RECEIPT_COMPLETE: [400, "Sve stavke su primljene u celosti. Označite prijem kao potpun."],
-    PROCUREMENT_INCOMPLETE: [409, "Najpre potvrdite prijem svih nabavki u Centru nabavke."],
+    PROCUREMENT_INCOMPLETE: [409, "Porudžbinu možete završiti tek kada je isporučena kupcu."],
     PROCUREMENT_IN_PROGRESS: [409, "Najpre sa dobavljačima razrešite i otkažite aktivne nabavke u Centru nabavke."],
   };
   for (const [code, [status, text]] of Object.entries(messages)) {
@@ -113,7 +113,7 @@ type Group = {
   order: {
     id: string; reference: string; status: string; customer: Record<string, unknown>; payment_method: string; payment_status: string;
     total: number; subtotal: number | null; discount_percent: number | null; delivery_fee_snapshot: number | null; payable_total: number | null;
-    currency: string; created_at: string; demo: boolean;
+    currency: string; created_at: string; demo: boolean; fulfillment?: { packed_at?: string | null } | null;
   };
   items: GroupItem[];
 };
@@ -129,9 +129,9 @@ export async function getProcurementOverview(catalogSupplier?: string, catalogQu
   const admin = getAdminClient();
   const [groupsResult, sourcesResult, runsResult] = await Promise.all([
     admin.from("supplier_orders").select(`id,order_id,supplier,supplier_label,status,version,supplier_reference,note,created_at,updated_at,ordered_at,received_at,reviewed_at,
-      order:orders!inner(id,reference,status,customer,total,subtotal,discount_percent,delivery_fee_snapshot,payable_total,currency,created_at,demo,payment_method,payment_status),
+      order:orders!inner(id,reference,status,customer,total,subtotal,discount_percent,delivery_fee_snapshot,payable_total,currency,created_at,demo,payment_method,payment_status,fulfillment:order_fulfillments(packed_at)),
       items:order_items(id,product_id,name,quantity,received_quantity,unit_price,line_total,stock_confirmation_required,supplier_sku,supplier_unit_cost,supplier_cost_currency,supplier_price_includes_vat)`, { count: "exact" })
-      .order("is_open", { ascending: false }).order("created_at").order("id").range(offset, offset + 200),
+      .order("mh_procurement_active", { ascending: false }).order("created_at").order("id").range(offset, offset + 200),
     admin.from("supplier_sources").select("supplier,label,enabled,url,kind,catalog_enabled,price_currency,price_includes_vat,price_field,price_basis_updated_at,fulfillment_mode,stock_is_quantity,stock_max_age_hours,safety_stock,lead_time_days,priority"),
     admin.from("supplier_sync_runs").select("id,supplier,status,started_at,finished_at,rows_in_source,added,removed,price_changed,error")
       .order("started_at", { ascending: false }).limit(100),
@@ -212,10 +212,11 @@ export async function getProcurementOverview(catalogSupplier?: string, catalogQu
     if (source?.status !== "ready" && group.status === "pending") warnings.push("Proverite podešavanja dobavljača i aktuelni lager pre nabavke.");
     const paymentBlocked = group.order.payment_method === "ips_qr" ? group.order.payment_status !== "paid" : group.order.payment_method === "card" && !["authorized", "paid"].includes(group.order.payment_status);
     if (paymentBlocked) warnings.push("Plaćanje još nije potvrđeno. Nabavku nastavite tek nakon potvrde banke.");
-    const closed = ["completed", "cancelled"].includes(group.order.status);
+    const packed = Boolean(group.order.fulfillment?.packed_at);
+    const closed = packed || ["completed", "cancelled"].includes(group.order.status);
     return {
       ...group, demo: group.order.demo, warnings,
-      nextAction: paymentBlocked && !closed ? "Sačekajte potvrdu plaćanja. Ne poručujte robu od dobavljača." : closed ? "Porudžbina je zatvorena. Sačuvani podaci služe za pregled istorije." : group.order.demo ? `Simulacija toka: ${nextActions[group.status]}` : nextActions[group.status],
+      nextAction: packed ? "Paket je već pripremljen. Nastavite u Porudžbinama." : paymentBlocked && !closed ? "Sačekajte potvrdu plaćanja. Ne poručujte robu od dobavljača." : closed ? "Porudžbina je zatvorena. Sačuvani podaci služe za pregled istorije." : group.order.demo ? `Simulacija toka: ${nextActions[group.status]}` : nextActions[group.status],
       allowedTransitions: closed || paymentBlocked ? [] : procurementTransitions[group.status].filter((status) => group.supplier !== "unassigned" || !["ordered", "confirmed", "partially_received", "received"].includes(status)),
       stage: procurementStage(group.status, group.reviewed_at),
       // Pregled je dozvoljen i dok se čeka uplata; robu ne poručujemo pre potvrde plaćanja.

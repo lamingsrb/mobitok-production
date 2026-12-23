@@ -1,21 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ClipboardList, CheckCircle2, Copy, Download, ExternalLink, Package, RefreshCw, TriangleAlert } from "lucide-react";
+import { ClipboardList, CheckCircle2, Copy, Download, ExternalLink, ArrowRight, RefreshCw, TriangleAlert } from "lucide-react";
 import { belgradeDay } from "@/lib/post-express";
 import { localUkmDraft } from "@/lib/fulfillment-drafts";
 import "./procurement-fulfillment.css";
 
 type Api = <T>(path: string, init?: RequestInit) => Promise<T>;
-type FulfillmentView = "purchase" | "receipts";
 type Item = {
   id: string;
   product_id: string;
   name: string;
   quantity: number;
   received_quantity: number;
-  legacy_received_quantity?: number;
-  unit_price: number;
   supplier_sku: string | null;
   supplier_unit_cost: number | null;
   supplier_cost_currency: string | null;
@@ -26,7 +23,6 @@ type Group = {
   id: string;
   supplier: string;
   supplier_label: string;
-  supplier_reference: string | null;
   version: number;
   status: string;
   created_at: string;
@@ -66,7 +62,6 @@ type Receipt = {
 };
 type ProcurementOverview = {
   purchase_groups: Group[];
-  receipt_groups: Group[];
   receipts: Receipt[];
   receipt_count: number;
   settings: { vat_percent?: number | null; receipts_enabled?: boolean };
@@ -104,9 +99,6 @@ const money = (value: number | null, currency: string | null = "RSD") =>
 const remaining = (item: Item) => Math.max(0, item.quantity - item.received_quantity);
 const numberOrNull = (value: string) => value.trim() === "" ? null : Number(value);
 const rounded = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-const expectedNet = (item: Item) =>
-  item.supplier_unit_cost !== null && item.supplier_cost_currency === "RSD" && item.supplier_price_includes_vat === false
-    ? rounded(item.supplier_unit_cost) : null;
 const messageFrom = (error: unknown) => error instanceof Error ? error.message : "Radnja nije potvrđena. Proverite podatke i pokušajte ponovo.";
 
 function csvCell(value: unknown) {
@@ -205,10 +197,7 @@ const localDate = new Intl.DateTimeFormat("sr-Latn-RS", {
   timeZone: "Europe/Belgrade", day: "numeric", month: "numeric", year: "numeric",
 });
 
-type OrderedBatch = { label: string; ids: string[] };
-
-function PurchaseCard({ groups, cutoff, vat, disabled, mutate, onOrdered }: {
-  onOrdered: (batch: OrderedBatch) => void;
+function PurchaseCard({ groups, cutoff, vat, disabled, mutate }: {
   groups: Group[]; cutoff: string; vat: number | null; disabled: boolean; mutate: Mutation;
 }) {
   const supplier = groups[0].supplier;
@@ -242,7 +231,6 @@ function PurchaseCard({ groups, cutoff, vat, disabled, mutate, onOrdered }: {
       setReference("");
       // Never silently select the orders that were just excluded.
       setIncluded(new Set());
-      onOrdered({ label: supplierName(supplier, groups[0].supplier_label), ids: selected.map(({ id }) => id) });
     } catch (error) {
       setError(messageFrom(error));
     }
@@ -294,147 +282,19 @@ function PurchaseCard({ groups, cutoff, vat, disabled, mutate, onOrdered }: {
       </button>
       <CopyText key={"ref:" + references.join(",")} label="Kopiraj napomenu" value={references.length ? "MOBITOK: " + references.join(", ") : ""} disabled={disabled} />
     </div>
-    {selected.length > 200 && <p className="procful-warning" role="alert">Možete evidentirati najviše 200 nabavki odjednom. Opozovite oznaku za deo nabavki i evidentirajte ih posebno.</p>}
-    <div className="procful-order-form">
-      <label className="procful-field">Broj porudžbenice kod dobavljača (opciono)
-        <input value={reference} onChange={(event) => setReference(event.target.value)} maxLength={160} disabled={disabled} />
-      </label>
-      <button className="button button-dark" type="button" onClick={() => void submit()} disabled={disabled || !selected.length || selected.length > 200}>
-        <CheckCircle2 size={16} /> Označi kao Poručeno ({selected.length})
-      </button>
-    </div>
-    {error && <p role="alert" className="procful-warning">{error}</p>}
-  </section>;
-}
-
-
-type ReceiptLineInput = { group: Group; item: Item; quantity: string; net: string; reason: string };
-type ReceiptForm = { supplier: string; groups: Group[] };
-
-function ReceiptEditor({ form, disabled, mutate, onClose }: {
-  form: ReceiptForm; disabled: boolean; mutate: Mutation; onClose: (refresh?: boolean) => void;
-}) {
-  const [lines, setLines] = useState<ReceiptLineInput[]>(() => form.groups.flatMap((group) =>
-    group.items.filter((item) => remaining(item) > 0).map((item) => ({
-      group, item, quantity: String(remaining(item)), net: expectedNet(item)?.toFixed(2) ?? "", reason: "",
-    }))));
-  const [invoiceNumber, setInvoiceNumber] = useState("");
-  const [invoiceDate, setInvoiceDate] = useState("");
-  const [orderReference, setOrderReference] = useState(() => {
-    const references = [...new Set(form.groups.map((group) => group.supplier_reference?.trim() || ""))];
-    return references.length === 1 ? references[0] : "";
-  });
-  const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  const requestId = useRef<string | null>(null);
-  const [lockedPayload, setLockedPayload] = useState<Record<string, unknown> | null>(null);
-  const editor = useRef<HTMLElement>(null);
-  useEffect(() => { editor.current?.scrollIntoView({ block: "nearest" }); }, []);
-  const quantity = lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0);
-  const selectedLinesCount = lines.filter((line) => Number(line.quantity) > 0).length;
-  function update(id: string, patch: Partial<Pick<ReceiptLineInput, "quantity" | "net" | "reason">>) {
-    setLines((previous) => previous.map((line) => line.item.id === id ? { ...line, ...patch } : line));
-  }
-  function needsReason(line: ReceiptLineInput) {
-    const expected = expectedNet(line.item);
-    const actual = numberOrNull(line.net);
-    return expected === null || actual === null || rounded(actual) !== expected;
-  }
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (disabled) return;
-    setError("");
-    if (lockedPayload) {
-      try { await mutate(lockedPayload); onClose(); }
-      catch (failure) { setError(messageFrom(failure)); }
-      return;
-    }
-    const items = [];
-    for (const line of lines) {
-      const count = Number(line.quantity);
-      if (!Number.isInteger(count) || count < 0 || count > remaining(line.item)) {
-        setError("Unesite ispravnu količinu primljene robe za svaku stavku.");
-        return;
-      }
-      if (!count) continue;
-      const value = numberOrNull(line.net);
-      if (value !== null && (!Number.isFinite(value) || value < 0 || value > 9999999999.99)) {
-        setError("Nabavna cena mora biti nenegativan broj ili prazno polje.");
-        return;
-      }
-      if (needsReason(line) && line.reason.trim().length < 3) {
-        setError("Objasnite razlog za izmenjenu ili nepotvrđenu nabavnu cenu.");
-        return;
-      }
-      items.push({ orderItemId: line.item.id, groupVersion: line.group.version, quantity: count,
-        unitCostNet: value === null ? null : rounded(value), costOverrideReason: line.reason.trim() });
-    }
-    if (!items.length) {
-      setError("Unesite količinu bar jedne primljene stavke.");
-      return;
-    }
-    if (items.length > 500) {
-      setError("Podelite prijem na najviše 500 stavki i unesite nulu za stavke koje ćete evidentirati u sledećem prijemu.");
-      return;
-    }
-    // The same request is reused if a response is lost. Server-side idempotency and
-    // group versions protect against a second receipt for the same quantity.
-    requestId.current ??= crypto.randomUUID();
-    const payload = { action: "receipt", requestId: requestId.current, supplier: form.supplier,
-      invoiceNumber: invoiceNumber.trim(), invoiceDate: invoiceDate || null,
-      orderReference: orderReference.trim(), note: note.trim(), items };
-    setLockedPayload(payload);
-    try {
-      await mutate(payload);
-      onClose();
-    } catch (failure) {
-      setError(messageFrom(failure));
-    }
-  }
-  return <section ref={editor} className="procful-card procful-editor" aria-label="Evidentiraj prijem robe">
-    <div className="procful-card-head">
-      <div><h4>Prijem robe · {supplierName(form.supplier, form.groups[0].supplier_label)}</h4><small>Proverite količine. Za ono što još nije stiglo upišite 0.</small></div>
-      <button className="button button-light" type="button" disabled={disabled} onClick={() => onClose(Boolean(lockedPayload))}>Zatvori</button>
-    </div>
-    <form onSubmit={submit}>
-      {selectedLinesCount > 500 && !lockedPayload && <button className="button button-light" type="button" disabled={disabled} onClick={() => setLines((previous) => {
-        let selected = 0;
-        return previous.map((line) => Number(line.quantity) > 0 && ++selected > 500 ? { ...line, quantity: "0" } : line);
-      })}>Zadrži prvih 500 označenih stavki</button>}
-      <div className="procful-lines">
-        {lines.map((line) => {
-          const item = line.item;
-          const label = line.group.order.reference + " · " + item.name + " (" + (item.supplier_sku || "bez šifre") + ")";
-          return <fieldset key={item.id} className="procful-line" disabled={disabled || Boolean(lockedPayload)}>
-            <legend>{line.group.order.reference}{line.group.supplier_reference && " · " + line.group.supplier_reference}</legend><strong>{item.name}</strong><code>{item.supplier_sku || "Šifra nije potvrđena"}</code>
-            <small>Poručeno {item.quantity} · primljeno {item.received_quantity} · preostalo {remaining(item)}</small>
-            <div className="procful-grid">
-              <label className="procful-field">Količina primljene robe
-                <input type="number" aria-label={"Primljeno " + label} min={0} max={remaining(item)} step={1}
-                  value={line.quantity} required onChange={(event) => update(item.id, { quantity: event.target.value })} />
-              </label>
-              <label className="procful-field">Nabavna bez PDV-a / kom. (RSD)
-                <input type="number" aria-label={"Nabavna cena " + label} min={0} step="0.01"
-                  placeholder="Nepotvrđeno" value={line.net} onChange={(event) => update(item.id, { net: event.target.value })} />
-              </label>
-            </div>
-            {Number(line.quantity) > 0 && needsReason(line) && <label className="procful-field">Razlog izmene ili nepotvrđene cene
-              <input aria-label={"Razlog cene " + label} minLength={3} maxLength={300} required value={line.reason} onChange={(event) => update(item.id, { reason: event.target.value })} />
-            </label>}
-          </fieldset>;
-        })}
+    <details className="procful-optional">
+      <summary>Evidentiraj poručivanje (opciono)</summary>
+      {selected.length > 200 && <p className="procful-warning" role="alert">Možete evidentirati najviše 200 nabavki odjednom. Opozovite oznaku za deo nabavki i evidentirajte ih posebno.</p>}
+      <div className="procful-order-form">
+        <label className="procful-field">Broj porudžbenice kod dobavljača (opciono)
+          <input value={reference} onChange={(event) => setReference(event.target.value)} maxLength={160} disabled={disabled} />
+        </label>
+        <button className="button button-dark" type="button" onClick={() => void submit()} disabled={disabled || !selected.length || selected.length > 200}>
+          <CheckCircle2 size={16} /> Označi kao Poručeno ({selected.length})
+        </button>
       </div>
-      <div className="procful-grid">
-        <label className="procful-field">Broj fakture dobavljača (opciono)<input maxLength={60} value={invoiceNumber} onChange={(event) => setInvoiceNumber(event.target.value)} disabled={disabled || Boolean(lockedPayload)} /></label>
-        <label className="procful-field">Datum fakture (opciono)<input type="date" value={invoiceDate} onChange={(event) => setInvoiceDate(event.target.value)} disabled={disabled || Boolean(lockedPayload)} /></label>
-        <label className="procful-field">Broj porudžbenice (opciono)<input maxLength={160} value={orderReference} onChange={(event) => setOrderReference(event.target.value)} disabled={disabled || Boolean(lockedPayload)} /></label>
-        <label className="procful-field">Napomena (opciono)<input maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} disabled={disabled || Boolean(lockedPayload)} /></label>
-      </div>
-      {selectedLinesCount > 500 && <p className="procful-warning" role="alert">Podelite prijem na najviše 500 stavki. Unesite nulu za stavke koje ćete evidentirati u sledećem prijemu.</p>}
-      <button className="button button-dark" type="submit" disabled={disabled || quantity <= 0 || selectedLinesCount > 500}><Package size={17} /> Potvrdi prijem ({quantity} kom.)</button>
       {error && <p role="alert" className="procful-warning">{error}</p>}
-      {error && lockedPayload && <small>Za bezbedan ponovni pokušaj isti podaci su sačuvani. Zatvorite obrazac da osvežite evidenciju i unesete novi prijem.</small>}
-    </form>
+    </details>
   </section>;
 }
 
@@ -547,19 +407,15 @@ function ReceiptHistoryEntry({ receipt, enabled, disabled, mutate }: {
 }
 
 
-export default function ProcurementFulfillment({ api, view, refreshVersion, focusGroupIds, onFocusHandled, onOpenReceipts, onChanged, onBusyChange }: {
-  api: Api; view: FulfillmentView; refreshVersion: number; focusGroupIds: string[];
-  onOpenReceipts: (ids: string[]) => void;
-  onFocusHandled: () => void; onChanged: () => void; onBusyChange: (busy: boolean) => void;
+export default function ProcurementFulfillment({ api, refreshVersion, onChanged, onBusyChange }: {
+  api: Api; refreshVersion: number; onChanged: () => void; onBusyChange: (busy: boolean) => void;
 }) {
   const [data, setData] = useState<ProcurementOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState("");
-  const [receiptForm, setReceiptForm] = useState<ReceiptForm | null>(null);
   const [message, setMessage] = useState("");
   const [through, setThrough] = useState<string | null>(null);
-  const [lastOrder, setLastOrder] = useState<OrderedBatch | null>(null);
   const today = belgradeDay();
   const cutoff = through ?? today;
   const purchases = useMemo(() => bySupplier(
@@ -588,27 +444,15 @@ export default function ProcurementFulfillment({ api, view, refreshVersion, focu
     onBusyChange(saving);
     return () => onBusyChange(false);
   }, [saving, onBusyChange]);
-  useEffect(() => {
-    if (!data || loading || loadError || view !== "receipts" || !focusGroupIds.length) return;
-    const wanted = new Set(focusGroupIds);
-    const groups = data.receipt_groups.filter(({ id }) => wanted.has(id));
-    if (groups.length === wanted.size && groups.every((group) => group.supplier === groups[0].supplier)) {
-      setReceiptForm({ supplier: groups[0].supplier, groups });
-    } else {
-      setMessage("Spisak robe za prijem se promenio. Proverite preostale stavke.");
-    }
-    onFocusHandled();
-  }, [data, loading, loadError, view, focusGroupIds, onFocusHandled]);
   const disabled = saving || loading || Boolean(loadError);
   const mutate: Mutation = async (payload) => {
     if (disabled || mutationLock.current) throw new Error("Sačekajte da se završi prethodna radnja.");
     mutationLock.current = true;
     setSaving(true);
-    setLastOrder(null);
     setMessage("");
     try {
       await api(endpoint, { method: "POST", body: JSON.stringify(payload) });
-      if (payload.action !== "ordered") setMessage(payload.action === "receipt" ? "Prijem robe je evidentiran." : "Izmena je sačuvana.");
+      setMessage(payload.action === "ordered" ? "Poručivanje je evidentirano." : "Izmena je sačuvana.");
       await load();
       onChanged();
     } finally {
@@ -620,7 +464,7 @@ export default function ProcurementFulfillment({ api, view, refreshVersion, focu
     {loadError && <div className="proc-banner is-error" role="alert"><TriangleAlert size={18} /><p>{loadError}</p><button type="button" onClick={() => void load()}>Osveži podatke</button></div>}
     {message && <div className="proc-banner is-success" role="status"><CheckCircle2 size={18} /><p>{message}</p></div>}
     {loading && !data ? <p role="status">Pripremamo spisak…</p> : null}
-    {data && view === "purchase" && <>
+    {data && <>
       <div className="procful-cutoff">
         <div>
           <h3><ClipboardList size={20} /> Dnevni presek</h3>
@@ -633,38 +477,21 @@ export default function ProcurementFulfillment({ api, view, refreshVersion, focu
           <button type="button" className="button button-light" disabled={disabled || cutoff === today} onClick={() => setThrough(null)}>Do danas</button>
         </div>
       </div>
-      {lastOrder && <div className="proc-banner is-success procful-ordered" role="status">
-        <p><strong>{lastOrder.label}</strong> · Poručeno ({lastOrder.ids.length}). Kada roba stigne, možete odmah na prijem.</p>
-        {!receiptForm && <button type="button" disabled={disabled} onClick={() => {
-          onOpenReceipts(lastOrder.ids);
-          setLastOrder(null);
-        }}>Otvori prijem za ove stavke</button>}
-      </div>}
+      <div className="procful-packing">
+        <p>Oznake nabavke su opcione. Kada pripremite paket, u porudžbini izaberite „Spakovano“.</p>
+        <a className="button button-light" href="/admin?sekcija=porudzbine">Otvori porudžbine <ArrowRight size={16} aria-hidden="true" /></a>
+      </div>
       {!cutoff || cutoff > today ? <p role="alert">Izaberite današnji ili raniji datum.</p> : <>
-        {purchases.length > 0 ? <p>Poručite kod dobavljača, pa označite „Poručeno“. Pregledano i Poslato su opcioni koraci.</p>
-          : <p className="procful-empty">Nema otvorenih nabavki za poručivanje do izabranog datuma.</p>}
+        {!purchases.length && <p className="procful-empty">Nema otvorenih nabavki za poručivanje do izabranog datuma.</p>}
         {purchases.map((groups) => <PurchaseCard key={groups[0].supplier + cutoff} groups={groups} cutoff={cutoff}
-          vat={data.settings.vat_percent ?? null} disabled={disabled} mutate={mutate} onOrdered={setLastOrder} />)}
+          vat={data.settings.vat_percent ?? null} disabled={disabled} mutate={mutate} />)}
       </>}
-    </>}
-    {data && view === "receipts" && <>
-      <h3><Package size={20} /> Prijem robe</h3>
-      {!receiptForm && <p>Prijem možete evidentirati odmah nakon poručivanja, čim roba stigne.</p>}
-      {receiptForm && <ReceiptEditor key={receiptForm.groups.map(({ id }) => id).join(",")} form={receiptForm} disabled={disabled} mutate={mutate} onClose={(refresh) => { setReceiptForm(null); if (refresh) void load(); }} />}
-      {!receiptForm && bySupplier(data.receipt_groups).map((groups) => <section className="procful-card" key={groups[0].supplier} aria-label={"Roba za prijem · " + supplierName(groups[0].supplier, groups[0].supplier_label)}>
-        <div className="procful-card-head"><div><h4>{supplierName(groups[0].supplier, groups[0].supplier_label)}</h4>
-          <small>Nabavke ({groups.length}) · {groups.flatMap(({ items }) => items).reduce((sum, item) => sum + remaining(item), 0)} kom. za prijem</small></div>
-          <button className="button button-light" type="button" disabled={disabled} onClick={() => setReceiptForm({ supplier: groups[0].supplier, groups })}>{groups.length > 1 ? "Prijem za sve" : "Evidentiraj prijem"}</button>
-        </div>
-        <div className="procful-receipt-groups">{groups.map((group) => <div key={group.id}><span>{group.order.reference}{group.supplier_reference && " · " + group.supplier_reference} · {group.items.reduce((sum, item) => sum + remaining(item), 0)} kom.</span>
-          {groups.length > 1 && <button className="button button-light" type="button" disabled={disabled} onClick={() => setReceiptForm({ supplier: group.supplier, groups: [group] })}>Prijem za {group.order.reference}</button>}</div>)}</div>
-      </section>)}
-      {data.receipt_groups.length === 0 && <p className="procful-empty">Nema robe koja čeka prijem.</p>}
-      <h3>Evidencija prijema</h3>
-      <small className="procful-muted">Prikazano {data.receipts.length} od {data.receipt_count} prijema, najnoviji prvi.</small>
-      {data.receipts.map((receipt) => <ReceiptHistoryEntry key={receipt.id + ":" + receipt.version} receipt={receipt}
-        enabled={Boolean(data.settings.receipts_enabled)} disabled={disabled} mutate={mutate} />)}
-      {!data.receipts.length && <p className="procful-empty">Još nema evidentiranih prijema.</p>}
+      {data.receipts.length > 0 && <details className="procful-archive">
+        <summary>Arhiva prijema i UKM ({data.receipt_count})</summary>
+        <small className="procful-muted">Prikazano {data.receipts.length} od {data.receipt_count} prijema, najnoviji prvi.</small>
+        {data.receipts.map((receipt) => <ReceiptHistoryEntry key={receipt.id + ":" + receipt.version} receipt={receipt}
+          enabled={Boolean(data.settings.receipts_enabled)} disabled={disabled} mutate={mutate} />)}
+      </details>}
     </>}
   </div>;
 }

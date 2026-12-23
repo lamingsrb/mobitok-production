@@ -97,7 +97,7 @@ export default function AdminOrderCard({
   const customer = order.customer;
   const payment = paymentInstruction(order);
   const displayAmount = payment.tone === "collect" ? payment.collect : order.payable_total;
-  const shipping = status === "cancelled" ? null : procurementState(procurement);
+  const shipping = status === "cancelled" || order.fulfillment?.packed_at ? null : procurementState(procurement);
   const recipient = addressLines(customer).join(", ");
   function jump() {
     if (next.to === "details") return onToggle();
@@ -240,7 +240,7 @@ export default function AdminOrderCard({
         <aside className="admin-order-side">
           <ShippingDetails order={order} />
           {paymentNote && <div className="admin-order-payment-note">{paymentNote}</div>}
-          {procurement && procurement.length > 0 && (
+          {!order.fulfillment?.packed_at && procurement && procurement.length > 0 && (
             <section className="admin-order-procurement" aria-label="Nabavka po dobavljačima">
               <h4>Nabavka</h4>
               <ul>

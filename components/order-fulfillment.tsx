@@ -57,10 +57,11 @@ type FulfillmentOrder = Omit<PackingSource, "fulfillment"> & {
   customer?: ShippingCustomer;
   fulfillment?: OrderFulfillmentState | null;
   post_express?: { status: string; code?: string | null } | null;
+  supplier_orders?: { status: string }[] | null;
 };
 
 const stageLabel: Record<FulfillmentStage, string> = {
-  awaiting_goods: "Čeka robu",
+  awaiting_goods: "Za pakovanje",
   ready_to_pack: "Za pakovanje",
   packed: "Spakovano",
   fiscalized: "Fiskalizovano",
@@ -83,7 +84,7 @@ const otpLabel: Record<OrderFulfillmentState["otp_state"], string> = {
 
 const shippingFilters = [
   { value: "all", label: "Sve" },
-  { value: "goods", label: "Čeka robu" },
+  { value: "goods", label: "Proveri pre pakovanja" },
   { value: "packing", label: "Za pakovanje" },
   { value: "fiscal", label: "Za fiskalizaciju" },
   { value: "dispatch", label: "Za adresnicu i predaju" },
@@ -99,6 +100,20 @@ function fiscalEvidence(order: FulfillmentOrder) {
     fulfillment.fiscal_document_id === order.calculus_export?.document_id);
 }
 
+function beforePacking(stage?: FulfillmentStage) {
+  return stage === "awaiting_goods" || stage === "ready_to_pack";
+}
+
+function supplierIssue(order: FulfillmentOrder) {
+  return Boolean(order.supplier_orders?.some(group => group.status === "issue"));
+}
+
+export function canPackOrder(order: FulfillmentOrder) {
+  return !order.demo && ["received", "reviewing"].includes(order.status) &&
+    beforePacking(order.fulfillment?.stage) && order.fulfillment?.canPack === true && !order.fulfillment.packed_at &&
+    !supplierIssue(order) && paymentInstruction(order).tone !== "hold";
+}
+
 export function filterShippingOrders<T extends FulfillmentOrder>(orders: readonly T[], filter: ShippingFilter): T[] {
   if (filter === "all") return orders.slice();
   return orders.filter((order) => {
@@ -107,8 +122,8 @@ export function filterShippingOrders<T extends FulfillmentOrder>(orders: readonl
     if (filter === "sent") return stage === "shipped" || stage === "delivered";
     if (filter === "returned") return stage === "returned";
     if (order.status === "completed") return false;
-    if (filter === "goods") return stage === "awaiting_goods";
-    if (filter === "packing") return stage === "ready_to_pack";
+    if (filter === "goods") return beforePacking(stage) && !canPackOrder(order);
+    if (filter === "packing") return canPackOrder(order);
     if (filter === "fiscal") return stage === "packed" && !fiscalEvidence(order);
     return stage === "fiscalized" || stage === "label_created" ||
       (stage === "packed" && fiscalEvidence(order));
@@ -139,19 +154,16 @@ function Milestones({ order, fulfillment }: { order: FulfillmentOrder; fulfillme
   const stage = fulfillment.stage;
   const packed = Boolean(fulfillment.packed_at);
   const terminal = stage === "cancelled" || stage === "returned";
-  const received = packed || ["ready_to_pack", "packed", "fiscalized", "label_created", "shipped", "delivered"].includes(stage);
   const fiscalized = fiscalEvidence(order);
   const labelCreated = Boolean(fulfillment.shipment_number) || stage === "label_created";
   const shipped = Boolean(fulfillment.shipped_at) || stage === "shipped" || stage === "delivered";
   const delivered = Boolean(fulfillment.delivered_at) || stage === "delivered";
   const steps = [
-    { label: "Nabavka", done: received, current: stage === "awaiting_goods" },
-    { label: "Primljeno", done: received, current: stage === "ready_to_pack" },
-    { label: "Spakovano", done: packed, current: stage === "packed" },
-    { label: "Fiskalizovano", done: fiscalized, current: stage === "fiscalized" },
-    { label: "Adresnica", done: labelCreated, current: stage === "label_created" },
-    { label: "Poslato", done: shipped, current: stage === "shipped" },
-    { label: "Isporučeno", done: delivered, current: stage === "delivered" },
+    { label: "Spakovano", done: packed, current: beforePacking(stage) },
+    { label: "Fiskalizovano", done: fiscalized, current: stage === "packed" && !fiscalized },
+    { label: "Adresnica", done: labelCreated, current: packed && fiscalized && !labelCreated && !shipped },
+    { label: "Poslato", done: shipped, current: labelCreated && !shipped },
+    { label: "Isporučeno", done: delivered, current: shipped && !delivered },
   ];
   return (
     <ol className="order-fulfillment-steps" aria-label="Koraci isporuke">
@@ -255,9 +267,7 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
   const preview = allowPreparation && validProvider
     ? prepareDispatch(order, normalizedProvider, validWeight ? enteredWeight : null, savedTracking) : null;
   const dispatch = validWeight ? preview : null;
-  // Web Express prihvata potvrđenu uplatu ili pouzeće. Važeća rezervacija kartice ide ručno.
-  const offerPost = canRecord && fulfillment.stage === "fiscalized" && !fulfillment.shipment_number &&
-    (order.payment_status === "paid" || (order.payment_method === "cod" && order.payment_status === "unpaid"));
+  const offerPost = canRecord && fulfillment.stage === "fiscalized" && !fulfillment.shipment_number;
   const preparing = offerPost && ["queued", "preparing", "submitting"].includes(order.post_express?.status ?? "");
   const editingForm = canRecord && editing;
   const clipboardText = dispatch
@@ -383,8 +393,14 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
   const packedAt = fulfillment.packed_at ? Date.parse(fulfillment.packed_at) : NaN;
   const fiscalOverdue = active && !fiscalized && Number.isFinite(packedAt) && Date.now() - packedAt > 24 * 60 * 60 * 1000;
   const reserved = order.payment_method === "card" && order.payment_status === "authorized";
-  const reservationBlocked = reserved && !fulfillment.shipped_at && paymentInstruction(order).tone === "hold";
-  const showCashier = active && Boolean(fulfillment.packed_at) && !fiscalized && !reservationBlocked;
+  const payment = paymentInstruction(order);
+  const paymentBlocked = !fulfillment.shipped_at && payment.tone === "hold";
+  const reservationBlocked = reserved && paymentBlocked;
+  const issue = !fulfillment.shipped_at && supplierIssue(order);
+  const blocked = paymentBlocked || issue;
+  const packing = active && beforePacking(fulfillment.stage);
+  const canPack = canPackOrder(order);
+  const showCashier = active && Boolean(fulfillment.packed_at) && !fiscalized && !blocked;
   const currentDocument = order.calculus_export?.document_number;
   const observedOtp = otpObservation(order);
   const localOtp = !automation?.packingEnabled && !observedOtp ? localOtpDraft(order) : null;
@@ -396,19 +412,19 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
     !["posted", "manual"].includes(fulfillment.otp_state);
   const shipping = active && ["packed", "fiscalized", "label_created"].includes(fulfillment.stage);
   const waitingForManualLabel = shipping && !fulfillment.shipment_number;
-  const allowShipmentPreparation = shipping && fiscalized && !reservationBlocked && (fulfillment.canShip || fulfillment.canRecordShipment === true);
-  const canEnterShipment = !reservationBlocked && fulfillment.canRecordShipment === true;
+  const allowShipmentPreparation = shipping && fiscalized && !blocked && (fulfillment.canShip || fulfillment.canRecordShipment === true);
+  const canEnterShipment = !blocked && fiscalized && Boolean(fulfillment.packed_at) && fulfillment.canRecordShipment === true;
   const canReturnShipment = fulfillment.stage === "shipped" && fulfillment.canReturnShipment === true;
   const postPending = waitingForManualLabel && ["queued", "preparing", "submitting"].includes(order.post_express?.status ?? "");
   const handover = shipping && fiscalized && !postPending && (
     <div className="order-fulfillment-dispatch">
-      {waitingForManualLabel && !reservationBlocked && <p className="order-fulfillment-note">
+      {waitingForManualLabel && !blocked && <p className="order-fulfillment-note">
         Pripremite adresnicu u Post Express-u ili kod izabranog kurira. Potvrdite tek kad predate paket.
       </p>}
-      {!fulfillment.canShip && !reservationBlocked && (
-        <p className="order-fulfillment-warning">Predaja čeka potvrdu prijema robe, fiskalnog računa i uslova plaćanja.</p>
+      {!fulfillment.canShip && !blocked && (
+        <p className="order-fulfillment-warning">Proverite pakovanje, fiskalni račun i plaćanje pre predaje.</p>
       )}
-      <button type="button" className="button button-dark order-fulfillment-primary" disabled={locked || postSubmitting || !fulfillment.canShip || reservationBlocked}
+      <button type="button" className="button button-dark order-fulfillment-primary" disabled={locked || postSubmitting || !fulfillment.canShip || blocked}
         onClick={() => onStage("shipped")}><Truck size={16} aria-hidden="true" /> Predato kuriru</button>
     </div>
   );
@@ -433,9 +449,13 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
     <section className="order-fulfillment" aria-labelledby={titleId} data-fulfillment-stage={fulfillment.stage}>
       <div className="order-fulfillment-head">
         <h4 id={titleId}><Truck size={17} aria-hidden="true" /> Isporuka</h4>
-        <strong className="order-fulfillment-badge" data-stage={fulfillment.stage}>{stageLabel[fulfillment.stage]}</strong>
+        <strong className="order-fulfillment-badge" data-stage={fulfillment.stage}>
+          {packing && !canPack ? "Za proveru" : stageLabel[fulfillment.stage]}
+        </strong>
       </div>
       <Milestones order={order} fulfillment={fulfillment} />
+      {active && issue && <p className="order-fulfillment-warning" role="status">U Nabavci postoji prijavljen problem. Rešite ga pre pakovanja i slanja.</p>}
+      {active && paymentBlocked && !reserved && <p className="order-fulfillment-warning" role="status">{payment.label}</p>}
       {reserved && (active || fulfillment.stage === "delivered") && (
         <p className={reservationBlocked || fulfillment.shipped_at ? "order-fulfillment-warning" : "order-fulfillment-note"} role="status">
           {fulfillment.shipped_at
@@ -479,12 +499,15 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
       {fulfillment.otp_error && (
         <p className="order-fulfillment-warning" role="status"><CircleAlert size={16} aria-hidden="true" />{fulfillment.otp_error}</p>
       )}
-      {active && fulfillment.stage === "awaiting_goods" && <p className="order-fulfillment-note">Kada sve stavke stignu, evidentirajte prijem u Nabavci.</p>}
-      {active && fulfillment.stage === "ready_to_pack" && (
-        <button type="button" className="button button-dark order-fulfillment-primary"
-          disabled={locked || !fulfillment.canPack || reservationBlocked} onClick={() => onStage("packed")}>
-          <PackageCheck size={16} aria-hidden="true" /> Spakovano
-        </button>
+      {packing && !canPack && !blocked && <p className="order-fulfillment-warning" role="status">Proverite stavke i osvežite porudžbinu pre pakovanja.</p>}
+      {packing && canPack && (
+        <div className="order-fulfillment-pack">
+          <button type="button" className="button button-dark order-fulfillment-primary"
+            disabled={locked} onClick={() => onStage("packed")}>
+            <PackageCheck size={16} aria-hidden="true" /> Spakovano
+          </button>
+          <span className="order-fulfillment-note">Potvrdite kada su sve stavke u paketu.</span>
+        </div>
       )}
       {fulfillment.shipment_number && handover}
       {(allowShipmentPreparation || canEnterShipment) && (
@@ -594,7 +617,7 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
           if (locked || !validReturnNote) return;
           if (await onShipmentReturn(preparedReturnNote)) { setReturnNote(""); setReturnForm(false); }
         }}>
-          <p className="order-fulfillment-note">Potvrdite kada je kurir zaista vratio paket. Naplata, status porudžbine i prijem robe ostaju za posebnu obradu.</p>
+          <p className="order-fulfillment-note">Potvrdite kada je kurir zaista vratio paket. Naplatu, status porudžbine i stanje paketa proverite zasebno.</p>
           <label>Napomena o vraćenom paketu
             <textarea className="field" required minLength={3} maxLength={500} value={returnNote}
               aria-invalid={Boolean(returnNote.trim()) && !validReturnNote} onChange={(event) => setReturnNote(event.target.value)} disabled={locked} placeholder="Potvrđeni datum, razlog ili podatak sa evidencije kurira." />

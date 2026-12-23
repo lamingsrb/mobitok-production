@@ -31,16 +31,16 @@ export async function GET(request: Request) {
     const { data, error } = await getAdminClient()
       .from("orders")
       .select(
-        "id,reference,total,subtotal,discount_percent,currency,status,demo,created_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,order_items(product_id,name,quantity,unit_price,line_total),supplier_orders(status),calculus_order_exports(state),calculus_transfer_queue(state)",
+        "id,reference,total,subtotal,discount_percent,currency,status,demo,created_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,order_items(product_id,name,quantity,unit_price,line_total),supplier_orders(status),order_fulfillments(packed_at),calculus_order_exports(state),calculus_transfer_queue(state)",
       )
       .eq("user_id", user!.id)
       .order("created_at", { ascending: false })
       .limit(50);
     if (error) throw new HttpError(503, "Porudžbine trenutno nisu dostupne.");
     return Response.json(
-      { orders: (data ?? []).map(({ supplier_orders, calculus_order_exports, calculus_transfer_queue, ...order }) => {
+      { orders: (data ?? []).map(({ supplier_orders, order_fulfillments, calculus_order_exports, calculus_transfer_queue, ...order }) => {
         // Internal details stay on the server; mutation repeats these checks under the order lock.
-        return { ...order, can_cancel: orderUnfulfilled({ ...order, supplier_orders }) && orderUnpaidCod(order)
+        return { ...order, can_cancel: orderUnfulfilled({ ...order, supplier_orders, order_fulfillments }) && orderUnpaidCod(order)
           && !cancellationDocumentLocked(calculus_order_exports, calculus_transfer_queue) };
       }) },
       { headers: { "Cache-Control": "no-store" } },
@@ -136,7 +136,7 @@ export async function POST(request: Request) {
     const cancelOrderUrl = !user && !online && !data.demo ? await (async () => {
       try {
         const { data: row } = await getAdminClient(AbortSignal.timeout(2200)).from("orders")
-          .select("reference,cancellation_key,status,payment_method,payment_status,supplier_orders(status),calculus_order_exports(state),calculus_transfer_queue(state)")
+          .select("reference,cancellation_key,status,payment_method,payment_status,supplier_orders(status),order_fulfillments(packed_at),calculus_order_exports(state),calculus_transfer_queue(state)")
           .eq("request_key", body.idempotencyKey).is("user_id", null).maybeSingle();
         if (!row || row.reference !== data.reference || !orderUnfulfilled(row) || !orderUnpaidCod(row)
           || cancellationDocumentLocked(row.calculus_order_exports, row.calculus_transfer_queue)) return;

@@ -1,15 +1,20 @@
 .procful { display: grid; gap: 12px; min-width: 0; }
 .procful h3 { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 18px; }
 .procful > p { margin: 0; color: var(--proc-muted); font-size: 13px; }
-.procful-cutoff, .procful-cutoff > div:last-child, .procful-ordered {
+.procful-cutoff, .procful-cutoff > div:last-child, .procful-packing {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
 }
 .procful-cutoff { background: #f4f8f0; border-radius: 12px; padding: 12px 16px; }
 .procful-cutoff > div:last-child { align-items: flex-end; }
 .procful-cutoff .button { min-height: 45px; padding: 10px 14px; }
 .procful-cutoff .button:disabled { cursor: default; }
-.procful-ordered { margin: 0; padding-block: 8px; }
-.procful-ordered button { min-height: 44px; }
+.procful-packing p { margin: 0; font-size: 13px; color: var(--proc-muted); }
+.procful-packing a { min-height: 44px; }
+.procful-optional, .procful-archive { min-width: 0; border-top: 1px solid var(--proc-line); }
+.procful-optional > summary, .procful-archive > summary {
+  padding-block: 12px; min-height: 44px; font-size: 13px; color: var(--proc-green); cursor: pointer; font-weight: 600;
+}
+.procful-archive > .procful-card { margin-top: 10px; }
 .procful-card { display: grid; gap: 12px; min-width: 0; border: 1px solid var(--proc-line); border-radius: 12px; background: #fff; padding: 16px; }
 .procful-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
 .procful-card-head h4 { margin: 0; font-size: 16px; }
@@ -34,9 +39,6 @@
 .procful-field { display: grid; gap: 5px; font-size: 12px; font-weight: 600; min-width: 0; }
 .procful-line { display: grid; gap: 8px; min-width: 0; border: 1px solid var(--proc-line); background: #f8faf7; border-radius: 10px; padding: 12px; }
 .procful-line legend { padding: 0 4px; font-size: 12px; font-weight: 650; }
-.procful-line code { overflow-wrap: anywhere; }
-.procful-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.procful-editor form { display: grid; gap: 14px; }
 .procful-state { color: var(--proc-green); font-weight: 650; font-size: 12px; padding: 5px 8px; border: 1px solid var(--proc-line); background: #edf5e8; border-radius: 8px; }
 .procful-card > p, .procful-warning, .procful-success { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .procful-warning { color: #963e2c; }
@@ -49,9 +51,6 @@
 .procful-draft h5 { margin: 0; font-size: 14px; }
 .procful-draft strong { font-size: 13px; }
 .procful-draft .button { max-width: 100%; min-height: 44px; white-space: normal; }
-.procful-receipt-groups { display: grid; gap: 8px; }
-.procful-receipt-groups > div { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.procful-receipt-groups > div > span { font-size: 13px; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .procful-cutoff { padding: 12px; }
   .procful-cutoff > div:last-child { flex: 1; min-width: 0; }
@@ -60,7 +59,7 @@
   .procful-cutoff input { max-width: 100%; }
   .procful-card { padding: 12px; gap: 10px; }
   .procful-card-head { align-items: flex-start; }
-  .procful-grid, .procful-lines, .procful-order-form { grid-template-columns: minmax(0, 1fr); }
+  .procful-grid, .procful-order-form { grid-template-columns: minmax(0, 1fr); }
   .procful-card .button { min-height: 44px; max-width: 100%; white-space: normal; }
   .procful-table { max-width: 100%; }
   .procful-table table, .procful-table tbody { display: block; }

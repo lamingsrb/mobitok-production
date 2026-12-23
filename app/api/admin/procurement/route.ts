@@ -26,7 +26,7 @@ export async function GET(request: Request) {
       for (const group of overview.orders) {
         const row = rows.get(group.order_id);
         if (row) Object.assign(group.order, {
-          fulfillment: { cardDispatchUntil: row.cardDispatchUntil, shipped_at: row.shipped_at },
+          fulfillment: { packed_at: row.packed_at, cardDispatchUntil: row.cardDispatchUntil, shipped_at: row.shipped_at },
         });
       }
     }

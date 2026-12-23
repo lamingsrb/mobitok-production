@@ -39,7 +39,7 @@ export type PrintOrder = {
   customer?: ShippingCustomer;
   payment_method?: string | null;
   payment_status?: string | null;
-  fulfillment?: { cardDispatchUntil?: string | null; shipped_at?: string | null } | null;
+  fulfillment?: { cardDispatchUntil?: string | null; shipped_at?: string | null; packed_at?: string | null } | null;
   subtotal?: number | null;
   discount_percent?: number | null;
   total: number;

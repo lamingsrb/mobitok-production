@@ -56,14 +56,13 @@ type ProcurementStatus =
   | "received"
   | "issue"
   | "cancelled";
-// Feedback 10.12.2026: četiri koraka jednim klikom, pored svake nabavke.
-type ProcurementStage = "reviewed" | "ordered" | "sent" | "received";
-const stageOrder: ProcurementStage[] = ["reviewed", "ordered", "sent", "received"];
+// Dobavljački statusi su opcioni. Postojeće prijeme prikazujemo samo u evidenciji.
+type ProcurementStage = "reviewed" | "ordered" | "sent";
+const stageOrder: ProcurementStage[] = ["reviewed", "ordered", "sent"];
 const stageLabels: Record<ProcurementStage, string> = {
   reviewed: "Pregledano",
   ordered: "Poručeno",
   sent: "Poslato",
-  received: "Primljeno",
 };
 type ProcurementItem = {
   id: string;
@@ -104,7 +103,7 @@ type ProcurementGroup = {
     created_at: string;
     payment_method?: string | null;
     payment_status?: string | null;
-    fulfillment?: PrintOrder["fulfillment"];
+    fulfillment?: (NonNullable<PrintOrder["fulfillment"]> & { packed_at?: string | null }) | null;
     subtotal?: number | null;
     discount_percent?: number | null;
     delivery_fee_snapshot?: number | null;
@@ -114,7 +113,7 @@ type ProcurementGroup = {
   nextAction: string;
   warnings: string[];
   allowedTransitions: ProcurementStatus[];
-  stage?: ProcurementStage | null;
+  stage?: ProcurementStage | "received" | null;
   quickStages?: ProcurementStage[];
 };
 type SupplierOverview = {
@@ -320,16 +319,28 @@ function exportGroup(group: ProcurementGroup) {
     rows,
   );
 }
-function Status({ status, reviewed = false }: { status: ProcurementStatus; reviewed?: boolean }) {
-  const isReviewed = status === "pending" && reviewed;
+function archiveLabel(group: ProcurementGroup) {
+  if (group.order.status === "cancelled") return "Otkazano";
+  if (group.order.status === "completed") return "Završeno";
+  return group.order.fulfillment?.packed_at ? "Spakovano" : "";
+}
+function isActive(group: ProcurementGroup) {
+  return !archiveLabel(group) && !["received", "cancelled"].includes(group.status);
+}
+function Status({ group }: { group: ProcurementGroup }) {
+  const { status } = group;
+  const archive = archiveLabel(group);
+  const isReviewed = status === "pending" && group.stage === "reviewed";
+  const style = archive ? (group.order.status === "cancelled" ? "cancelled" : "received") : isReviewed ? "reviewed" : status;
   return (
-    <span className={`proc-status is-${isReviewed ? "reviewed" : status}`}>
+    <span className={"proc-status is-" + style}>
       <span />
-      {isReviewed ? stageLabels.reviewed : statuses[status] ?? status}
+      {archive || (isReviewed ? stageLabels.reviewed : statuses[status] ?? status)}
     </span>
   );
 }
 function stageIndex(group: ProcurementGroup) {
+  if (group.stage === "received") return stageOrder.length;
   return group.stage ? stageOrder.indexOf(group.stage) : -1;
 }
 function StageButtons({
@@ -343,6 +354,7 @@ function StageButtons({
   onStage: (group: ProcurementGroup, stage: ProcurementStage) => void;
   size?: "row" | "detail";
 }) {
+  if (!isActive(group)) return null;
   const current = stageIndex(group);
   const allowed = group.quickStages ?? [];
   const realReceiptRecorded = !group.demo && group.items.some((item) => item.received_quantity > 0);
@@ -355,13 +367,8 @@ function StageButtons({
       {stageOrder.map((stage, index) => {
         const done = index <= current;
         const active = index === current;
-        const receiptEntry = stage === "received" && !group.demo;
-        const canReceive = !["completed", "cancelled"].includes(group.order.status) &&
-          ["ordered", "confirmed", "partially_received"].includes(group.status) &&
-          group.items.some((item) => item.received_quantity < item.quantity) &&
-          !group.warnings.some((warning) => warning.startsWith("Plaćanje"));
         const issueRecovery = group.status === "issue" && !group.demo;
-        const available = !issueRecovery && (receiptEntry ? canReceive : !realReceiptRecorded && allowed.includes(stage));
+        const available = !issueRecovery && !realReceiptRecorded && allowed.includes(stage);
         return (
           <button
             key={stage}
@@ -371,10 +378,9 @@ function StageButtons({
             disabled={busy || !available}
             title={
               available
-                ? receiptEntry ? "Otvori evidenciju prijema robe" : undefined
+                ? undefined
                 : issueRecovery ? "Najpre označite da je problem rešen."
-                : !receiptEntry && realReceiptRecorded ? "Prijem je evidentiran. Raniji koraci su zaključani."
-                : receiptEntry && group.status === "received" ? "Sva roba je evidentirana kao primljena."
+                : realReceiptRecorded ? "Prijem je evidentiran. Raniji koraci su zaključani."
                 : stage !== "reviewed" && group.warnings.some((warning) => warning.startsWith("Plaćanje"))
                   ? "Najpre sačekajte potvrdu plaćanja."
                   : "Ovaj korak trenutno nije dostupan."
@@ -396,19 +402,9 @@ export default function ProcurementPanel({ api }: { api: Api }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [messageWarning, setMessageWarning] = useState(false);
-  const [view, setView] = useState<"queue" | "suppliers" | "purchase" | "receipts">("queue");
-  const [receiptFocusIds, setReceiptFocusIds] = useState<string[]>([]);
+  const [view, setView] = useState<"queue" | "suppliers" | "purchase">("queue");
   const [fulfillmentRefresh, setFulfillmentRefresh] = useState(0);
   const [fulfillmentSaving, setFulfillmentSaving] = useState(false);
-  const clearReceiptFocus = useCallback(() => setReceiptFocusIds([]), []);
-  function openReceipts(ids: string[]) {
-    setSelectedId(null);
-    setMobileDetail(false);
-    setMessage("");
-    setError("");
-    setReceiptFocusIds(ids);
-    setView("receipts");
-  }
   const fulfillmentChanged = useCallback(() => {
     setOffset(0);
     setSelectedId(null);
@@ -429,7 +425,7 @@ export default function ProcurementPanel({ api }: { api: Api }) {
 
   const load = useCallback(async () => {
     const current = ++requestId.current;
-    if (view === "purchase" || view === "receipts") {
+    if (view === "purchase") {
       setBusy(false);
       setError("");
       return;
@@ -480,9 +476,9 @@ export default function ProcurementPanel({ api }: { api: Api }) {
     return modeOrders.filter((group) => {
       const matchesStatus =
         filter === "all" ||
-        (filter === "active"
-          ? !["received", "cancelled"].includes(group.status)
-          : group.status === filter);
+        (filter === "active" ? isActive(group)
+          : filter === "archive" ? Boolean(archiveLabel(group))
+          : group.status === filter && (!archiveLabel(group) || filter === "cancelled"));
       const matchesSupplier = supplier === "all" || group.supplier === supplier;
       const haystack = [
         group.order.reference,
@@ -504,15 +500,9 @@ export default function ProcurementPanel({ api }: { api: Api }) {
   const realCount = data?.orders.filter((group) => !group.demo).length ?? 0;
   const demoCount = data?.orders.filter((group) => group.demo).length ?? 0;
 
-  // Jedan klik menja korak. Povratak na raniji korak (ispravka greške) traži potvrdu
-  // jer briše datum poručivanja ili prijema.
   async function setStage(group: ProcurementGroup, stage: ProcurementStage) {
-    if (saving || group.stage === stage) return;
-    if (!group.demo && stage !== "received" && group.items.some((item) => item.received_quantity > 0)) return;
-    if (stage === "received" && !group.demo) {
-      openReceipts([group.id]);
-      return;
-    }
+    if (saving || group.stage === stage || !isActive(group)) return;
+    if (!group.demo && group.items.some((item) => item.received_quantity > 0)) return;
     const label = stageLabels[stage];
     if (
       stageOrder.indexOf(stage) < stageIndex(group) &&
@@ -560,7 +550,7 @@ export default function ProcurementPanel({ api }: { api: Api }) {
         method: "PATCH",
         body: JSON.stringify({ action: "resolve_issue", id: group.id, version: group.version }),
       });
-      setMessage("Problem je rešen. Evidentirane količine prijema su sačuvane.");
+      setMessage("Problem je rešen. Ranija evidencija je sačuvana.");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Problem nije označen kao rešen. Osvežite podatke i pokušajte ponovo.");
@@ -711,16 +701,17 @@ export default function ProcurementPanel({ api }: { api: Api }) {
         });
     });
   }
+  const active = modeOrders.filter(isActive);
   const metrics = [
     {
       label: "Čeka nabavku",
-      value: modeOrders.filter((group) => group.status === "pending").length,
+      value: active.filter((group) => group.status === "pending").length,
       icon: ClipboardList,
       kind: "pending",
     },
     {
       label: "Kod dobavljača",
-      value: modeOrders.filter((group) =>
+      value: active.filter((group) =>
         ["ordered", "confirmed", "partially_received"].includes(group.status),
       ).length,
       icon: Truck,
@@ -728,20 +719,15 @@ export default function ProcurementPanel({ api }: { api: Api }) {
     },
     {
       label: "Za proveru",
-      value: modeOrders.filter(
-        (group) =>
-          group.status === "issue" ||
-          (group.warnings.length > 0 &&
-            !["received", "cancelled"].includes(group.status)),
-      ).length,
+      value: active.filter((group) => group.status === "issue" || group.warnings.length > 0).length,
       icon: TriangleAlert,
       kind: "issue",
     },
     {
-      label: "Primljeno",
-      value: modeOrders.filter((group) => group.status === "received").length,
+      label: "Arhivirano",
+      value: modeOrders.filter((group) => archiveLabel(group)).length,
       icon: CheckCircle2,
-      kind: "received",
+      kind: "archive",
     },
   ];
 
@@ -779,10 +765,6 @@ export default function ProcurementPanel({ api }: { api: Api }) {
             onClick={() => setView("purchase")}>
             <Copy size={17} /> Za poručivanje
           </button>
-          <button type="button" aria-pressed={view === "receipts"} disabled={fulfillmentSaving}
-            onClick={() => openReceipts([])}>
-            <Package size={17} /> Prijem robe
-          </button>
           <button
             type="button"
             aria-pressed={view === "suppliers"}
@@ -798,7 +780,7 @@ export default function ProcurementPanel({ api }: { api: Api }) {
           className="proc-icon-button"
           disabled={busy || fulfillmentSaving}
           onClick={() => {
-            if (view === "purchase" || view === "receipts") setFulfillmentRefresh((value) => value + 1);
+            if (view === "purchase") setFulfillmentRefresh((value) => value + 1);
             else void load();
           }}
           aria-label="Osveži pregled nabavke"
@@ -824,9 +806,8 @@ export default function ProcurementPanel({ api }: { api: Api }) {
           <p>{message}</p>
         </div>
       )}
-      {view === "purchase" || view === "receipts" ? (
-        <ProcurementFulfillment api={api} view={view} refreshVersion={fulfillmentRefresh}
-          focusGroupIds={receiptFocusIds} onFocusHandled={clearReceiptFocus} onOpenReceipts={openReceipts}
+      {view === "purchase" ? (
+        <ProcurementFulfillment api={api} refreshVersion={fulfillmentRefresh}
           onChanged={fulfillmentChanged} onBusyChange={setFulfillmentSaving} />
       ) : (busy && !data) || (view === "suppliers" && (busy || !supplierStatsReady) && !error) ? (
         <div className="proc-empty" role="status">
@@ -921,7 +902,11 @@ export default function ProcurementPanel({ api }: { api: Api }) {
               >
                 <option value="active">Aktivne nabavke</option>
                 <option value="all">Svi statusi</option>
-                {Object.entries(statuses).map(([key, label]) => (
+                <option value="archive">Arhivirano</option>
+                {Object.entries(statuses).filter(([key]) =>
+                  key === filter || !["received", "partially_received"].includes(key) ||
+                  modeOrders.some((group) => group.status === key && !archiveLabel(group)),
+                ).map(([key, label]) => (
                   <option key={key} value={key}>
                     {label}
                   </option>
@@ -933,8 +918,7 @@ export default function ProcurementPanel({ api }: { api: Api }) {
             <div className="proc-banner">
               <Info size={18} />
               <p>
-                Aktivne nabavke su prve u redu. Brojevi, pretraga i filteri
-                odnose se na ovu stranu; dugmad za ostale strane su ispod liste.
+                Brojevi, pretraga i filteri važe za ovu stranu. Ostale strane su ispod liste.
               </p>
             </div>
           )}
@@ -1008,10 +992,10 @@ export default function ProcurementPanel({ api }: { api: Api }) {
                             </span>
                           </div>
                         </div>
-                        <Status status={group.status} reviewed={group.stage === "reviewed"} />
+                        <Status group={group} />
                         <div className="proc-queue-foot">
                           <span>{dateTime(group.created_at)}</span>
-                          {group.warnings.length > 0 ? (
+                          {isActive(group) && group.warnings.length > 0 ? (
                             <span className="proc-queue-warning">
                               <TriangleAlert size={13} /> Proveriti
                             </span>
@@ -1177,7 +1161,8 @@ function GroupDetail({
 }) {
   const [manualCopy, setManualCopy] = useState(false);
   const costs = costTotals(group);
-  const closed = ["completed", "cancelled"].includes(group.order.status);
+  const closed = Boolean(archiveLabel(group));
+  const showReceived = group.items.some((item) => item.received_quantity > 0);
   const canIssue = group.allowedTransitions.includes("issue");
   const canCancel = group.allowedTransitions.includes("cancelled");
   const history = [
@@ -1191,7 +1176,7 @@ function GroupDetail({
       onMessage(
         group.demo
           ? "Kopirana je lista TEST porudžbine. Ne šaljite je dobavljaču."
-          : "Lista je kopirana. Pošaljite je dobavljaču kroz dogovoreni kanal, pa kliknite Poručeno.",
+          : "Lista je kopirana. Proverite da li ste već poručili robu kod dobavljača.",
       );
     } catch {
       setManualCopy(true);
@@ -1205,7 +1190,7 @@ function GroupDetail({
         </span>
         <div>
           <h3>{group.order.reference}</h3>
-          <Status status={group.status} reviewed={group.stage === "reviewed"} />
+          <Status group={group} />
         </div>
         <p>
           {group.supplier_label}
@@ -1219,10 +1204,9 @@ function GroupDetail({
           )}
         </p>
       </div>
-      {/* Feedback 10.12.2026: umesto skale napretka, „Sledećeg koraka“ i forme sa
-          obaveznom referencom, četiri koraka se menjaju jednim klikom. */}
-      {!closed && (
+      {isActive(group) && (
         <div className="proc-stage-detail">
+          <small>Praćenje kod dobavljača (opciono)</small>
           <StageButtons group={group} busy={busy} onStage={onStage} size="detail" />
           {group.status === "issue" && !group.demo && (
             <button className="button button-light" type="button" disabled={busy} onClick={onResolve}>
@@ -1234,10 +1218,10 @@ function GroupDetail({
               <LoaderCircle size={15} className="account-spin" /> Čuvanje…
             </span>
           )}
-          {history.length > 0 && <small>{history.join(" · ")}</small>}
         </div>
       )}
-      {/* Feedback 11.12.2026: kome i gde ide paket i koliko se naplaćuje, bez odlaska u Porudžbine. */}
+      {history.length > 0 && <p className="proc-help">{history.join(" · ")}</p>}
+      {!group.demo && isActive(group) && <p className="proc-help">Kada pripremite paket, otvorite porudžbinu i izaberite „Spakovano“.</p>}
       <ShippingDetails order={shipping} title="Kupac i adresa za slanje" />
       <div className="proc-customer-order">
         <div className="proc-customer-actions">
@@ -1263,7 +1247,7 @@ function GroupDetail({
           dobavljaču.
         </div>
       )}
-      {group.warnings.length > 0 && (
+      {!closed && group.warnings.length > 0 && (
         <div className="proc-warnings">
           <strong>
             <TriangleAlert size={16} /> Proverite pre nastavka
@@ -1285,7 +1269,7 @@ function GroupDetail({
             <tr>
               <th scope="col">Artikal / šifra dobavljača</th>
               <th scope="col">Kom.</th>
-              <th scope="col">Primljeno</th>
+              {showReceived && <th scope="col">Primljeno</th>}
               <th scope="col">Nabavna / kom.</th>
               <th scope="col">Kupac plaća / kom.</th>
             </tr>
@@ -1299,9 +1283,9 @@ function GroupDetail({
                   {item.stock_confirmation_required && <small>Proverite dostupnost pre slanja</small>}
                 </td>
                 <td>{item.quantity}</td>
-                <td className="proc-received-cell">
+                {showReceived && <td className="proc-received-cell">
                   <strong>{item.received_quantity}</strong>
-                </td>
+                </td>}
                 <td>
                   {money(item.supplier_unit_cost, item.supplier_cost_currency)}
                   <small>
@@ -1330,10 +1314,10 @@ function GroupDetail({
               {item.stock_confirmation_required && <small>Proverite dostupnost pre slanja</small>}
             </div>
             <span>{item.quantity} kom.</span>
-            <p className="proc-received-line">
+            {showReceived && <p className="proc-received-line">
               <span>Primljeno od {item.quantity} kom.</span>
               <b>{item.received_quantity}</b>
-            </p>
+            </p>}
             <p>
               Nabavna / kom.{" "}
               <b>
@@ -1369,14 +1353,16 @@ function GroupDetail({
         potvrdite sa dobavljačem.
       </p>
       <div className="proc-handoff-actions">
-        <button
-          className="button button-dark"
-          type="button"
-          onClick={() => void copyList()}
-        >
-          <Copy size={16} />
-          Kopiraj {group.demo ? "test " : ""}listu
-        </button>
+        {isActive(group) && (
+          <button
+            className="button button-dark"
+            type="button"
+            onClick={() => void copyList()}
+          >
+            <Copy size={16} />
+            Kopiraj {group.demo ? "test " : ""}listu
+          </button>
+        )}
         <button
           className="button"
           type="button"
@@ -1386,7 +1372,7 @@ function GroupDetail({
           Preuzmi CSV
         </button>
       </div>
-      {manualCopy && (
+      {isActive(group) && manualCopy && (
         <label className="proc-copy-fallback">
           Kopirajte listu ručno
           <textarea
@@ -1410,7 +1396,7 @@ function GroupDetail({
       )}
       {closed ? (
         <div className="proc-closed-note">
-          <strong>Porudžbina je zatvorena</strong>
+          <strong>{archiveLabel(group)} · Nabavka je arhivirana</strong>
           <p>Sačuvani podaci služe za pregled istorije.</p>
         </div>
       ) : (
