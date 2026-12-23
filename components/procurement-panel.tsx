@@ -402,7 +402,15 @@ export default function ProcurementPanel({ api }: { api: Api }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [messageWarning, setMessageWarning] = useState(false);
-  const [view, setView] = useState<"queue" | "suppliers" | "purchase">("queue");
+  const [view, setView] = useState<"queue" | "suppliers" | "purchase">(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("prikaz") === "porucivanje"
+      ? "purchase" : "queue");
+  const purchaseStart = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = purchaseStart.current;
+    if (el && new URLSearchParams(window.location.search).get("prikaz") === "porucivanje")
+      el.scrollIntoView({ block: "start" });
+  }, []);
   const [fulfillmentRefresh, setFulfillmentRefresh] = useState(0);
   const [fulfillmentSaving, setFulfillmentSaving] = useState(false);
   const fulfillmentChanged = useCallback(() => {
@@ -732,7 +740,7 @@ export default function ProcurementPanel({ api }: { api: Api }) {
   ];
 
   return (
-    <div className="procurement-panel">
+    <div className="procurement-panel" ref={purchaseStart}>
       <h2 className="proc-title">Nabavka</h2>
       {demoCount > 0 && orderMode === "demo" && view === "queue" && (
         <div className="proc-banner is-demo">

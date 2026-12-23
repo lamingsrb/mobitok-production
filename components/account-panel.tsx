@@ -46,6 +46,7 @@ import { ispravnaTabelaMarze, prikazIznosa, type MarginTier } from "@/lib/pricin
 import { useStore } from "./store-context";
 import { AccountOrderCancel } from "./customer-order-cancel";
 import ProcurementPanel from "./procurement-panel";
+import { SupplyOverview } from "./procurement-fulfillment";
 import CatalogAdminPanel, { ApiFailure } from "./catalog-admin-panel";
 import CatalogUpdatesPanel from "./catalog-updates-panel";
 import MarginTiersEditor from "./margin-tiers-editor";
@@ -354,6 +355,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const invoice = invoiceKey(orderQuery);
   if (invoice) orderParams.set("invoice", invoice);
   const adminDataUrl = orderParams.size ? "/api/admin?" + orderParams.toString() : "/api/admin";
+  const [supplySelection, setSupplySelection] = useState<string[] | null>(null);
   const [batchMessage, setBatchMessage] = useState("");
   const focusedOrder = useRef("");
   const [deliveryRevision, setDeliveryRevision] = useState(0);
@@ -462,6 +464,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
         setOrderPage(0);
         setOrderQuery("");
         setOrderPeriod({ from: "", to: "" });
+        setSupplySelection(null);
         setBatchMessage("");
         setOpenOrders({});
         setBusiness(null);
@@ -2265,7 +2268,9 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                   )}
                   {adminTab === "orders" && (
                   <div className="panel account-admin-section orders-space">
-                    <OrderWorkspace list={orderList} count={admin.counts.filteredOrders ?? admin.counts.orders} page={orderPage}
+                    {supplySelection && <SupplyOverview api={api} onClose={() => setSupplySelection(null)}
+                      selection={supplySelection} orders={visibleAdminOrders} />}
+                    <OrderWorkspace onSupply={() => setSupplySelection(orderList.selected.map(o => o.id))} list={orderList} count={admin.counts.filteredOrders ?? admin.counts.orders} page={orderPage}
                       onPeriod={period => { orderList.clear(); setOrderPage(0); setOrderPeriod(period); }}
                       onPage={n => { orderList.clear(); setOrderPage(n); setOpenOrders({}); }}
                       extraCount={[calculusFilter, shippingFilter, fiscalMail.filter].filter(f => f !== "all").length}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ChevronDown, Filter, RefreshCw, Search, Truck, X } from "lucide-react";
+import { ChevronDown, ClipboardList, Filter, RefreshCw, Search, Truck, X } from "lucide-react";
 import { belgradeDay } from "@/lib/post-express";
 import type { Order } from "./account-panel";
 import { canPackOrder, postExpressPending } from "./order-fulfillment";
@@ -125,7 +125,7 @@ export function useOrderList(orders: Order[], linked: string, period: Period, qu
 }
 
 export default function OrderWorkspace({ list, advanced, extraCount, onReset, busy, refreshing,
-  onRefresh, onStage, print, count, page, onPage, onPeriod }: {
+  onRefresh, onStage, onSupply, print, count, page, onPage, onPeriod }: {
   onPeriod: (period: Period) => void;
   list: ReturnType<typeof useOrderList>;
   advanced: ReactNode;
@@ -134,6 +134,7 @@ export default function OrderWorkspace({ list, advanced, extraCount, onReset, bu
   busy: boolean;
   refreshing: boolean;
   onRefresh: () => void;
+  onSupply: () => void;
   onStage: (stage: BatchStage, orders: Order[]) => void;
   print: ReactNode;
   count: number;
@@ -156,6 +157,9 @@ export default function OrderWorkspace({ list, advanced, extraCount, onReset, bu
     <div className="orders-tools">
       <div className="orders-heading">
         <h2>Porudžbine</h2>
+        <button type="button" className="orders-supply" disabled={busy || refreshing} onClick={onSupply}>
+          <ClipboardList size={16} aria-hidden="true" /> Nabavka po dobavljačima
+        </button>
         {ready.length > 1 && ready.length <= 50 &&
           <button type="button" className="orders-handoff-all" disabled={busy || refreshing}
             onClick={() => onStage("shipped", ready)}>

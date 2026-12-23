@@ -140,7 +140,12 @@
   min-height: 40px;
 }
 .account-panel .orders-space .admin-order-toolbar.has-handoff button { width: 100%; }
+@container orders (max-width: 710px) {
+  .account-panel .orders-space .orders-heading .orders-supply { order: 1; flex: 1 0 45%; min-height: 44px; }
+  .account-panel .orders-space .orders-heading .orders-handoff-all { order: 2; flex: 1 0 45%; min-height: 44px; }
+}
 @container orders (max-width: 510px) {
+  .account-panel .orders-space .orders-heading .orders-supply { flex-basis: 100%; }
   .account-panel .orders-space .orders-heading .orders-handoff-all {
     order: 1;
     flex-basis: 100%;
