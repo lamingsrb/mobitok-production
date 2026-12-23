@@ -366,7 +366,25 @@ export function useFiscalMail(
     return <FiscalMailPanel key={JSON.stringify([order.id, email, candidate?.document_id, candidate?.fiscal_number, status, !!connection?.enabled, direct])}
       order={order} record={order.fiscal_mail} status={status} candidate={candidate} watching={!!connection?.enabled}
       direct={direct} received={receiptFor(order)} supportsFolders={supportsFolders && (!fiscalInboxEnabled || inbox?.mode === "off")}
-      locked={locked} rejected={rejection[order.id]} onSubmit={async file => {
+      locked={locked} rejected={rejection[order.id]} onVerify={async file => {
+        const task = run.current;
+        if (!task || !current(task) || !candidate || !email || connection?.enabled) return "Proverite porudžbinu.";
+        const pdfBase64 = await readPdf(file).catch(() => null);
+        if (!pdfBase64) return invalidFile;
+        if (!current(task) || task.life.signal.aborted) return "Provera je prekinuta.";
+        try {
+          const result = await api<{ verified: boolean; sent: boolean }>(path + "/verify", {
+            method: "POST", signal: task.life.signal,
+            body: JSON.stringify({ orderId: order.id, documentId: candidate.document_id,
+              fiscalNumber: candidate.fiscal_number, pdfBase64 }),
+          }, 65_000);
+          if (!current(task) || !result.verified || result.sent !== false) return "Provera nije potvrđena.";
+          setRejection(previous => ({ ...previous, [order.id]: "" }));
+          return "";
+        } catch (err) {
+          return err instanceof Error ? err.message : "Provera nije uspela. Račun nije poslat.";
+        }
+      }} onSubmit={async file => {
         const task = run.current;
         if (!task || !current(task) || !candidate || !email || connection?.enabled) return "Proverite porudžbinu.";
         return submit(task, candidate, file, task.life.signal, email);
@@ -375,12 +393,14 @@ export function useFiscalMail(
   return { control, panel, matches, stop, filter, resetFilter: () => setFilter("all") };
 }
 
-function FiscalMailPanel({ order, record, status, candidate, watching, supportsFolders, direct, received, locked, rejected, onSubmit }: {
+function FiscalMailPanel({ order, record, status, candidate, watching, supportsFolders, direct, received, locked, rejected, onVerify, onSubmit }: {
+  onVerify: (file: File) => Promise<string>;
   order: Order; record: FiscalMailRecord; status: DisplayStatus; candidate: Candidate | null;
   direct: boolean; received?: string;
   watching: boolean; supportsFolders: boolean; locked: boolean; rejected?: string; onSubmit: (file: File) => Promise<string>;
 }) {
   const [file, setFile] = useState<File | null>(null);
+  const [verification, setVerification] = useState<"new" | "checking" | "ok" | "error">("new");
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
   const inputId = useId();
@@ -424,13 +444,14 @@ function FiscalMailPanel({ order, record, status, candidate, watching, supportsF
       {history.length > 0 && <ol aria-label="Tok slanja">{history.map(([label, value]) =>
         <li key={label}><strong>{label}</strong><time dateTime={value}>{orderDateTime(value)}</time></li>)}</ol>}
       {status === "pending" && candidate && <>
-        {rejected && <p className="fmail-warning" role="alert">{rejected}</p>}
+        {!file && rejected && <p className="fmail-warning" role="alert">{rejected}</p>}
         {!direct && <small>{supportsFolders ? "Očekivano ime za automatsko slanje" : "Predloženo ime datoteke"} · <strong>{candidate.fiscal_number}.pdf</strong></small>}
         {!watching && <div className="fmail-manual">
           <input id={inputId} type="file" accept="application/pdf,.pdf" disabled={working || locked}
             onChange={event => {
               const selected = event.currentTarget.files?.[0];
               event.currentTarget.value = "";
+              setVerification("new");
               setError(selected && badFile(selected) ? invalidFile : "");
               setFile(selected && !badFile(selected) ? selected : null);
             }} />
@@ -440,15 +461,31 @@ function FiscalMailPanel({ order, record, status, candidate, watching, supportsF
             <p>Preuzmite originalni PDF iz kase ili mejla. Provera čita sam fajl, čak i kad je umanjen prikaz mutan.</p>
             <p>Ako provera ne uspe, u kasi ponovo sačuvajte isti račun u izvornoj veličini. Proverite da li je ceo QR kod na jednoj strani, sa belom ivicom. Slika ekrana nije dovoljna.</p>
           </details>
-          {error && error !== rejected && <p role="alert" className="fmail-warning">{error}</p>}
+          {error && (file || error !== rejected) && <p role="alert" className="fmail-warning">{error}</p>}
           {file && <>
             <p>Prilog <strong>{file.name}</strong> · {Math.ceil(file.size / 1024)} KB</p>
-            <p>Potvrdite slanje ovog računa na <strong>{order.customer?.email}</strong> za porudžbinu <strong>{order.reference}</strong>.</p>
-            <button type="button" className="button button-dark" disabled={working || locked} onClick={async () => {
+            <button type="button" className="button button-light" disabled={working || locked} onClick={async () => {
               if (working || locked) return;
               setWorking(true);
+              setError("");
+              setVerification("checking");
+              try {
+                const issue = await onVerify(file);
+                setError(issue);
+                setVerification(issue ? "error" : "ok");
+              } finally { setWorking(false); }
+            }}>
+              <FileText size={15} aria-hidden="true" />
+              {verification === "checking" ? "Proveravam račun…" : "Proveri PDF bez slanja"}
+            </button>
+            {verification === "ok" && <p role="status">QR kod, iznos i broj računa odgovaraju porudžbini. Mejl nije poslat.</p>}
+            <p>Potvrdite slanje ovog računa na <strong>{order.customer?.email}</strong> za porudžbinu <strong>{order.reference}</strong>.</p>
+            <button type="button" className="button button-dark" disabled={working || locked || verification === "error"} onClick={async () => {
+              if (working || locked || verification === "error") return;
+              setWorking(true);
+              setVerification("new");
               try { setError(await onSubmit(file)); } finally { setWorking(false); }
-            }}><Send size={15} aria-hidden="true" /> {working ? "Provera PDF-a…" : "Potvrdi i pošalji račun"}</button>
+            }}><Send size={15} aria-hidden="true" /> {working && verification !== "checking" ? "Provera PDF-a…" : "Potvrdi i pošalji račun"}</button>
             <button type="button" className="button button-light" disabled={working} onClick={() => { setFile(null); setError(""); }}>
               <X size={15} aria-hidden="true" /> Odustani
             </button>

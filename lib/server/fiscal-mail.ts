@@ -94,10 +94,7 @@ function outcome(result: IshodMejla): Result["status"] {
     ? "failed" : "unknown";
 }
 
-export async function sendFiscalMail(
-  actorId: string, input: SendInput, testValidator?: ValidatePdf,
-  inbox?: { generation: string; lease: string },
-): Promise<Result> {
+async function verifiedFiscalAttachment(actorId: string, input: SendInput, testValidator?: ValidatePdf) {
   if (testValidator && process.env.NODE_ENV !== "test") throw unavailable();
   const parsed = sendInput.safeParse(input);
   if (!parsed.success) throw new HttpError(400, "Proverite podatke računa i PDF do 2 MB.");
@@ -114,6 +111,21 @@ export async function sendFiscalMail(
   const validate = testValidator ?? (await import("./fiscal-pdf")).validateFiscalPdf;
   await validate(pdf, { fiscalNumber, amount });
   await checkInvoice(expected, method);
+  return { orderId, documentId, fiscalNumber, expected, email, amount, pdf, pdfBase64 };
+}
+
+// A separate endpoint stops here. It cannot acquire a send ticket or invoke the mail provider.
+export async function verifyFiscalAttachment(actorId: string, input: SendInput, testValidator?: ValidatePdf) {
+  await verifiedFiscalAttachment(actorId, input, testValidator);
+  return { verified: true, sent: false } as const;
+}
+
+export async function sendFiscalMail(
+  actorId: string, input: SendInput, testValidator?: ValidatePdf,
+  inbox?: { generation: string; lease: string },
+): Promise<Result> {
+  const { orderId, documentId, fiscalNumber, expected, email, amount, pdf, pdfBase64 } =
+    await verifiedFiscalAttachment(actorId, input, testValidator);
   const message = {
     to: email, subject: "Fiskalni račun za porudžbinu " + expected.reference,
     text: "Zdravo,\n\nu prilogu je fiskalni račun za porudžbinu " + expected.reference + ".\n\nMOBITOK",

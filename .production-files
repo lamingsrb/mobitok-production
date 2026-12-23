@@ -7,6 +7,7 @@ app/api/admin/catalog/route.ts
 app/api/admin/complaints/route.ts
 app/api/admin/fiscal-inbox/route.ts
 app/api/admin/fiscal-mail/route.ts
+app/api/admin/fiscal-mail/verify/route.ts
 app/api/admin/fulfillment/route.ts
 app/api/admin/payments/reconcile/route.ts
 app/api/admin/payments/route.ts

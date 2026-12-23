@@ -3,6 +3,14 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // The fiscal reader runs locally, including inside deployed serverless functions.
+  outputFileTracingIncludes: {
+    "/api/admin/fiscal-mail": ["./node_modules/zxing-wasm/dist/reader/zxing_reader.wasm"],
+    "/api/admin/fiscal-mail/verify": ["./node_modules/zxing-wasm/dist/reader/zxing_reader.wasm"],
+    "/api/admin/fiscal-inbox": ["./node_modules/zxing-wasm/dist/reader/zxing_reader.wasm"],
+    "/api/fiscal-inbox": ["./node_modules/zxing-wasm/dist/reader/zxing_reader.wasm"],
+    "/api/cron/calculus": ["./node_modules/zxing-wasm/dist/reader/zxing_reader.wasm"],
+  },
   images: {
     // Besplatan Vercel plan ima 5.000 optimizacija slika mesecno, a katalog
     // oko 25.000 artikala. Slike se zato salju kakve jesu: btm direktno sa

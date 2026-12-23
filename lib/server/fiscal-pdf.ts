@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { prepareZXingModule, readBarcodes, ZXING_WASM_SHA256 } from "zxing-wasm/reader";
 import { PDFiumLibrary, type PDFiumPage } from "@hyzyla/pdfium/inline";
 import jsQR from "jsqr";
 import { requestWithDeadline } from "../request-deadline";
@@ -13,20 +17,76 @@ const ambiguous = () => new HttpError(422, "PDF sadrži više QR kodova. Izaberi
 const unreadable = () => new HttpError(422, "QR kod nije čitljiv. Račun nije poslat. Izaberite originalni PDF iz kase ili prilog iz mejla. Proverite da li se vidi ceo QR kod sa belom ivicom.");
 const unsafeUrl = () => new HttpError(409, "QR kod nije link za proveru fiskalnog računa kod Poreske uprave. Proverite da li ste izabrali fiskalni račun umesto naloga za uplatu.");
 
-// jsQR returns one code per search. Mask its footprint and check the rest of the page too.
-function singleQr(pixels: Uint8ClampedArray, width: number, height: number) {
-  const first = jsQR(pixels, width, height, { inversionAttempts: "dontInvert" });
-  if (!first) return null;
-  const { topLeftCorner, topRightCorner, bottomLeftCorner, bottomRightCorner } = first.location;
-  const corners = [topLeftCorner, topRightCorner, bottomLeftCorner, bottomRightCorner];
+// The reader package normally locates its WebAssembly on a CDN. Always inject
+// the deployed bytes, before the first scan. A packaging error must not start a
+// network download or be reported as a bad receipt.
+const readerUnavailable = () => new HttpError(503, "Čitač fiskalnih računa trenutno nije dostupan. Račun nije poslat.");
+let ready: Promise<void> | undefined;
+async function initReader() {
+  const path = join(process.cwd(), "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm");
+  const bytes = await readFile(path);
+  if (createHash("sha256").update(bytes).digest("hex") !== ZXING_WASM_SHA256) throw readerUnavailable();
+  await prepareZXingModule({
+    overrides: { wasmBinary: new Uint8Array(bytes).buffer, locateFile: () => path },
+    fireImmediately: true,
+  });
+}
+
+type Region = { left: number; top: number; right: number; bottom: number };
+type Hit = { data: string; region: Region };
+function bounds(corners: { x: number; y: number }[], width: number, height: number) {
   const left = Math.max(0, Math.floor(Math.min(...corners.map(c => c.x))));
   const right = Math.min(width, Math.ceil(Math.max(...corners.map(c => c.x))));
   const top = Math.max(0, Math.floor(Math.min(...corners.map(c => c.y))));
   const bottom = Math.min(height, Math.ceil(Math.max(...corners.map(c => c.y))));
   if (!(right > left && bottom > top)) throw invalid();
+  return { left, right, top, bottom };
+}
+function relative(box: Region, width: number, height: number): Region {
+  return { left: box.left / width, right: box.right / width, top: box.top / height, bottom: box.bottom / height };
+}
+
+// ZXing reads only the rendered page. It tolerates rotation, faint thermal
+// print and nonintegral bitmap scaling. Never inspect hidden image objects.
+async function scanPrinted(pixels: Uint8ClampedArray<ArrayBuffer>, width: number, height: number): Promise<Hit | null> {
+  ready ??= initReader().catch(() => { ready = undefined; throw readerUnavailable(); });
+  await ready;
+  const symbols = await readBarcodes({ data: pixels, width, height, colorSpace: "srgb" }, {
+    formats: ["QRCode"], maxNumberOfSymbols: 2, tryHarder: true, tryRotate: true, tryDownscale: true,
+    tryInvert: false, returnErrors: false,
+  }).catch(() => { throw readerUnavailable(); });
+  if (symbols.length > 1) throw ambiguous();
+  const code = symbols[0];
+  if (!code) return null;
+  if (!code.isValid || code.error || code.format !== "QRCode" || code.sequenceSize !== -1) throw invalid();
+  const { topLeft, topRight, bottomLeft, bottomRight } = code.position;
+  const box = bounds([topLeft, topRight, bottomLeft, bottomRight], width, height);
+  // A SUF URL is ASCII. Preserve every raw byte rather than any reader display formatting.
+  return { data: Buffer.from(code.bytes).toString("latin1"), region: relative(box, width, height) };
+}
+
+// Same URL in two different positions still means two codes. Conversely,
+// independent reads of the same physical symbol must agree byte for byte.
+function reconcile(a: Hit | null, b: Hit | null): Hit | null {
+  if (!a || !b) return a ?? b;
+  const x = a.region, y = b.region;
+  const w = Math.min(x.right, y.right) - Math.max(x.left, y.left);
+  const h = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top);
+  const area = (r: Region) => (r.right - r.left) * (r.bottom - r.top);
+  if (a.data !== b.data || w <= 0 || h <= 0 || w * h < 0.5 * Math.max(area(x), area(y))) throw ambiguous();
+  return a;
+}
+
+// jsQR returns one code per search. Mask its footprint and check the rest of the page too.
+function singleQr(pixels: Uint8ClampedArray, width: number, height: number) {
+  const first = jsQR(pixels, width, height, { inversionAttempts: "dontInvert" });
+  if (!first) return null;
+  const { topLeftCorner, topRightCorner, bottomLeftCorner, bottomRightCorner } = first.location;
+  const box = bounds([topLeftCorner, topRightCorner, bottomLeftCorner, bottomRightCorner], width, height);
+  const { left, right, top, bottom } = box;
   for (let y = top; y < bottom; y++) pixels.fill(255, (y * width + left) * 4, (y * width + right) * 4);
   if (jsQR(pixels, width, height, { inversionAttempts: "dontInvert" })) throw ambiguous();
-  return { data: first.data, region: { left: left / width, right: right / width, top: top / height, bottom: bottom / height } };
+  return { data: first.data, region: relative(box, width, height) };
 }
 
 // Separate ink at the white gutters of a printed receipt. Bands are disjoint,
@@ -44,8 +104,6 @@ function inkBands(counts: Uint16Array) {
   }
   return ranges;
 }
-
-type Region = { left: number; top: number; right: number; bottom: number };
 
 // Separate rows and columns, then tighten each region again. This handles
 // mixed heights (including a smaller QR with a text header next to a large QR).
@@ -108,19 +166,27 @@ function sampleGrid(data: Uint8Array, width: number, box: Region) {
 }
 
 // A whole-page scan scales down very long rolls. Re-render visible content
-// only (not hidden PDF image objects) in grayscale, using at most 9 MB per page.
+// only (not hidden PDF image objects) in grayscale, using at most 9 MP per page.
 // Mask any first-pass hit to catch a second, smaller code at this resolution.
-async function detailedQr(page: PDFiumPage, w: number, h: number, previous?: Region) {
+async function detailedQr(page: PDFiumPage, w: number, h: number, previous: Hit | null) {
   const scale = Math.min(6, Math.sqrt(9_000_000 / (w * h)), 15000 / Math.max(w, h));
   const { width, height, data } = await page.render({
     scale, colorSpace: "Gray", transparent: false, renderFormFields: false,
   });
-  if (previous) {
-    const left = Math.floor(previous.left * width), right = Math.ceil(previous.right * width);
-    for (let y = Math.floor(previous.top * height); y < Math.ceil(previous.bottom * height); y++)
+  // Recheck the entire page at the finer resolution. One small code may
+  // be readable only here, even when a larger one decoded on the first pass.
+  const rgba = new Uint8ClampedArray(data.length * 4).fill(255);
+  for (let i = 0, j = 0; i < data.length; i++, j += 4) {
+    rgba[j] = rgba[j + 1] = rgba[j + 2] = data[i];
+  }
+  const hit = reconcile(await scanPrinted(rgba, width, height), previous);
+  if (hit) {
+    const { region } = hit;
+    const left = Math.floor(region.left * width), right = Math.ceil(region.right * width);
+    for (let y = Math.floor(region.top * height); y < Math.ceil(region.bottom * height); y++)
       data.fill(255, y * width + left, y * width + right);
   }
-  let value: string | null = null;
+  let value: string | null = hit?.data ?? null;
   let candidates = 0;
   for (const box of inkBoxes(data, width, height)) {
     const cw = box.right - box.left, ch = box.bottom - box.top;
@@ -128,7 +194,7 @@ async function detailedQr(page: PDFiumPage, w: number, h: number, previous?: Reg
     if (++candidates > 16) throw invalid();
     const found = sampleGrid(data, width, box);
     if (found === null) continue;
-    if (previous || value !== null) throw ambiguous();
+    if (value !== null) throw ambiguous();
     value = found;
   }
   return value;
@@ -155,9 +221,10 @@ async function readQr(pdf: Buffer, expected?: Expected) {
           if (text.length > 100_000) throw invalid();
           const scale = Math.min(4, Math.sqrt(4_000_000 / (w * h)), 4200 / Math.max(w, h));
           const image = await page.render({ scale, colorSpace: "RGBA", transparent: false, renderFormFields: false });
-          const first = singleQr(new Uint8ClampedArray(image.data), image.width, image.height);
-          const detail = await detailedQr(page, w, h, first?.region);
-          const value = first?.data ?? detail;
+          const pixels = new Uint8ClampedArray(image.data);
+          const printed = await scanPrinted(pixels, image.width, image.height);
+          const first = reconcile(printed, singleQr(pixels, image.width, image.height));
+          const value = await detailedQr(page, w, h, first);
           if (value === null) continue;
           if (qr !== null) throw ambiguous();
           qr = value;
