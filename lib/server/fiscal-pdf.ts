@@ -17,6 +17,27 @@ const ambiguous = () => new HttpError(422, "PDF sadrži više QR kodova. Izaberi
 const unreadable = () => new HttpError(422, "QR kod nije čitljiv. Račun nije poslat. Izaberite originalni PDF iz kase ili prilog iz mejla. Proverite da li se vidi ceo QR kod sa belom ivicom.");
 const unsafeUrl = () => new HttpError(409, "QR kod nije link za proveru fiskalnog računa kod Poreske uprave. Proverite da li ste izabrali fiskalni račun umesto naloga za uplatu.");
 
+// The host and scheme are case-insensitive. Some TaxCore configurations
+// explicitly include the default TLS port. Never use a scanned origin for fetch.
+const productionOrigin = /^https:\/\/suf\.purs\.gov\.rs(?::443)?(?=\/)/i;
+const productionUrl = "https://suf.purs.gov.rs/v/?vl=";
+function verifiedLink(qr: string) {
+  if (!productionOrigin.test(qr) || /[\s\p{Cc}]/u.test(qr)) throw unsafeUrl();
+  const path = qr.replace(productionOrigin, "");
+  if (!path.startsWith("/v/?vl=")) throw new HttpError(409,
+    "QR kod vodi na adresu Poreske uprave, ali putanja za proveru nije prepoznata. Proverite format računa u kasi.");
+  const payload = path.slice("/v/?vl=".length);
+  const badPayload = () => new HttpError(409,
+    "Link Poreske uprave u QR kodu sadrži nepotpune ili nevažeće podatke. Izaberite originalni PDF iz kase.");
+  if (!/^[A-Za-z0-9+/_=%-]{16,4096}$/.test(payload)) throw badPayload();
+  let decoded: string;
+  try { decoded = decodeURIComponent(payload); } catch { throw badPayload(); }
+  if (!/^[A-Za-z0-9+/_-]{14,}={0,2}$/.test(decoded) || decoded.length < 16 || /[\s\p{Cc}]/u.test(decoded))
+    throw badPayload();
+  // Do not round-trip the signature through form decoding (literal plus is data).
+  return productionUrl + payload;
+}
+
 // The reader package normally locates its WebAssembly on a CDN. Always inject
 // the deployed bytes, before the first scan. A packaging error must not start a
 // network download or be reported as a bad receipt.
@@ -234,15 +255,7 @@ async function readQr(pdf: Buffer, expected?: Expected) {
       const numbers = new Set(text.match(/\b[A-Z0-9]{8}-[A-Z0-9]{8}-[1-9]\d{0,9}\b/g) ?? []);
       if (numbers.size > 1 || (expected && numbers.size && !numbers.has(expected.fiscalNumber))) throw mismatch();
       if (qr === null) throw unreadable();
-      // Preserve the scanned URL for SUF. The only accepted destination is the production endpoint.
-      // Validate the payload after percent-decoding too, without converting a literal "+" to a space.
-      const payload = /^https:\/\/suf\.purs\.gov\.rs\/v\/\?vl=([A-Za-z0-9+/_=%-]{16,4096})$/.exec(qr)?.[1];
-      if (!payload || /[\s\p{Cc}]/u.test(qr)) throw unsafeUrl();
-      let decoded: string;
-      try { decoded = decodeURIComponent(payload); } catch { throw unsafeUrl(); }
-      if (!/^[A-Za-z0-9+/_-]{14,}={0,2}$/.test(decoded) || decoded.length < 16 || /[\s\p{Cc}]/u.test(decoded))
-        throw unsafeUrl();
-      return { qr, numbers };
+      return { qr: verifiedLink(qr), numbers };
     } finally { doc.destroy(); }
   } finally { library.destroy(); }
 }
