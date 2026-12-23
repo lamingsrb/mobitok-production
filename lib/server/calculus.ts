@@ -6,6 +6,7 @@ const soapNamespace = "http://schemas.xmlsoap.org/soap/envelope/";
 const exportState = z.enum(["sending", "review_required", "exported"]);
 export const calculusExportRow = z.object({
   state: exportState,
+  buyer_status: z.enum(["matched", "created", "check", "unconfirmed"]).nullish(),
   document_id: z.string().nullable(),
   document_number: z.string().nullable().optional(),
   updated_at: z.string(),
@@ -17,6 +18,7 @@ export function visibleCalculusExport(row: z.infer<typeof calculusExportRow>, no
       ? "review_required" as const
       : row.state,
     document_id: row.document_id,
+    ...(row.buyer_status ? { buyer_status: row.buyer_status } : {}),
     document_number: row.document_number ?? null,
     updated_at: row.updated_at,
   };
@@ -39,6 +41,8 @@ export const CALCULUS_METHOD_PARAMS = {
   ],
   IzbaciDok: ["kljuc"],
   PodaciArtikla: ["grupa", "sifra", "naziv", "barkod", "serbr", "nazivsvojstva", "vredsvoj", "sort", "uslov", "jezik"],
+  UbaciKomitenta: ["sifra", "naziv", "pib", "adresa", "postbr", "mesto", "tel", "fax", "mail", "tekuci",
+    "rabatk", "rabatd", "rokplacanjakupcu", "pravnofizicko", "mb"],
   PodaciKomitenta: ["sifra", "naziv", "pib", "ID", "email", "tel", "pf", "uslov"],
   PodaciOrgJed: ["sifra", "naziv", "tip", "ID"],
   SviVezaniDokumentiOperDok: ["iddok"],
@@ -172,7 +176,7 @@ export function calculusCustomerNote(order: Pick<CalculusOrderSnapshot, "referen
     clean(customer.fullName, 120),
     [clean(customer.address, 160), place].filter(Boolean).join(", "),
     clean(customer.phone, 40),
-    clean(customer.email, 160),
+    clean(customer.email, 254),
   ];
   const company = customer.billingCompany;
   if (company && clean(company.name, 160))

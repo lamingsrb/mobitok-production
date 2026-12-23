@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { ChevronDown, Filter, RefreshCw, Search, X } from "lucide-react";
+import { belgradeDay } from "@/lib/post-express";
 import type { Order } from "./account-panel";
 import { paymentInstruction } from "./order-print";
 import "./admin-orders-workspace.css";
@@ -44,12 +45,13 @@ export function shortcut(order: Order): OrderShortcut {
   if (paymentInstruction(order).tone === "hold")
     return { label: "Proveri plaćanje", to: "payment", warning: true };
   if (f?.stage === "fiscalized" && f.canRecordShipment && !f.shipment_number &&
+      (order.payment_status === "paid" || (order.payment_method === "cod" && order.payment_status === "unpaid")) &&
       (!f.shipment_provider || f.shipment_provider === "post_express")) {
     const status = order.post_express?.status;
     if (status === "review") return { label: "Proveri u Pošti", to: "post", warning: true };
     if (status && ["queued", "preparing", "submitting"].includes(status)) return { label: "Pošta · obrada", to: "post" };
     if (status === "failed") return { label: "Post Express · greška", to: "post", warning: true };
-    return { label: status === "saved" ? "Otvori adresnicu" : "Post Express", to: "post" };
+    return { label: status === "saved" ? "Nacrt u Pošti" : "Post Express", to: "post" };
   }
   if (f?.stage === "label_created") return { label: "Predaja kuriru", to: "stage" };
   if (f?.stage === "fiscalized") return { label: "Isporuka", to: "shipping" };
@@ -73,16 +75,29 @@ function matches(order: Order, terms: string[]) {
   return terms.every(term => data.some(value => value.includes(term)));
 }
 
-export function useOrderList(orders: Order[], linked: string) {
+type Period = { from: string; to: string };
+export function invoiceKey(query: string) {
+  const match = /^(?:FA\s*)?(POS|IPS|WEB)[\s-]*(\d{1,9})$/i.exec(query.trim());
+  return match ? match[1].toUpperCase() + "-" + match[2] : "";
+}
+
+export function useOrderList(orders: Order[], linked: string, period: Period, query: string, setQuery: (s: string) => void) {
   const [choice, setView] = useState<OrderView | null>(null);
   const requested = linked && orders.find(order => order.reference === linked);
   const view = choice ?? (requested && !inView(requested, "active") ? "all" : "active");
-  const [query, setQuery] = useState("");
   const [sort, setSort] = useState("latest");
   const [method, setMethod] = useState("all");
   const [selection, setSelection] = useState<string[]>([]);
   const terms = query.trim().split(/\s+/).map(normalized).filter(Boolean);
-  const candidates = orders.filter(order => (method === "all" || order.payment_method === method) && matches(order, terms));
+  const invoice = invoiceKey(query);
+  const candidates = orders.filter(order => {
+    if (method !== "all" && order.payment_method !== method) return false;
+    if (period.from || period.to) {
+      const day = belgradeDay(new Date(order.created_at));
+      if ((period.from && day < period.from) || (period.to && day > period.to)) return false;
+    }
+    return invoice ? order.calculus_export?.document_number?.toUpperCase().startsWith("FA " + invoice + "-") : matches(order, terms);
+  });
   const amount = (o: Order) => o.payable_total ?? o.total;
   const visible = candidates.filter(order => inView(order, view)).sort((a, b) => {
     if (sort === "high") return amount(b) - amount(a);
@@ -95,7 +110,7 @@ export function useOrderList(orders: Order[], linked: string) {
   function changeView(next: OrderView) { setView(next); setSelection([]); }
   function reset(next: OrderView = "active") { changeView(next); setQuery(""); setMethod("all"); setSort("latest"); }
   return {
-    view, query, method, sort, visible, selected, selectable, changeView, reset,
+    view, query, period, method, sort, visible, selected, selectable, changeView, reset,
     count: (key: OrderView) => candidates.filter(order => inView(order, key)).length,
     setQuery: (s: string) => { setSelection([]); setQuery(s); },
     setMethod: (s: string) => { setSelection([]); setMethod(s); },
@@ -107,7 +122,8 @@ export function useOrderList(orders: Order[], linked: string) {
 }
 
 export default function OrderWorkspace({ list, advanced, extraCount, onReset, busy, refreshing,
-  onRefresh, onStage, print, count, page, onPage }: {
+  onRefresh, onStage, print, count, page, onPage, onPeriod }: {
+  onPeriod: (period: Period) => void;
   list: ReturnType<typeof useOrderList>;
   advanced: ReactNode;
   extraCount: number;
@@ -121,7 +137,12 @@ export default function OrderWorkspace({ list, advanced, extraCount, onReset, bu
   page: number;
   onPage: (n: number) => void;
 }) {
-  const { selected, selectable, view, method, query, sort } = list;
+  const { selected, selectable, view, method, query, sort, period } = list;
+  const today = belgradeDay();
+  const yesterday = new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10);
+  const hasDates = !!(period.from || period.to);
+  const showDate = (day: string) => day.split("-").reverse().join(".");
+  const [datesOpen, setDatesOpen] = useState(false);
   const pages = Math.max(1, Math.ceil(count / 100));
   const [toolsOpen, showTools] = useState(false);
   return (
@@ -143,9 +164,15 @@ export default function OrderWorkspace({ list, advanced, extraCount, onReset, bu
       </div>
       <div className="orders-search">
         <div><Search size={17} aria-hidden />
-          <input type="search" placeholder="Broj, kupac, telefon ili artikal" aria-label="Pretraži porudžbine"
+          <input type="search" placeholder="Kupac, telefon, artikal ili POS 1" aria-label="Pretraži porudžbine"
             value={query} onChange={e => list.setQuery(e.target.value)} />
         </div>
+        <button className="orders-calendar" type="button" aria-expanded={datesOpen} aria-controls="order-days"
+          onClick={() => setDatesOpen(!datesOpen)}>
+          {hasDates ? period.from === period.to ? showDate(period.from)
+            : (period.from ? "Od " + showDate(period.from) : "") + (period.to ? " do " + showDate(period.to) : "")
+            : "Datum porudžbine"} <ChevronDown size={14} />
+        </button>
         <select aria-label="Način plaćanja" value={method} onChange={e => list.setMethod(e.target.value)}>
           <option value="all">Sva plaćanja</option><option value="cod">Pouzeće</option>
           <option value="ips_qr">IPS QR</option><option value="card">Kartica</option>
@@ -154,8 +181,17 @@ export default function OrderWorkspace({ list, advanced, extraCount, onReset, bu
           <option value="latest">Najnovije</option><option value="oldest">Najstarije</option>
           <option value="high">Najveći iznos</option><option value="low">Najmanji iznos</option>
         </select>
-        {(query || extraCount > 0 || method !== "all" || sort !== "latest" || view !== "active") &&
+        {(hasDates || query || extraCount > 0 || method !== "all" || sort !== "latest" || view !== "active") &&
           <button type="button" onClick={onReset}><X size={14} />Poništi filtere</button>}
+      </div>
+      <div id="order-days" className="orders-days" hidden={!datesOpen}>
+        {([["Danas", today], ["Juče", yesterday], ["Svi datumi", ""]]).map(([title, day]) =>
+          <button key={title} type="button" aria-pressed={period.from === day && period.to === day}
+            onClick={() => onPeriod({ from: day, to: day })}>{title}</button>)}
+        <label>Od <input type="date" aria-label="Porudžbine od" min="2000-01-01" max={period.to || today}
+          value={period.from} onChange={e => { if (e.target.validity.valid) onPeriod({ ...period, from: e.target.value }); }} /></label>
+        <label>Do <input type="date" aria-label="Porudžbine do" min={period.from || "2000-01-01"} max={today}
+          value={period.to} onChange={e => { if (e.target.validity.valid) onPeriod({ ...period, to: e.target.value }); }} /></label>
       </div>
       <details className="orders-extra">
         <summary><Filter size={15} /> Filteri, računi i izveštaji{extraCount > 0 && " (" + extraCount + ")"} <ChevronDown size={16} /></summary>

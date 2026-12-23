@@ -14,7 +14,7 @@ import { calculusFulfillmentSettings } from "@/lib/server/fulfillment";
 import { recordInspectedFiscalEvidence } from "@/lib/server/fiscal-tracking";
 
 export const runtime = "nodejs";
-export const maxDuration = 90;
+export const maxDuration = 180;
 
 const orderSchema = z.object({ orderId: z.uuid(), action: z.enum(["send", "remove", "inspect"]).default("send") });
 const settingsSchema = z.object({ automaticEnabled: z.boolean() });

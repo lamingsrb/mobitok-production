@@ -29,7 +29,7 @@
 .orders-heading h2 { font-size: 24px; margin: 0; letter-spacing: -.04em; }
 .orders-pages { font-size: 13px; }
 .orders-pages span { margin-right: auto; }
-.account-panel .orders-space :is(.orders-bulk, .orders-pages, .orders-heading, .orders-views, .orders-search) > button,
+.account-panel .orders-space :is(.orders-bulk, .orders-pages, .orders-heading, .orders-views, .orders-search, .orders-days) > button,
 .account-panel .orders-space .admin-order-toolbar button, .orders-extra summary {
   font: inherit;
   font-size: 13px;
@@ -230,4 +230,18 @@
   .account-panel .orders-space .orders-views > button:nth-child(-n+3) { grid-column: span 4; }
   .orders-views span { background: transparent; padding: 1px; font-size: 12px; color: inherit; }
   .orders-space .admin-order-summary { padding: 12px 5px; gap: 7px; }
+}
+
+.orders-days:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 10px; border-radius: 10px; background: #f2f6fa;
+}
+.orders-days label { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
+.orders-days input { min-width: 0; padding: 6px; background: white; color: inherit; border: 1px solid #bfcdd9; border-radius: 8px; font: inherit; min-height: 38px; }
+.account-panel .orders-space .orders-days button[aria-pressed=true] { color: white; background: var(--orders-accent); }
+.account-panel .orders-space .orders-search > button.orders-calendar { min-height: 42px; border-color: #bfcdd9; }
+@container orders (max-width: 725px) {
+  .orders-days label { flex: 1 1 160px; }
+  .orders-days input { flex: 1; }
+  .orders-days button, .orders-calendar { flex: 1 1 auto; }
 }

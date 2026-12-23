@@ -27,15 +27,34 @@ export async function GET(request: Request) {
   try {
     const actor = await requireAdmin(request);
     const admin = getAdminClient();
-    const page = Number(new URL(request.url).searchParams.get("page") ?? 0);
+    const params = new URL(request.url).searchParams;
+    const page = Number(params.get("page") ?? 0);
+    const from = params.get("from"), to = params.get("to"), invoice = params.get("invoice");
+    const validDay = (day: string) => /^20\d\d-\d\d-\d\d$/.test(day) && Number.isFinite(Date.parse(day)) &&
+      new Date(day).toISOString().slice(0, 10) === day;
+    if ((from && !validDay(from)) || (to && !validDay(to)) || (from && to && from > to))
+      throw new HttpError(400, "Proverite period porudžbina.");
+    if (invoice && !/^(POS|IPS|WEB)-\d{1,9}$/.test(invoice)) throw new HttpError(400, "Proverite broj dokumenta.");
     if (!Number.isSafeInteger(page) || page < 0 || page > 100000) throw new HttpError(400, "Neispravna strana.");
+    const orderQuery = admin
+      .from("orders")
+      .select(
+        "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,bank_transfer:bank_transfer_payments(reference,expires_at,amount_minor,status),post_express:post_express_jobs(status,code),order_items(product_id,name,quantity,unit_price,line_total,stock_confirmation_required,supplier,supplier_label,supplier_sku),supplier_orders(status,supplier,supplier_label)",
+        { count: "exact" },
+      );
+    // Filter before pagination. PostgreSQL resolves both ends in local civil time.
+    if (from) orderQuery.gte("created_at", from + " 00:00:00 Europe/Belgrade");
+    if (to) orderQuery.lte("created_at", to + " 23:59:59.999999 Europe/Belgrade");
+    if (invoice) {
+      const matches = await admin.from("calculus_order_exports").select("order_id")
+        .ilike("document_number", "FA " + invoice + "-%");
+      if (matches.error) throw new HttpError(503, "Pretraga dokumenata trenutno nije dostupna.");
+      if (matches.data.length) orderQuery.in("id", matches.data.map(row => row.order_id));
+      else orderQuery.is("id", null);
+    }
     const [orders, applications, products, orderCount, pendingCount] =
       await Promise.all([
-        admin
-          .from("orders")
-          .select(
-            "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,bank_transfer:bank_transfer_payments(reference,expires_at,amount_minor,status),post_express:post_express_jobs(status,code),order_items(product_id,name,quantity,unit_price,line_total,stock_confirmation_required,supplier,supplier_label,supplier_sku),supplier_orders(status,supplier,supplier_label)",
-          )
+        orderQuery
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .range(page * 100, page * 100 + 99),
@@ -70,7 +89,7 @@ export async function GET(request: Request) {
       orderRows.length
         ? Promise.resolve(admin
           .from("calculus_order_exports")
-          .select("order_id,state,document_id,document_number,updated_at")
+          .select("order_id,state,document_id,document_number,buyer_status,updated_at")
           .in("order_id", orderRows.map((order) => order.id))
           .abortSignal(transferSignal))
           .catch(() => ({ data: null, error: true }))
@@ -120,6 +139,7 @@ export async function GET(request: Request) {
         counts: {
           products: products.count ?? 0,
           orders: orderCount.count ?? 0,
+          filteredOrders: orders.count ?? 0,
           pendingB2b: pendingCount.count ?? 0,
         },
         orders: orderRows.map(({ supplier_orders, ...order }) => {

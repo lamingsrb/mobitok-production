@@ -18,6 +18,7 @@ import "./order-calculus-export.css";
 export type CalculusOrderTransfer = {
   state: "queued" | "sending" | "review_required" | "exported" | "blocked";
   document_id: string | null;
+  buyer_status?: "matched" | "created" | "check" | "unconfirmed" | null;
   document_number?: string | null;
   updated_at?: string | null;
   issue?: string | null;
@@ -35,6 +36,7 @@ export type CalculusOrderTransfer = {
 type TransferOrder = {
   id: string;
   reference: string;
+  customer?: { fullName?: string; address?: string; city?: string; postalCode?: string; phone?: string; email?: string; billingCompany?: unknown };
   status: string;
   demo: boolean;
   currency: string;
@@ -169,6 +171,9 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
 
   const state = sending ? "sending" : transfer?.state ?? "ready";
   const { label, description, icon: Icon } = states[state];
+  const customer = order.customer;
+  const buyer = transfer?.buyer_status;
+  const needsCheck = buyer === "check" || buyer === "unconfirmed";
   const documentId = transfer?.document_id;
   const documentNumber = transfer?.document_number;
   const updatedAt = transfer?.updated_at;
@@ -185,7 +190,7 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
       await navigator.clipboard.writeText(value);
       setCopyFeedback(success);
     } catch {
-      setCopyFeedback(`Označite i kopirajte broj ${value}.`);
+      setCopyFeedback(`Označite i kopirajte podatke ručno.`);
     }
   }
 
@@ -207,6 +212,25 @@ export function OrderCalculusExport({ order, savingId, enabled = true, error, se
           ? <> Dokument <strong data-testid="calculus-document-number">{documentNumber}</strong> (ID {documentId}).</>
           : documentId && <> ID dokumenta {documentId}.</>}
       </p>
+      {customer && !customer.billingCompany && documentId && order.status !== "cancelled" && (
+        <div className="order-calculus__buyer">
+          <p className={needsCheck ? "order-calculus__warning" : "order-calculus__status"}>
+            <strong>{buyer === "created" ? "Otvoren novi komitent" : buyer === "matched" ? "Pronađen postojeći komitent"
+              : needsCheck ? "Proverite komitenta u Calculusu" : "Kupac iz porudžbine"}</strong> · {customer.fullName}
+            {needsCheck && <> · Nacrt je pripremljen sa zajedničkim kupcem.
+              {buyer === "unconfirmed" && " Proverite da li kartica već postoji pre novog unosa."}</>}
+          </p>
+          <details>
+            <summary>Podaci za komitenta i slanje računa</summary>
+            <p>{customer.address}, {customer.postalCode} {customer.city} · {customer.phone}</p>
+            <p>{customer.email}</p>
+            <button type="button" onClick={() => void copy([customer.fullName, customer.address,
+              [customer.postalCode, customer.city].filter(Boolean).join(" "), customer.phone, customer.email]
+              .filter(Boolean).join("\n"), "Podaci kupca su kopirani.")}><Copy size={14}/> Kopiraj podatke kupca</button>
+            <p>Pre slanja iz Calculusa proverite ime i mejl na fakturi. Ako koristite PDF + E-mail, preskočite slanje sa sajta.</p>
+          </details>
+        </div>
+      )}
       {order.status === "cancelled" && transfer && transfer.state !== "blocked" && transfer.state !== "queued" && (
         <p className="order-calculus__warning">
           Porudžbina je otkazana. Sistem proverava da li nacrt sme da se obriše. Završeni, proknjiženi,

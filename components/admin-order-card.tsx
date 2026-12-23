@@ -23,7 +23,7 @@ import {
 import "./admin-order-card.css";
 
 export type ProcurementSummary = { status: string; supplier?: string | null; supplier_label?: string | null };
-type CalculusBadge = { state: string; document_id?: string | null; document_number?: string | null } | null | undefined;
+type CalculusBadge = { state: string; buyer_status?: string | null; document_id?: string | null; document_number?: string | null } | null | undefined;
 
 const orderStatusNames: Record<string, string> = {
   received: "Primljena",
@@ -172,6 +172,8 @@ export default function AdminOrderCard({
             {paymentMethodName(order.payment_method)}{status !== "cancelled" && <> · {payment.short}</>}
           </span>
           {shipping && <span className={`admin-order-badge is-proc-${shipping.key}`}>{shipping.label}</span>}
+          {status !== "cancelled" && ["check", "unconfirmed"].includes(calculus?.buyer_status ?? "") &&
+            <span className="admin-order-badge is-calculus-blocked">Proveri komitenta</span>}
           {calculus && (
             <span className={`admin-order-badge is-calculus-${calculus.state}`}>
               {calculusNames[calculus.state] ?? "Calculus"}

@@ -219,3 +219,8 @@
   background: #fff6f6;
 }
 .order-calculus__confirm p { flex: 1 1 100%; margin: 0; font-size: 13px; line-height: 1.45; }
+
+.order-calculus__buyer { overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
+.order-calculus__buyer summary { color: #1e536c; font-weight: 600; cursor: pointer; padding: 9px 0; }
+.order-calculus__buyer details p { margin: 3px 0 7px; }
+.order-calculus__buyer details button { padding: 9px 12px; display: inline-flex; align-items: center; gap: 6px; }

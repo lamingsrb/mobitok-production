@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ClipboardList, CheckCircle2, Copy, ExternalLink, Package, RefreshCw, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ClipboardList, CheckCircle2, Copy, Download, ExternalLink, Package, RefreshCw, TriangleAlert } from "lucide-react";
+import { belgradeDay } from "@/lib/post-express";
 import { localUkmDraft } from "@/lib/fulfillment-drafts";
 import "./procurement-fulfillment.css";
 
@@ -28,6 +29,7 @@ type Group = {
   supplier_reference: string | null;
   version: number;
   status: string;
+  created_at: string;
   order: { id: string; reference: string };
   items: Item[];
 };
@@ -107,6 +109,27 @@ const expectedNet = (item: Item) =>
     ? rounded(item.supplier_unit_cost) : null;
 const messageFrom = (error: unknown) => error instanceof Error ? error.message : "Radnja nije potvrđena. Proverite podatke i pokušajte ponovo.";
 
+function csvCell(value: unknown) {
+  const raw = String(value ?? "");
+  const safe = /^[\s\uFEFF]*[=+\-@\t\r\n]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
+
+export function downloadProcurementCsv(filename: string, rows: unknown[][]) {
+  const blob = new Blob(
+    ["\uFEFF" + rows.map((row) => row.map(csvCell).join(";")).join("\r\n")],
+    { type: "text/csv;charset=utf-8" },
+  );
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function CopyText({ label, value, disabled = false }: { label: string; value: string; disabled?: boolean }) {
   const [copied, setCopied] = useState(false);
   const [fallback, setFallback] = useState(false);
@@ -131,123 +154,156 @@ function CopyText({ label, value, disabled = false }: { label: string; value: st
   </div>;
 }
 
-type PurchaseLine = {
-  sku: string | null; name: string; quantity: number; references: string[];
+type PurchasePrice = {
   cost: number | null; currency: string | null; includesVat: boolean | null;
-  confirmStock: boolean;
+  quantity: number; references: Set<string>;
+};
+type PurchaseLine = {
+  sku: string | null; names: Set<string>; quantity: number;
+  confirmStock: boolean; prices: Map<string, PurchasePrice>;
 };
 
 function purchaseLines(groups: Group[]): PurchaseLine[] {
-  const map = new Map<string, PurchaseLine & { refs: Set<string> }>();
+  // One supplier per card. Keep different prices separate within the same SKU.
+  const map = new Map<string, PurchaseLine>();
   for (const group of groups) {
     for (const item of group.items) {
       const quantity = remaining(item);
       if (!quantity) continue;
-      const key = JSON.stringify([item.supplier_sku ? ["sku", item.supplier_sku] : ["id", item.id], item.supplier_unit_cost, item.supplier_cost_currency, item.supplier_price_includes_vat]);
+      const sku = item.supplier_sku?.trim() || null;
+      const key = sku ? "sku:" + sku : "id:" + item.id;
       let line = map.get(key);
       if (!line) {
-        line = {
-          sku: item.supplier_sku, name: item.name, quantity: 0, references: [],
-          cost: item.supplier_unit_cost, currency: item.supplier_cost_currency,
-          includesVat: item.supplier_price_includes_vat,
-          confirmStock: false, refs: new Set(),
-        };
+        line = { sku, names: new Set(), quantity: 0, confirmStock: false, prices: new Map() };
         map.set(key, line);
       }
       line.quantity += quantity;
-      line.refs.add(group.order.reference);
+      line.names.add(item.name);
       line.confirmStock ||= Boolean(item.stock_confirmation_required);
+      const priceKey = JSON.stringify([item.supplier_unit_cost, item.supplier_cost_currency, item.supplier_price_includes_vat]);
+      let price = line.prices.get(priceKey);
+      if (!price) {
+        price = { cost: item.supplier_unit_cost, currency: item.supplier_cost_currency,
+          includesVat: item.supplier_price_includes_vat, quantity: 0, references: new Set() };
+        line.prices.set(priceKey, price);
+      }
+      price.quantity += quantity;
+      price.references.add(group.order.reference);
     }
   }
-  return [...map.values()].map(({ refs, ...line }) => ({ ...line, references: [...refs] }))
-    .sort((a, b) => (a.sku ?? "").localeCompare(b.sku ?? "", "sr-Latn-RS", { numeric: true }));
+  return [...map.values()].sort((a, b) => (a.sku ?? "").localeCompare(b.sku ?? "", "sr-Latn-RS", { numeric: true }));
 }
 
-function purchasePrices(line: PurchaseLine, vat: number | null) {
+function purchasePrices(line: PurchasePrice, vat: number | null) {
   const value = line.cost;
   if (value === null || line.includesVat === null) return { net: null, gross: null };
   if (line.includesVat) return { net: vat === null ? null : rounded(value / (1 + vat / 100)), gross: value };
   return { net: value, gross: vat === null ? null : rounded(value * (1 + vat / 100)) };
 }
 
-function PurchaseCard({ groups, vat, disabled, mutate }: {
-  groups: Group[]; vat: number | null; disabled: boolean; mutate: Mutation;
+const localDate = new Intl.DateTimeFormat("sr-Latn-RS", {
+  timeZone: "Europe/Belgrade", day: "numeric", month: "numeric", year: "numeric",
+});
+
+type OrderedBatch = { label: string; ids: string[] };
+
+function PurchaseCard({ groups, cutoff, vat, disabled, mutate, onOrdered }: {
+  onOrdered: (batch: OrderedBatch) => void;
+  groups: Group[]; cutoff: string; vat: number | null; disabled: boolean; mutate: Mutation;
 }) {
   const supplier = groups[0].supplier;
-  const [excluded, setExcluded] = useState<string[]>([]);
+  const [included, setIncluded] = useState(() => new Set(groups.map(({ id }) => id)));
   const [reference, setReference] = useState("");
-  const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
-  const selected = groups.filter((group) => !excluded.includes(group.id));
+  const [error, setError] = useState("");
+  const selected = groups.filter((group) => included.has(group.id));
   const lines = purchaseLines(selected);
-  const skuQuantities = new Map<string, number>();
-  for (const line of lines) {
-    if (line.sku) skuQuantities.set(line.sku, (skuQuantities.get(line.sku) ?? 0) + line.quantity);
-  }
-  const skuText = [...skuQuantities].map(([sku, qty]) => sku + "\t" + qty).join("\n");
+  const unsafeSku = lines.some((line) => !line.sku || /[\t\r\n]|^[=+\-@]/.test(line.sku));
+  const skuText = unsafeSku ? "" : lines.map((line) => line.sku + "\t" + line.quantity).join("\n");
   const references = [...new Set(selected.map((group) => group.order.reference))];
   const allSelected = groups.length === selected.length;
-  const unknownSku = lines.some((line) => !line.sku);
   function toggle(id: string, checked: boolean) {
-    setExcluded((ids) => checked ? ids.filter((item) => item !== id) : [...ids, id]);
-    setFeedback(null);
+    const next = new Set(included);
+    if (checked) next.add(id);
+    else next.delete(id);
+    setIncluded(next);
+    setError("");
   }
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function exportList() {
+    downloadProcurementCsv("nabavka-" + supplier + "-" + cutoff + ".csv", [
+      ["Šifra", "Količina", "Artikal"],
+      ...lines.map((line) => [line.sku, line.quantity, [...line.names].join(" / ")]),
+    ]);
+  }
+  async function submit() {
     if (disabled || !selected.length || selected.length > 200) return;
-    setFeedback(null);
+    setError("");
     try {
       await mutate({ action: "ordered", supplier, groups: selected.map(({ id, version }) => ({ id, version })), reference: reference.trim() || undefined });
       setReference("");
-      setExcluded([]);
-      setFeedback({ error: false, text: "Poručivanje je evidentirano. Porudžbine su u prijemu robe." });
+      // Never silently select the orders that were just excluded.
+      setIncluded(new Set());
+      onOrdered({ label: supplierName(supplier, groups[0].supplier_label), ids: selected.map(({ id }) => id) });
     } catch (error) {
-      setFeedback({ error: true, text: messageFrom(error) });
+      setError(messageFrom(error));
     }
   }
   return <section className="procful-card" aria-label={"Za poručivanje · " + supplierName(supplier, groups[0].supplier_label)}>
     <div className="procful-card-head">
-      <div><h4>{supplierName(supplier, groups[0].supplier_label)}</h4><small>{groups.length} nabavki · {lines.reduce((sum, line) => sum + line.quantity, 0)} kom. označeno</small></div>
+      <div><h4>{supplierName(supplier, groups[0].supplier_label)}</h4><small>Označeno {selected.length} od {groups.length} · {lines.reduce((sum, line) => sum + line.quantity, 0)} kom.</small></div>
       {supplier === "trig" && <a className="button button-light" href="https://gsm3g.com/" target="_blank" rel="noopener noreferrer">Otvori B2B portal <ExternalLink size={16} /></a>}
     </div>
     <div className="procful-selection">
-      <label><input type="checkbox" checked={allSelected} disabled={disabled} onChange={(event) => setExcluded(event.target.checked ? [] : groups.map(({ id }) => id))} /> Označi sve</label>
-      {groups.length > 200 && <button type="button" className="button button-light" disabled={disabled} onClick={() => setExcluded(groups.slice(200).map(({ id }) => id))}>Označi prvih 200</button>}
+      <label><input type="checkbox" checked={allSelected} disabled={disabled} onChange={(event) => setIncluded(new Set(event.target.checked ? groups.map(({ id }) => id) : []))} /> Označi sve</label>
+      {groups.length > 200 && <button type="button" className="button button-light" disabled={disabled} onClick={() => setIncluded(new Set(groups.slice(0, 200).map(({ id }) => id)))}>Označi prvih 200</button>}
       {groups.map((group) => <label key={group.id}>
-        <input type="checkbox" checked={!excluded.includes(group.id)} disabled={disabled}
+        <input type="checkbox" checked={included.has(group.id)} disabled={disabled}
           onChange={(event) => toggle(group.id, event.target.checked)} /> {group.order.reference}
+        <small>{localDate.format(new Date(group.created_at))}</small>
       </label>)}
     </div>
     {lines.length ? <div className="procful-table">
       <table role="table" aria-label="Zbirni artikli">
         <thead role="rowgroup"><tr role="row"><th>Šifra i artikal</th><th>Kom.</th><th>Nabavna bez PDV-a / kom.</th><th>Nabavna sa PDV-om / kom.</th><th>Porudžbine</th></tr></thead>
         <tbody role="rowgroup">{lines.map((line, index) => {
-          const prices = purchasePrices(line, vat);
+          const prices = [...line.prices.values()];
           return <tr role="row" key={index}>
-            <td><strong>{line.sku || "Šifra nije potvrđena"}</strong><small>{line.name}</small>
+            <td><strong>{line.sku || "Šifra nije potvrđena"}</strong><small>{[...line.names].join(" / ")}</small>
               {line.confirmStock && <small className="procful-warning">Proverite dostupnost.</small>}
-              {line.includesVat === null && line.cost !== null && <small>Izvor: {money(line.cost, line.currency)} · PDV nepotvrđen</small>}</td>
-            <td data-label="Kom.">{line.quantity}</td><td data-label="Nabavna bez PDV-a / kom.">{money(prices.net, line.currency)}</td><td data-label="Nabavna sa PDV-om / kom.">{money(prices.gross, line.currency)}</td>
-            <td data-label="Porudžbine">{line.references.join(", ")}</td>
+              {line.names.size > 1 && <small className="procful-warning">Proverite različite nazive za istu šifru.</small>}
+              {prices.map((price, i) => price.includesVat === null && price.cost !== null &&
+                <small key={i}>{price.quantity} × {money(price.cost, price.currency)} · PDV nepotvrđen</small>)}</td>
+            <td data-label="Kom."><strong>{line.quantity}</strong></td>
+            {(["net", "gross"] as const).map((kind) => <td key={kind} data-label={kind === "net" ? "Nabavna bez PDV-a / kom." : "Nabavna sa PDV-om / kom."}>
+              <div>{prices.map((price, i) => <div key={i}>
+                {prices.length > 1 && price.quantity + " × "}{money(purchasePrices(price, vat)[kind], price.currency)}
+              </div>)}</div>
+            </td>)}
+            <td data-label="Porudžbine"><div>{prices.map((price, i) => <div key={i}>
+              {prices.length > 1 && price.quantity + " kom. · "}{[...price.references].join(", ")}
+            </div>)}</div></td>
           </tr>;
         })}</tbody>
       </table>
     </div> : <p>Označite nabavke za zbirni spisak.</p>}
     {vat !== null && lines.length > 0 && <small className="procful-muted">Preračun je informativan prema podešenom PDV-u od {vat}%. Potvrdite cenu sa dobavljačem.</small>}
-    {unknownSku && <p className="procful-warning">Lista za kopiranje obuhvata potvrđene šifre. Proverite i artikle bez šifre.</p>}
+    {unsafeSku && <p className="procful-warning">Nedostaje šifra ili nije pogodna za kopiranje. Proverite CSV sa svim stavkama.</p>}
     <div className="procful-actions">
-      <CopyText label="Kopiraj šifre i količine" value={skuText} disabled={disabled} />
-      <CopyText label="Kopiraj napomenu" value={references.length ? "MOBITOK: " + references.join(", ") : ""} disabled={disabled} />
+      <CopyText key={"sku:" + skuText} label="Kopiraj šifre i količine" value={skuText} disabled={disabled} />
+      <button className="button button-light" type="button" disabled={disabled || !lines.length} onClick={exportList}>
+        <Download size={16} /> CSV za dobavljača
+      </button>
+      <CopyText key={"ref:" + references.join(",")} label="Kopiraj napomenu" value={references.length ? "MOBITOK: " + references.join(", ") : ""} disabled={disabled} />
     </div>
     {selected.length > 200 && <p className="procful-warning" role="alert">Možete evidentirati najviše 200 nabavki odjednom. Opozovite oznaku za deo nabavki i evidentirajte ih posebno.</p>}
-    <form className="procful-order-form" onSubmit={submit}>
+    <div className="procful-order-form">
       <label className="procful-field">Broj porudžbenice kod dobavljača (opciono)
         <input value={reference} onChange={(event) => setReference(event.target.value)} maxLength={160} disabled={disabled} />
       </label>
-      <button className="button button-dark" type="submit" disabled={disabled || !selected.length || selected.length > 200}>
+      <button className="button button-dark" type="button" onClick={() => void submit()} disabled={disabled || !selected.length || selected.length > 200}>
         <CheckCircle2 size={16} /> Označi kao Poručeno ({selected.length})
       </button>
-    </form>
-    {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "procful-warning" : "procful-success"}>{feedback.text}</p>}
+    </div>
+    {error && <p role="alert" className="procful-warning">{error}</p>}
   </section>;
 }
 
@@ -265,8 +321,8 @@ function ReceiptEditor({ form, disabled, mutate, onClose }: {
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceDate, setInvoiceDate] = useState("");
   const [orderReference, setOrderReference] = useState(() => {
-    const references = [...new Set(form.groups.map((group) => group.supplier_reference).filter(Boolean))];
-    return references.length === 1 ? references[0]! : "";
+    const references = [...new Set(form.groups.map((group) => group.supplier_reference?.trim() || ""))];
+    return references.length === 1 ? references[0] : "";
   });
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -337,7 +393,7 @@ function ReceiptEditor({ form, disabled, mutate, onClose }: {
   }
   return <section ref={editor} className="procful-card procful-editor" aria-label="Evidentiraj prijem robe">
     <div className="procful-card-head">
-      <div><h4>Prijem robe · {supplierName(form.supplier, form.groups[0].supplier_label)}</h4><small>Unesite samo količine koje su stigle.</small></div>
+      <div><h4>Prijem robe · {supplierName(form.supplier, form.groups[0].supplier_label)}</h4><small>Proverite količine. Za ono što još nije stiglo upišite 0.</small></div>
       <button className="button button-light" type="button" disabled={disabled} onClick={() => onClose(Boolean(lockedPayload))}>Zatvori</button>
     </div>
     <form onSubmit={submit}>
@@ -350,7 +406,7 @@ function ReceiptEditor({ form, disabled, mutate, onClose }: {
           const item = line.item;
           const label = line.group.order.reference + " · " + item.name + " (" + (item.supplier_sku || "bez šifre") + ")";
           return <fieldset key={item.id} className="procful-line" disabled={disabled || Boolean(lockedPayload)}>
-            <legend>{line.group.order.reference}</legend><strong>{item.name}</strong><code>{item.supplier_sku || "Šifra nije potvrđena"}</code>
+            <legend>{line.group.order.reference}{line.group.supplier_reference && " · " + line.group.supplier_reference}</legend><strong>{item.name}</strong><code>{item.supplier_sku || "Šifra nije potvrđena"}</code>
             <small>Poručeno {item.quantity} · primljeno {item.received_quantity} · preostalo {remaining(item)}</small>
             <div className="procful-grid">
               <label className="procful-field">Količina primljene robe
@@ -491,8 +547,9 @@ function ReceiptHistoryEntry({ receipt, enabled, disabled, mutate }: {
 }
 
 
-export default function ProcurementFulfillment({ api, view, refreshVersion, focusGroupId, onFocusHandled, onChanged, onBusyChange }: {
-  api: Api; view: FulfillmentView; refreshVersion: number; focusGroupId: string | null;
+export default function ProcurementFulfillment({ api, view, refreshVersion, focusGroupIds, onFocusHandled, onOpenReceipts, onChanged, onBusyChange }: {
+  api: Api; view: FulfillmentView; refreshVersion: number; focusGroupIds: string[];
+  onOpenReceipts: (ids: string[]) => void;
   onFocusHandled: () => void; onChanged: () => void; onBusyChange: (busy: boolean) => void;
 }) {
   const [data, setData] = useState<ProcurementOverview | null>(null);
@@ -501,6 +558,13 @@ export default function ProcurementFulfillment({ api, view, refreshVersion, focu
   const [loadError, setLoadError] = useState("");
   const [receiptForm, setReceiptForm] = useState<ReceiptForm | null>(null);
   const [message, setMessage] = useState("");
+  const [through, setThrough] = useState<string | null>(null);
+  const [lastOrder, setLastOrder] = useState<OrderedBatch | null>(null);
+  const today = belgradeDay();
+  const cutoff = through ?? today;
+  const purchases = useMemo(() => bySupplier(
+    (data?.purchase_groups ?? []).filter((group) => belgradeDay(new Date(group.created_at)) <= cutoff),
+  ), [data, cutoff]);
   const generation = useRef(0);
   const mutationLock = useRef(false);
   const load = useCallback(async () => {
@@ -525,21 +589,26 @@ export default function ProcurementFulfillment({ api, view, refreshVersion, focu
     return () => onBusyChange(false);
   }, [saving, onBusyChange]);
   useEffect(() => {
-    if (!data || loading || loadError || view !== "receipts" || !focusGroupId) return;
-    const group = data.receipt_groups.find(({ id }) => id === focusGroupId);
-    if (group) setReceiptForm({ supplier: group.supplier, groups: [group] });
-    else setMessage("Za izabranu nabavku trenutno nema robe za prijem.");
+    if (!data || loading || loadError || view !== "receipts" || !focusGroupIds.length) return;
+    const wanted = new Set(focusGroupIds);
+    const groups = data.receipt_groups.filter(({ id }) => wanted.has(id));
+    if (groups.length === wanted.size && groups.every((group) => group.supplier === groups[0].supplier)) {
+      setReceiptForm({ supplier: groups[0].supplier, groups });
+    } else {
+      setMessage("Spisak robe za prijem se promenio. Proverite preostale stavke.");
+    }
     onFocusHandled();
-  }, [data, loading, loadError, view, focusGroupId, onFocusHandled]);
+  }, [data, loading, loadError, view, focusGroupIds, onFocusHandled]);
   const disabled = saving || loading || Boolean(loadError);
   const mutate: Mutation = async (payload) => {
     if (disabled || mutationLock.current) throw new Error("Sačekajte da se završi prethodna radnja.");
     mutationLock.current = true;
     setSaving(true);
+    setLastOrder(null);
     setMessage("");
     try {
       await api(endpoint, { method: "POST", body: JSON.stringify(payload) });
-      setMessage(payload.action === "receipt" ? "Prijem robe je evidentiran." : "Izmena je sačuvana.");
+      if (payload.action !== "ordered") setMessage(payload.action === "receipt" ? "Prijem robe je evidentiran." : "Izmena je sačuvana.");
       await load();
       onChanged();
     } finally {
@@ -552,23 +621,43 @@ export default function ProcurementFulfillment({ api, view, refreshVersion, focu
     {message && <div className="proc-banner is-success" role="status"><CheckCircle2 size={18} /><p>{message}</p></div>}
     {loading && !data ? <p role="status">Pripremamo spisak…</p> : null}
     {data && view === "purchase" && <>
-      <h3><ClipboardList size={20} /> Za poručivanje</h3>
-      <p>Objedinite otvorene nabavke kod dobavljača i zabeležite porudžbenicu.</p>
-      {bySupplier(data.purchase_groups).map((groups) => <PurchaseCard key={groups[0].supplier} groups={groups}
-        vat={data.settings.vat_percent ?? null} disabled={disabled} mutate={mutate} />)}
-      {data.purchase_groups.length === 0 && <p className="procful-empty">Nema nabavki za poručivanje.</p>}
+      <div className="procful-cutoff">
+        <div>
+          <h3><ClipboardList size={20} /> Dnevni presek</h3>
+          <small>Uključuje i starije neporučene stavke. Datumi su po vremenu u Beogradu.</small>
+        </div>
+        <div>
+          <label className="procful-field">Nabavke zaključno sa
+            <input type="date" max={today} value={cutoff} disabled={disabled} onChange={(event) => setThrough(event.target.value)} />
+          </label>
+          <button type="button" className="button button-light" disabled={disabled || cutoff === today} onClick={() => setThrough(null)}>Do danas</button>
+        </div>
+      </div>
+      {lastOrder && <div className="proc-banner is-success procful-ordered" role="status">
+        <p><strong>{lastOrder.label}</strong> · Poručeno ({lastOrder.ids.length}). Kada roba stigne, možete odmah na prijem.</p>
+        {!receiptForm && <button type="button" disabled={disabled} onClick={() => {
+          onOpenReceipts(lastOrder.ids);
+          setLastOrder(null);
+        }}>Otvori prijem za ove stavke</button>}
+      </div>}
+      {!cutoff || cutoff > today ? <p role="alert">Izaberite današnji ili raniji datum.</p> : <>
+        {purchases.length > 0 ? <p>Poručite kod dobavljača, pa označite „Poručeno“. Pregledano i Poslato su opcioni koraci.</p>
+          : <p className="procful-empty">Nema otvorenih nabavki za poručivanje do izabranog datuma.</p>}
+        {purchases.map((groups) => <PurchaseCard key={groups[0].supplier + cutoff} groups={groups} cutoff={cutoff}
+          vat={data.settings.vat_percent ?? null} disabled={disabled} mutate={mutate} onOrdered={setLastOrder} />)}
+      </>}
     </>}
     {data && view === "receipts" && <>
       <h3><Package size={20} /> Prijem robe</h3>
-      <p>Potvrdite stigle količine, cenu i podatke sa fakture dobavljača.</p>
+      {!receiptForm && <p>Prijem možete evidentirati odmah nakon poručivanja, čim roba stigne.</p>}
       {receiptForm && <ReceiptEditor key={receiptForm.groups.map(({ id }) => id).join(",")} form={receiptForm} disabled={disabled} mutate={mutate} onClose={(refresh) => { setReceiptForm(null); if (refresh) void load(); }} />}
-      {bySupplier(data.receipt_groups).map((groups) => <section className="procful-card" key={groups[0].supplier} aria-label={"Roba za prijem · " + supplierName(groups[0].supplier, groups[0].supplier_label)}>
+      {!receiptForm && bySupplier(data.receipt_groups).map((groups) => <section className="procful-card" key={groups[0].supplier} aria-label={"Roba za prijem · " + supplierName(groups[0].supplier, groups[0].supplier_label)}>
         <div className="procful-card-head"><div><h4>{supplierName(groups[0].supplier, groups[0].supplier_label)}</h4>
-          <small>{groups.length} nabavki · {groups.flatMap(({ items }) => items).reduce((sum, item) => sum + remaining(item), 0)} kom. za prijem</small></div>
-          <button className="button button-light" type="button" disabled={disabled || Boolean(receiptForm)} onClick={() => setReceiptForm({ supplier: groups[0].supplier, groups })}>Evidentiraj prijem</button>
+          <small>Nabavke ({groups.length}) · {groups.flatMap(({ items }) => items).reduce((sum, item) => sum + remaining(item), 0)} kom. za prijem</small></div>
+          <button className="button button-light" type="button" disabled={disabled} onClick={() => setReceiptForm({ supplier: groups[0].supplier, groups })}>{groups.length > 1 ? "Prijem za sve" : "Evidentiraj prijem"}</button>
         </div>
-        <div className="procful-receipt-groups">{groups.map((group) => <div key={group.id}><span>{group.order.reference} · {group.items.reduce((sum, item) => sum + remaining(item), 0)} kom.</span>
-          <button className="button button-light" type="button" disabled={disabled || Boolean(receiptForm)} onClick={() => setReceiptForm({ supplier: group.supplier, groups: [group] })}>Prijem za {group.order.reference}</button></div>)}</div>
+        <div className="procful-receipt-groups">{groups.map((group) => <div key={group.id}><span>{group.order.reference}{group.supplier_reference && " · " + group.supplier_reference} · {group.items.reduce((sum, item) => sum + remaining(item), 0)} kom.</span>
+          {groups.length > 1 && <button className="button button-light" type="button" disabled={disabled} onClick={() => setReceiptForm({ supplier: group.supplier, groups: [group] })}>Prijem za {group.order.reference}</button>}</div>)}</div>
       </section>)}
       {data.receipt_groups.length === 0 && <p className="procful-empty">Nema robe koja čeka prijem.</p>}
       <h3>Evidencija prijema</h3>

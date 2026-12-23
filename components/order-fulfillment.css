@@ -232,6 +232,23 @@
 }
 .order-shipment-preview dt { color: #526776; font-size: 12px; }
 .order-shipment-preview dd { margin: 3px 0 0; color: #1e3e51; font-size: 13px; font-weight: 650; }
+.order-shipment-preview > div:last-child { background: #e4f4ef; }
+.order-shipment-preview > div:last-child dd { font-size: 16px; color: #145947; }
+.order-shipment-manual {
+  min-width: 0;
+  border-top: 1px solid #dce5ee;
+  font-size: 13px;
+}
+.order-shipment-manual > summary {
+  min-height: 44px;
+  padding: 13px 4px;
+  color: #1c557e;
+  cursor: pointer;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.order-shipment-manual input { scroll-margin-block: 110px 22px; }
+.order-shipment-manual[open] > summary { color: #1e3e51; }
 .order-shipment-form { display: grid; min-width: 0; gap: 9px; }
 .order-shipment-fields {
   display: grid;

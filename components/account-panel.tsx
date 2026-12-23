@@ -58,7 +58,7 @@ import AdminComplaints from "./admin-complaints";
 import AdminOrderActions from "./admin-order-actions";
 import AdminOrderCard from "./admin-order-card";
 import AdminOrderPayment from "./admin-order-payment";
-import OrderWorkspace, { batchReady, canPrepare, shortcut, useOrderList, type BatchStage } from "./admin-orders-workspace";
+import OrderWorkspace, { invoiceKey, batchReady, canPrepare, shortcut, useOrderList, type BatchStage } from "./admin-orders-workspace";
 import { useFiscalMail, type FiscalMailRecord } from "./fiscal-mail";
 import OrderFulfillment, {
   ShippingOrderFilter,
@@ -166,7 +166,7 @@ type ShopSettings = {
   company_address: string;
 };
 type AdminData = {
-  counts: { products: number; orders: number; pendingB2b: number };
+  counts: { products: number; orders: number; filteredOrders?: number; pendingB2b: number };
   orders: Order[];
   applications: Application[];
   settings: ShopSettings;
@@ -345,7 +345,15 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const [adminTab, setAdminTab] = useState<AdminSection["id"]>("procurement");
   const [requestedOrder, setRequestedOrder] = useState("");
   const [orderPage, setOrderPage] = useState(0);
-  const adminDataUrl = orderPage ? "/api/admin?page=" + orderPage : "/api/admin";
+  const [orderPeriod, setOrderPeriod] = useState({ from: "", to: "" });
+  const [orderQuery, setOrderQuery] = useState("");
+  const orderParams = new URLSearchParams();
+  if (orderPage) orderParams.set("page", String(orderPage));
+  if (orderPeriod.from) orderParams.set("from", orderPeriod.from);
+  if (orderPeriod.to) orderParams.set("to", orderPeriod.to);
+  const invoice = invoiceKey(orderQuery);
+  if (invoice) orderParams.set("invoice", invoice);
+  const adminDataUrl = orderParams.size ? "/api/admin?" + orderParams.toString() : "/api/admin";
   const [batchMessage, setBatchMessage] = useState("");
   const focusedOrder = useRef("");
   const [deliveryRevision, setDeliveryRevision] = useState(0);
@@ -452,6 +460,8 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
         requestId.current += 1;
         setOrders([]);
         setOrderPage(0);
+        setOrderQuery("");
+        setOrderPeriod({ from: "", to: "" });
         setBatchMessage("");
         setOpenOrders({});
         setBusiness(null);
@@ -616,11 +626,12 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     return () => controller.abort();
   }, [loadCalculusSettings, showCalculusSettings]);
 
-  const onPostStatus = useCallback((id: string, status: string) => {
+  const onPostStatus = useCallback((id: string, status: string, code: string | null) => {
     setAdmin(previous => {
-      if (!previous || previous.orders.find(order => order.id === id)?.post_express?.status === status) return previous;
+      const current = previous?.orders.find(order => order.id === id)?.post_express;
+      if (!previous || (current?.status === status && (current.code ?? null) === code)) return previous;
       return { ...previous, orders: previous.orders.map(order =>
-        order.id === id ? { ...order, post_express: { status } } : order) };
+        order.id === id ? { ...order, post_express: { status, code } } : order) };
     });
   }, []);
   const pendingCalculusOrders = mode === "admin" && adminTab === "orders" && Boolean(admin?.calculusEnabled &&
@@ -933,7 +944,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       const result = await api<CalculusOrderTransfer>("/api/admin/calculus", {
         method: "POST",
         body: JSON.stringify({ orderId }),
-      }, 100_000);
+      }, 185_000);
       if (!["sending", "review_required", "exported"].includes(result.state))
         throw new ApiFailure("Ishod slanja nije potvrđen. Proverite Calculus po referenci porudžbine.", 502);
       if (activeUserId.current !== actorId) return;
@@ -1138,7 +1149,10 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const calculusFilteredOrders = filterCalculusOrders(admin?.orders ?? [], calculusFilter);
   const orderList = useOrderList(
     filterShippingOrders(calculusFilteredOrders, shippingFilter).filter(order => fiscalMail.matches(order)),
-    requestedOrder,
+    requestedOrder, orderPeriod, orderQuery, (query) => {
+      if (invoiceKey(query) !== invoice) setOrderPage(0);
+      setOrderQuery(query);
+    },
   );
   const visibleAdminOrders = orderList.visible;
   const downloadableOrders = visibleAdminOrders.filter((order) => !order.demo).length;
@@ -2230,10 +2244,11 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                   )}
                   {adminTab === "orders" && (
                   <div className="panel account-admin-section orders-space">
-                    <OrderWorkspace list={orderList} count={admin.counts.orders} page={orderPage}
+                    <OrderWorkspace list={orderList} count={admin.counts.filteredOrders ?? admin.counts.orders} page={orderPage}
+                      onPeriod={period => { orderList.clear(); setOrderPage(0); setOrderPeriod(period); }}
                       onPage={n => { orderList.clear(); setOrderPage(n); setOpenOrders({}); }}
                       extraCount={[calculusFilter, shippingFilter, fiscalMail.filter].filter(f => f !== "all").length}
-                      onReset={() => { orderList.reset(); setCalculusFilter("all"); setShippingFilter("all"); fiscalMail.resetFilter(); }}
+                      onReset={() => { orderList.reset(); setOrderPage(0); setOrderPeriod({ from: "", to: "" }); setCalculusFilter("all"); setShippingFilter("all"); fiscalMail.resetFilter(); }}
                       busy={!!savingId} refreshing={dataBusy} onRefresh={() => void loadData()}
                       onStage={(stage, rows) => void batchStage(stage, rows)}
                       advanced={<>
@@ -2281,7 +2296,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       </div>
                     )}
                     {!visibleAdminOrders.length && (
-                      <p className="muted">{admin.orders.length ? "Nema porudžbina u izabranom prikazu." : "Još nema porudžbina."}</p>
+                      <p className="muted">{admin.counts.orders ? "Nema porudžbina u izabranom prikazu." : "Još nema porudžbina."}</p>
                     )}
                     {visibleAdminOrders.map((order) => (
                       <AdminOrderCard

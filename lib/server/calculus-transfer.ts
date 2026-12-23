@@ -15,16 +15,17 @@ import {
   type CalculusConfig,
 } from "./calculus";
 import { getAdminClient, HttpError } from "./supabase";
+import { resolveRetailBuyer, type BuyerStatus } from "./calculus-customer";
 import { observeOtp } from "./otp-observation";
 
 const claimSchema = calculusExportRow.extend({ claimed: z.boolean() });
-const stateFields = "state,document_id,document_number,updated_at";
+const stateFields = "state,document_id,document_number,buyer_status,updated_at";
 const unavailable = "Evidencija prenosa u Calculus trenutno nije dostupna.";
 const ineligible = "Za prenos u Calculus porudžbina mora biti primljena ili u obradi. Proverite da li se plaća pouzećem, ima važeću rezervaciju na kartici ili potvrđenu uplatu.";
 const adminRequired = "Potreban je administratorski pristup.";
 type ExportRow = z.infer<typeof calculusExportRow>;
 const orderFields =
-  "reference,status,demo,currency,payment_method,payment_status,customer,total,discount_percent,delivery_fee_snapshot,payable_total,order_items(product_id,name,quantity,unit_price,line_total,supplier_sku)";
+  "reference,status,updated_at,demo,currency,payment_method,payment_status,customer,total,discount_percent,delivery_fee_snapshot,payable_total,order_items(product_id,name,quantity,unit_price,line_total,supplier_sku)";
 
 export function calculusTransferReady() {
   if (process.env.CALCULUS_DRAFT_EXPORT_ENABLED !== "true") return false;
@@ -102,11 +103,12 @@ export async function inspectCalculusOrder(orderId: string, config = loadCalculu
   };
 }
 
-async function saveExport(orderId: string, state: ExportRow["state"], documentId: string | null, documentNumber?: string | null) {
+async function saveExport(orderId: string, state: ExportRow["state"], documentId: string | null, documentNumber?: string | null, buyer?: BuyerStatus) {
   const { data, error } = await getAdminClient(AbortSignal.timeout(3000))
     .from("calculus_order_exports")
     .update({
       state, document_id: documentId, updated_at: new Date().toISOString(),
+      ...(buyer ? { buyer_status: buyer } : {}),
       ...(documentNumber === undefined ? {} : { document_number: documentNumber }),
     })
     .eq("order_id", orderId).eq("state", "sending").select(stateFields).single();
@@ -147,7 +149,8 @@ export async function transferCalculusOrder(orderId: string, actorId: string, co
   const prepared = prepareCalculusDraft(order, config.settings, codes);
   const draft = await resolveCalculusDraft(config, prepared, Date.now() + 45_000);
   const { data, error } = await getAdminClient(AbortSignal.timeout(4000))
-    .rpc("claim_calculus_order_export", { p_order_id: orderId, p_actor_id: actorId });
+    .rpc("claim_calculus_order_snapshot", { p_order_id: orderId, p_actor_id: actorId, p_updated_at: order.updated_at });
+  if (error?.message === "CALCULUS_ORDER_CHANGED") throw new HttpError(409, "Porudžbina je promenjena. Osvežite je i ponovite prenos.");
   if (error?.message === "CALCULUS_ORDER_NOT_FOUND") throw new HttpError(404, "Porudžbina ne postoji.");
   if (error?.message === "CALCULUS_ORDER_INELIGIBLE") throw new HttpError(409, ineligible);
   if (error?.message === "CALCULUS_ADMIN_REQUIRED") throw new HttpError(403, adminRequired);
@@ -156,14 +159,22 @@ export async function transferCalculusOrder(orderId: string, actorId: string, co
   if (!claim.claimed) return visibleCalculusExport(claim);
 
   let documentId: string | null = null;
+  let buyer: BuyerStatus | undefined;
   try {
+    if (!order.customer?.billingCompany) {
+      // Registration is part of the existing, claimed invoice workflow only.
+      // On a conflict retain the shared draft, never edit the shared contact.
+      const contact = await resolveRetailBuyer(config, orderId, order.customer);
+      buyer = contact.status;
+      if (contact.id) draft.header.komitentID = contact.id;
+    }
     const written = await writeCalculusDraft(config, draft, async (id) => {
       documentId = id;
-      await saveExport(orderId, "sending", id);
+      await saveExport(orderId, "sending", id, undefined, buyer);
     });
-    return visibleCalculusExport(await saveExport(orderId, "exported", written.documentId, written.documentNumber));
+    return visibleCalculusExport(await saveExport(orderId, "exported", written.documentId, written.documentNumber, buyer));
   } catch {
-    const review = await saveExport(orderId, "review_required", documentId).catch(() => null);
+    const review = await saveExport(orderId, "review_required", documentId, undefined, buyer).catch(() => null);
     if (review) return visibleCalculusExport(review);
     const recorded = await readExport(orderId).catch(() => null);
     if (recorded?.state === "exported") return visibleCalculusExport(recorded);

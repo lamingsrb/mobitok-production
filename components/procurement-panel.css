@@ -41,12 +41,12 @@
 .procurement-panel p {
   line-height: 1.7;
 }
-.proc-intro {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 32px;
-  padding: 30px 0 26px;
+.account-panel.is-admin .procurement-panel .proc-title {
+  font-size: clamp(20px, 2vw, 26px);
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  margin: 12px 0 8px;
 }
 .proc-eyebrow {
   display: flex;
@@ -56,48 +56,6 @@
   font-size: 9px;
   letter-spacing: 0.13em;
   font-weight: 750;
-}
-.proc-intro h2 {
-  margin: 16px 0 12px;
-  font-size: clamp(29px, 3vw, 42px);
-  line-height: 1.15;
-  letter-spacing: -0.055em;
-  font-weight: 600;
-}
-.proc-intro h2 span {
-  color: #788573;
-}
-.proc-intro p {
-  max-width: 510px;
-  font-size: 13px;
-  color: var(--proc-muted);
-  margin: 0;
-}
-.proc-flow {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  color: #819074;
-  flex-shrink: 0;
-}
-.proc-flow > span {
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  gap: 12px;
-  font-size: 10px;
-}
-.proc-flow > span > svg {
-  box-sizing: content-box;
-  padding: 15px;
-  border-radius: 18px;
-  border: 1px solid #e1e8d8;
-  background: #f3f6ed;
-  color: #4f6e3e;
-}
-.proc-flow > span:last-child > svg {
-  background: #dff090;
-  border-color: #dff090;
 }
 .proc-banner {
   display: flex;
@@ -142,8 +100,6 @@
   color: #3f6237;
 }
 .proc-banner.is-warning { background: #fff6e7; border-color: #ead8b8; color: #8c6833; }
-.account-panel.is-admin .proc-intro { padding: 24px 0 20px; }
-.account-panel.is-admin .proc-intro h2 { font-size: 32px; margin: 12px 0 9px; }
 .proc-banner button {
   border: 0;
   border-bottom: 1px solid currentColor;
@@ -1238,18 +1194,6 @@
   .proc-queue-main .proc-supplier-mark {
     display: none;
   }
-  .proc-intro {
-    gap: 20px;
-  }
-  .proc-flow {
-    gap: 8px;
-  }
-  .proc-flow > span > svg {
-    padding: 12px;
-  }
-  .proc-flow > span {
-    font-size: 9px;
-  }
   .proc-detail-heading h3 {
     font-size: 21px;
   }
@@ -1260,20 +1204,6 @@
   }
 }
 @media (max-width: 760px) {
-  .account-panel.is-admin .proc-intro { padding: 20px 0 15px; }
-  .account-panel.is-admin .proc-intro h2 { font-size: 28px; }
-  .proc-intro {
-    padding: 23px 0 22px;
-  }
-  .proc-intro h2 {
-    font-size: 34px;
-  }
-  .proc-flow {
-    display: none;
-  }
-  .proc-intro p {
-    font-size: 12px;
-  }
   .proc-metrics {
     grid-template-columns: 1fr 1fr;
     gap: 10px;
@@ -1560,5 +1490,6 @@
 
 @media (max-width: 760px) {
   .proc-view-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .proc-view-switch button { min-width: 0; }
+  .proc-view-switch button { min-width: 0; font-size: 12px; line-height: 1.25; white-space: normal; }
+  .proc-view-switch button svg { flex-shrink: 0; }
 }

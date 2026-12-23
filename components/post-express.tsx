@@ -1,31 +1,42 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { ExternalLink, LoaderCircle, Truck } from "lucide-react";
 import {
   belgradeDay, lastPostExpressDay, postExpressAddress, defaultPostExpressPreferences, postExpressErrorText, postExpressInput,
   postExpressStatusLabels, splitShipmentAddress, webExpressNew, webExpressPortal,
   type PostExpressPreferences, type PostExpressState,
 } from "@/lib/post-express";
-import { rsd, type DispatchPrintData } from "./order-print";
+import { orderDateTime, rsd, type DispatchPrintData } from "./order-print";
 import "./post-express.css";
 
 type Api = <T>(path: string, init?: RequestInit, timeoutMs?: number) => Promise<T>;
 
-export default function PostExpressPreparation({ api, orderId, version, dispatch, disabled, onStatus }: {
-  onStatus?: (id: string, status: string) => void;
+export type PostStatusChange = (id: string, status: string, code: string | null) => void;
+
+export default function PostExpressPreparation({
+  api, orderId, version, dispatch, disabled, onStatus, knownStatus, weight, setWeight, onManualEntry, submitting, setSubmitting,
+}: {
+  onStatus?: PostStatusChange;
+  knownStatus?: string;
+  weight: string;
+  setWeight: Dispatch<SetStateAction<string>>;
+  submitting: boolean;
+  setSubmitting: (value: boolean) => void;
+  onManualEntry: () => void;
   api: Api; orderId: string; version: number; dispatch: DispatchPrintData; disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [state, setState] = useState<PostExpressState | null>(null);
   const [error, setError] = useState("");
   const original = splitShipmentAddress(dispatch.address);
   const suggested = postExpressAddress(dispatch.city, original);
   const citySuggested = suggested.city !== dispatch.city;
   const [address, setAddress] = useState(suggested);
-  const [weight, setWeight] = useState(dispatch.weightGrams?.toString() ?? "");
+  const initialized = useRef<string | null>(null);
+  const result = useRef<HTMLDivElement>(null);
+  const focusResult = useRef(false);
   const [date, setDate] = useState(belgradeDay);
   const [preferences, setPreferences] = useState(defaultPostExpressPreferences);
   const [save, setSave] = useState(true);
@@ -33,10 +44,12 @@ export default function PostExpressPreparation({ api, orderId, version, dispatch
   const [reviewNote, setReviewNote] = useState("");
   const endpoint = "/api/admin/post-express?orderId=" + encodeURIComponent(orderId);
   const status = state?.job?.status;
-  useEffect(() => {
-    if (status) onStatus?.(orderId, status);
-  }, [status, onStatus, orderId]);
   const active = status === "queued" || status === "preparing" || status === "submitting";
+  const code = active ? null : state?.job?.code ?? null;
+  useLayoutEffect(() => {
+    if (status) onStatus?.(orderId, status, code);
+  }, [status, code, onStatus, orderId]);
+  useEffect(() => { setConfirmed(false); }, [weight]);
 
   useEffect(() => {
     if (!open) return;
@@ -52,9 +65,16 @@ export default function PostExpressPreparation({ api, orderId, version, dispatch
       const retry = data.job?.status === "failed" && data.retry?.orderId === orderId && data.retry.version === version
         ? data.retry : undefined;
       const today = belgradeDay();
-      setPreferences(retry?.preferences ?? data.preferences);
-      setSave(retry ? false : true);
-      setWeight(String(retry?.weightGrams ?? dispatch.weightGrams ?? ""));
+      // Ponovno otvaranje zadržava unos, ali izmenjeni račun za otkupninu uvek dolazi sa servera.
+      const settings = JSON.stringify(data.preferences);
+      if (initialized.current !== settings) {
+        setPreferences(retry?.preferences ?? data.preferences);
+        setSave(!retry);
+      }
+      const firstLoad = initialized.current === null;
+      initialized.current = settings;
+      if (!firstLoad) return;
+      if (retry) setWeight(current => current || String(retry.weightGrams));
       setDate(retry && retry.date >= today ? retry.date : today);
       if (retry) {
         const { city, street, number, subnumber, apartment, addressNote } = retry;
@@ -64,19 +84,23 @@ export default function PostExpressPreparation({ api, orderId, version, dispatch
       if (!cancelled) setError(err instanceof Error ? err.message : "Veza nije dostupna.");
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [api, endpoint, open, orderId, version, dispatch.city, dispatch.address, dispatch.weightGrams, dispatch.recipient, dispatch.phone, dispatch.postalCode, dispatch.collect]);
+  }, [api, endpoint, open, orderId, version, dispatch.city, dispatch.address, setWeight]);
 
   useEffect(() => {
     if (!open || !active) return;
     let cancelled = false;
-    const interval = window.setInterval(() => {
-      void api<PostExpressState>(endpoint).then(data => {
+    let timer: number;
+    async function poll() {
+      try {
+        const data = await api<PostExpressState>(endpoint);
         if (!cancelled) { setState(data); setError(""); }
-      }).catch(() => {
+      } catch {
         if (!cancelled) setError("Osvežavanje statusa nije uspelo. Pokušavamo ponovo.");
-      });
-    }, 5000);
-    return () => { cancelled = true; window.clearInterval(interval); };
+      }
+      if (!cancelled) timer = window.setTimeout(poll, 5000);
+    }
+    timer = window.setTimeout(poll, 5000);
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, [active, api, endpoint, open]);
 
   const updatePreference = <K extends keyof PostExpressPreferences>(name: K, value: PostExpressPreferences[K]) => {
@@ -84,9 +108,13 @@ export default function PostExpressPreparation({ api, orderId, version, dispatch
     setConfirmed(false);
   };
   const body = postExpressInput.safeParse({
-    orderId, version, ...address, weightGrams: Number(weight), date, preferences, savePreferences: save,
+    orderId, version, ...address, weightGrams: /^\d{1,5}$/.test(weight) ? Number(weight) : 0, date, preferences, savePreferences: save,
   });
-  const canQueue = !!state && (!status || (status === "failed" && !state.job?.portal_reference && !state.job?.tracking_number && state.job?.code !== "uncertain"));
+  const canQueue = !!state && (!status || (status === "failed" && !state.job?.portal_reference && !state.job?.tracking_number && code !== "uncertain"));
+  const pendingReview = status === "review" || (status === "failed" && !canQueue);
+  const lastStatus = knownStatus ?? status;
+  const openLabel = lastStatus === "review" ? "Proveri zahtev" : lastStatus === "saved" ? "Otvori nacrt"
+    : lastStatus === "failed" ? "Proveri podatke" : lastStatus ? "Prikaži obradu" : "Pripremi adresnicu";
   const missingBank = dispatch.collect > 0 && !preferences.bank;
   const today = belgradeDay();
   const lastDay = lastPostExpressDay(today);
@@ -101,19 +129,40 @@ export default function PostExpressPreparation({ api, orderId, version, dispatch
     : field === "date" || invalidDate ? "Izaberite današnji datum ili neki od narednih sedam dana."
     : !body.success ? "Proverite podatke za adresnicu." : "";
   const refreshing = loading || submitting;
-  async function queue() {
+  useLayoutEffect(() => {
+    if (submitting || !focusResult.current) return;
+    focusResult.current = false;
+    const answer = result.current?.querySelector<HTMLElement>('[role="alert"], .post-express-status');
+    if (!answer?.getClientRects().length) return;
+    answer.focus({ preventScroll: true });
+    answer.scrollIntoView({ block: "nearest" });
+  }, [submitting, state, error]);
+
+  async function queue(button: HTMLButtonElement) {
     if (invalidDate || !confirmed || missingBank || !body.success || !canQueue || refreshing || disabled) return;
-    setSubmitting(true); setError("");
+    setSubmitting(true); setError(""); setConfirmed(false);
     try {
       setState(await api<PostExpressState>("/api/admin/post-express", {
         method: "POST", body: JSON.stringify(body.data),
       }));
-      setConfirmed(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Zahtev nije potvrđen. Osvežite status.");
-      // A lost response may have already queued a request.
-      try { setState(await api<PostExpressState>(endpoint)); } catch { setState(null); }
-    } finally { setSubmitting(false); }
+      // Ako je nestao odgovor, čitamo stanje bez ponavljanja zahteva.
+      try {
+        const latest = await api<PostExpressState>(endpoint);
+        setState(latest);
+        if (!latest.job || latest.job.status === "failed")
+          setError(err instanceof Error ? err.message : "Zahtev nije potvrđen. Proverite status.");
+      } catch {
+        setState(null);
+        setError("Nema potvrde. Ponovo otvorite Post Express i proverite zahteve pre novog unosa.");
+      }
+    } finally {
+      // Ne vraćamo korisnika na odgovor ako je već prešao na drugi posao.
+      const bounds = button.getBoundingClientRect();
+      focusResult.current = bounds.bottom > 0 && bounds.top < window.innerHeight &&
+        (document.activeElement === button || document.activeElement === document.body);
+      setSubmitting(false);
+    }
   }
   async function resolveReview() {
     if (submitting || disabled || reviewNote.trim().length < 12) return;
@@ -131,29 +180,35 @@ export default function PostExpressPreparation({ api, orderId, version, dispatch
     <section className="post-express-box" aria-label="Post Express">
       <div className="post-express-title">
         <span><Truck size={18} aria-hidden="true" /> Post Express</span>
-        <button type="button" data-open-post-express={orderId} className="button button-light" onClick={() => setOpen(value => !value)} aria-expanded={open}>
-          {open ? "Zatvori" : "Pripremi adresnicu"}
+        <button type="button" data-open-post-express={orderId} className={open ? "button button-light" : "button button-dark"}
+          disabled={submitting} onClick={() => setOpen(value => !value)} aria-expanded={open}>
+          {open ? "Zatvori" : openLabel}
         </button>
       </div>
-      {open && <div className="post-express-body">
+      {open && <div className="post-express-body" ref={result}>
         {loading && <p role="status">Učitavam podešavanja i stanje zahteva…</p>}
-        {!!error && <p role="alert" className="order-fulfillment-warning">{error}</p>}
-        {state && <div className="post-express-info">
-          <p>{state.portalVerifiedAt ? "Pristup Web Express portalu potvrđen." : "Čeka se potvrda pristupa portalu."}</p>
-          {state.wspStatus === "not_registered" && <p>Za automatsko praćenje pošiljke Pošta treba da aktivira WSP pristup. Priprema ide kroz Web Express.</p>}
-          <a href={webExpressPortal} target="_blank" rel="noopener noreferrer">Pregled zahteva kod Pošte <ExternalLink size={14} /></a>
-        </div>}
-        {state?.job && <div className="post-express-status" role="status">
+        {!!error && <p role="alert" tabIndex={-1} className="order-fulfillment-warning">{error}</p>}
+        {state?.job && <div className="post-express-status" role="status" tabIndex={-1} data-status={pendingReview ? "review" : status}>
           <strong>{active && <LoaderCircle size={16} className="post-express-spinner" aria-hidden="true" />} {postExpressStatusLabels[state.job.status]}</strong>
+          <span><b>{dispatch.reference}</b> · {dispatch.recipient} · <time dateTime={state.job.updated_at}>{orderDateTime(state.job.updated_at)}</time></span>
           {state.job.portal_reference && <span>Broj zahteva {state.job.portal_reference}</span>}
           {state.job.tracking_number && <span>Broj pošiljke {state.job.tracking_number}</span>}
-          {state.job.code && <span>{postExpressErrorText[state.job.code] || "Proverite stanje u portalu."}</span>}
+          {status === "saved" && <span>Sačuvan je nacrt. Slanje zahteva i štampu adresnice završite u Web Express-u.</span>}
+          {pendingReview && <span>Pošta nije potvrdila ishod. Proverite zahteve u pripremi i poslate zahteve po primaocu. Do tada nemojte praviti novi zahtev.</span>}
+          {canQueue && code && <span>{postExpressErrorText[code] || "Proverite stanje u portalu."}</span>}
           {active && <span>Možete nastaviti rad. Status se osvežava automatski.</span>}
+        </div>}
+        {state && !active && !canQueue && <div className="order-shipment-actions">
+          <a className="button button-dark" href={webExpressPortal} target="_blank" rel="noopener noreferrer">
+            Pregled zahteva kod Pošte <ExternalLink size={14} aria-hidden="true" />
+          </a>
+          <button className="button button-light" type="button" disabled={disabled || submitting} onClick={onManualEntry}>
+            Imam broj sa adresnice
+          </button>
         </div>}
         {state?.job?.status === "review" && !state.job.portal_reference && !state.job.tracking_number &&
           <details className="post-express-settings">
             <summary>Zahtev nije pronađen kod Pošte?</summary>
-            <p>Prvo proverite pregled zahteva, uključujući zahteve u pripremi. Ako zahtev postoji, preuzmite adresnicu i evidentirajte broj pošiljke.</p>
             <label className="post-express-review">Ako ste potvrdili da zahtev nije nastao, upišite šta ste proverili.
               <textarea className="field" minLength={12} maxLength={400} value={reviewNote} onChange={event => setReviewNote(event.target.value)} />
             </label>
@@ -161,8 +216,7 @@ export default function PostExpressPreparation({ api, orderId, version, dispatch
               onClick={() => void resolveReview()}>Potvrdi da zahtev ne postoji</button>
           </details>}
         {canQueue && <>
-          <p>Primalac {dispatch.recipient} · {dispatch.phone} · {dispatch.postalCode}</p>
-          <p>Adresa iz porudžbine <strong>{dispatch.address}, {dispatch.city}</strong></p>
+          <p><strong>{dispatch.recipient}</strong> · {dispatch.phone}<br />{dispatch.address}, {dispatch.postalCode} {dispatch.city}</p>
           {citySuggested && <p className="post-express-info">Pošta za Zvezdaru koristi naselje Beograd. Proverite mesto i opštinu u napomeni pre potvrde. Adresa kupca ostaje nepromenjena.</p>}
           {original.apartment && <p>Broj iza kose crte predložen je kao stan. Proverite da li je to stan ili podbroj.</p>}
           {state.retry?.version === version && state.retry.orderId === orderId && <p className="post-express-info">Vraćeni su podaci prethodnog pokušaja. Proverite datum i važeći račun za otkupninu pa ponovo potvrdite zahtev.</p>}
@@ -174,7 +228,7 @@ export default function PostExpressPreparation({ api, orderId, version, dispatch
             <label>Podbroj<input className="field" value={address.subnumber} maxLength={9} onChange={e => { setAddress(a => ({ ...a, subnumber: e.target.value })); setConfirmed(false); }} /></label>
             <label>Stan<input className="field" value={address.apartment} maxLength={9} onChange={e => { setAddress(a => ({ ...a, apartment: e.target.value })); setConfirmed(false); }} /></label>
             <label>Napomena za adresu<input className="field" value={address.addressNote} maxLength={160} onChange={e => { setAddress(a => ({ ...a, addressNote: e.target.value })); setConfirmed(false); }} /></label>
-            <label>Masa (g)<input className="field" type="number" inputMode="numeric" min={1} max={50000} step={1} value={weight} onChange={e => { setWeight(e.target.value); setConfirmed(false); }} /></label>
+            <label>Masa (g)<input className="field" inputMode="numeric" maxLength={5} value={weight} onChange={e => { setWeight(e.target.value); setConfirmed(false); }} /></label>
             <label>Datum predaje<input className="field" type="date" min={today} max={lastDay} value={date} onChange={e => { setDate(e.target.value); setConfirmed(false); }} /></label>
           </div>
           <details className="post-express-settings" open={!state.portalVerifiedAt || missingBank || field === "preferences"}>
@@ -197,11 +251,16 @@ export default function PostExpressPreparation({ api, orderId, version, dispatch
           {!!invalidField && <p role="status" className="order-fulfillment-warning">{invalidField}</p>}
           {missingBank && <p className="order-fulfillment-warning">Unesite i proverite ugovoreni račun za isplatu otkupnine.</p>}
           <label className="post-express-check"><input type="checkbox" disabled={disabled || refreshing || !body.success || invalidDate || missingBank} checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> Potvrđujem podatke, račun za otkupninu i pripremu zahteva kod Pošte.</label>
-          <button type="button" className="button button-dark" disabled={disabled || refreshing || !confirmed || missingBank || !body.success || invalidDate} onClick={() => void queue()}>
-            {submitting ? "Zakazujem…" : "Sačuvaj zahtev u Web Express-u"}
+          <button type="button" className="button button-dark" disabled={disabled || refreshing || !confirmed || missingBank || !body.success || invalidDate} onClick={e => void queue(e.currentTarget)}>
+            {submitting ? "Čuvam…" : "Sačuvaj nacrt u Web Express-u"}
           </button>
-          <p>Zahtev za dolazak kurira i štampu zvanične adresnice završite u portalu Pošte.</p>
+          <p>Slanje zahteva i štampu adresnice završite u <a href={webExpressPortal} target="_blank" rel="noopener noreferrer">portalu Pošte</a>.</p>
         </>}
+        {state && <details className="post-express-settings post-express-connection">
+          <summary>Pristup i praćenje pošiljke</summary>
+          <p>{state.portalVerifiedAt ? "Pristup Web Express portalu potvrđen." : "Čeka se potvrda pristupa portalu."}</p>
+          {state.wspStatus === "not_registered" && <p>Za automatsko praćenje pošiljke Pošta treba da aktivira WSP pristup.</p>}
+        </details>}
         {!state && !loading && <a href={webExpressNew} target="_blank" rel="noopener noreferrer">Otvori portal Pošte <ExternalLink size={14} /></a>}
       </div>}
     </section>

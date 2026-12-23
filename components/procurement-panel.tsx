@@ -18,7 +18,6 @@ import {
   Copy,
   Download,
   Info,
-  Layers3,
   LoaderCircle,
   Package,
   RefreshCw,
@@ -30,7 +29,7 @@ import {
 } from "lucide-react";
 import { prikazIznosa } from "@/lib/pricing";
 import SupplierSourceEditor from "./supplier-source-editor";
-import ProcurementFulfillment from "./procurement-fulfillment";
+import ProcurementFulfillment, { downloadProcurementCsv } from "./procurement-fulfillment";
 import {
   PrintButton,
   ShippingDetails,
@@ -268,11 +267,6 @@ function uniqueOrders(groups: ProcurementGroup[], all: ProcurementGroup[]) {
     return true;
   }).map((group) => printableOrder(group, all));
 }
-function csvCell(value: unknown) {
-  const raw = String(value ?? "");
-  const safe = /^[\s\uFEFF]*[=+\-@\t\r\n]/.test(raw) ? `'${raw}` : raw;
-  return `"${safe.replaceAll('"', '""')}"`;
-}
 function exportGroup(group: ProcurementGroup) {
   const shipping = printableOrder(group, [group]);
   const payment = paymentInstruction(shipping);
@@ -321,22 +315,10 @@ function exportGroup(group: ProcurementGroup) {
       payment.collect === null ? "Ne slati" : `${payment.collect} RSD`,
     ]),
   ];
-  const blob = new Blob(
-    ["\uFEFF" + rows.map((row) => row.map(csvCell).join(";")).join("\r\n")],
-    { type: "text/csv;charset=utf-8" },
+  downloadProcurementCsv(
+    `${group.demo ? "TEST-" : ""}nabavka-${group.order.reference}-${group.supplier}.csv`,
+    rows,
   );
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download =
-    `${group.demo ? "TEST-" : ""}nabavka-${group.order.reference}-${group.supplier}.csv`.replace(
-      /[^a-zA-Z0-9._-]/g,
-      "_",
-    );
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function Status({ status, reviewed = false }: { status: ProcurementStatus; reviewed?: boolean }) {
   const isReviewed = status === "pending" && reviewed;
@@ -415,10 +397,18 @@ export default function ProcurementPanel({ api }: { api: Api }) {
   const [message, setMessage] = useState("");
   const [messageWarning, setMessageWarning] = useState(false);
   const [view, setView] = useState<"queue" | "suppliers" | "purchase" | "receipts">("queue");
-  const [receiptFocusId, setReceiptFocusId] = useState<string | null>(null);
+  const [receiptFocusIds, setReceiptFocusIds] = useState<string[]>([]);
   const [fulfillmentRefresh, setFulfillmentRefresh] = useState(0);
   const [fulfillmentSaving, setFulfillmentSaving] = useState(false);
-  const clearReceiptFocus = useCallback(() => setReceiptFocusId(null), []);
+  const clearReceiptFocus = useCallback(() => setReceiptFocusIds([]), []);
+  function openReceipts(ids: string[]) {
+    setSelectedId(null);
+    setMobileDetail(false);
+    setMessage("");
+    setError("");
+    setReceiptFocusIds(ids);
+    setView("receipts");
+  }
   const fulfillmentChanged = useCallback(() => {
     setOffset(0);
     setSelectedId(null);
@@ -520,10 +510,7 @@ export default function ProcurementPanel({ api }: { api: Api }) {
     if (saving || group.stage === stage) return;
     if (!group.demo && stage !== "received" && group.items.some((item) => item.received_quantity > 0)) return;
     if (stage === "received" && !group.demo) {
-      setSelectedId(null);
-      setMobileDetail(false);
-      setReceiptFocusId(group.id);
-      setView("receipts");
+      openReceipts([group.id]);
       return;
     }
     const label = stageLabels[stage];
@@ -760,36 +747,8 @@ export default function ProcurementPanel({ api }: { api: Api }) {
 
   return (
     <div className="procurement-panel">
-      <div className="proc-intro">
-        <div>
-          <span className="proc-eyebrow">
-            <Layers3 size={15} /> NABAVKA BEZ PREKLAPANJA
-          </span>
-          <h2>
-            Jedna porudžbina.
-            <br />
-            <span>Jasan sledeći korak.</span>
-          </h2>
-          <p>
-            Sistem razdvaja artikle po dobavljaču. Vi dobijate spremne liste i
-            pratite svaki deo do prijema.
-          </p>
-        </div>
-        <div className="proc-flow" aria-label="Tok nabavke">
-          <span>
-            <ClipboardList size={18} /> Priprema
-          </span>
-          <ChevronRight size={15} />
-          <span>
-            <Truck size={18} /> Dobavljač
-          </span>
-          <ChevronRight size={15} />
-          <span>
-            <Package size={18} /> Prijem
-          </span>
-        </div>
-      </div>
-      {demoCount > 0 && (
+      <h2 className="proc-title">Nabavka</h2>
+      {demoCount > 0 && orderMode === "demo" && view === "queue" && (
         <div className="proc-banner is-demo">
           <ShieldCheck size={20} />
           <div>
@@ -821,7 +780,7 @@ export default function ProcurementPanel({ api }: { api: Api }) {
             <Copy size={17} /> Za poručivanje
           </button>
           <button type="button" aria-pressed={view === "receipts"} disabled={fulfillmentSaving}
-            onClick={() => { setReceiptFocusId(null); setView("receipts"); }}>
+            onClick={() => openReceipts([])}>
             <Package size={17} /> Prijem robe
           </button>
           <button
@@ -867,7 +826,7 @@ export default function ProcurementPanel({ api }: { api: Api }) {
       )}
       {view === "purchase" || view === "receipts" ? (
         <ProcurementFulfillment api={api} view={view} refreshVersion={fulfillmentRefresh}
-          focusGroupId={receiptFocusId} onFocusHandled={clearReceiptFocus}
+          focusGroupIds={receiptFocusIds} onFocusHandled={clearReceiptFocus} onOpenReceipts={openReceipts}
           onChanged={fulfillmentChanged} onBusyChange={setFulfillmentSaving} />
       ) : (busy && !data) || (view === "suppliers" && (busy || !supplierStatsReady) && !error) ? (
         <div className="proc-empty" role="status">
