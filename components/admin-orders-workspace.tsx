@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ChevronDown, Filter, RefreshCw, Search, X } from "lucide-react";
+import { ChevronDown, Filter, RefreshCw, Search, Truck, X } from "lucide-react";
 import { belgradeDay } from "@/lib/post-express";
 import type { Order } from "./account-panel";
-import { canPackOrder } from "./order-fulfillment";
+import { canPackOrder, postExpressPending } from "./order-fulfillment";
 import { paymentInstruction } from "./order-print";
 import "./admin-orders-workspace.css";
 
@@ -32,7 +32,8 @@ export function batchReady(order: Order, stage: BatchStage) {
   const f = order.fulfillment;
   if (!f || order.demo || !canPrepare(order)) return false;
   return stage === "packed" ? canPackOrder(order) :
-    f.stage === "label_created" && Boolean(f.shipment_number && f.canShip);
+    (f.stage === "fiscalized" || f.stage === "label_created") && f.canShip === true &&
+    !f.shipped_at && !postExpressPending(order) && !order.supplier_orders?.some(group => group.status === "issue");
 }
 
 export type OrderShortcut = { label: string; to: "details" | "post" | "payment" | "stage" | "shipping"; warning?: boolean };
@@ -51,11 +52,11 @@ export function shortcut(order: Order): OrderShortcut {
       (!f.shipment_provider || f.shipment_provider === "post_express")) {
     const status = order.post_express?.status;
     if (status === "review") return { label: "Proveri u Pošti", to: "post", warning: true };
-    if (status && ["queued", "preparing", "submitting"].includes(status)) return { label: "Pošta · obrada", to: "post" };
+    if (postExpressPending(order)) return { label: "Pošta · obrada", to: "post" };
     if (status === "failed") return { label: "Post Express · greška", to: "post", warning: true };
     return { label: status === "saved" ? "Nacrt u Pošti" : "Post Express", to: "post" };
   }
-  if (f?.stage === "label_created") return { label: "Predaja kuriru", to: "stage" };
+  if (f?.stage === "label_created") return { label: "Adresnica", to: "shipping" };
   if (f?.stage === "fiscalized") return { label: "Isporuka", to: "shipping" };
   if (canPackOrder(order)) return { label: "Pakovanje", to: "stage" };
   if (f?.stage === "packed") return { label: "Fiskalni račun", to: "shipping" };
@@ -140,6 +141,10 @@ export default function OrderWorkspace({ list, advanced, extraCount, onReset, bu
   onPage: (n: number) => void;
 }) {
   const { selected, selectable, view, method, query, sort, period } = list;
+  const ready = !selected.length && (view === "active" || view === "dispatch")
+    ? selectable.filter(order => batchReady(order, "shipped")) : [];
+  const allShown = ready.length === list.visible.length && !page && count <= 100 && !query &&
+    !period.from && !period.to && method === "all" && !extraCount;
   const today = belgradeDay();
   const yesterday = new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10);
   const hasDates = !!(period.from || period.to);
@@ -151,6 +156,12 @@ export default function OrderWorkspace({ list, advanced, extraCount, onReset, bu
     <div className="orders-tools">
       <div className="orders-heading">
         <h2>Porudžbine</h2>
+        {ready.length > 1 && ready.length <= 50 &&
+          <button type="button" className="orders-handoff-all" disabled={busy || refreshing}
+            onClick={() => onStage("shipped", ready)}>
+            <Truck size={17} aria-hidden="true" />
+            {allShown ? "Sve predato kuriru" : "Predato kuriru · spremni"} ({ready.length})
+          </button>}
         <button type="button" onClick={onRefresh} disabled={refreshing || busy}><RefreshCw size={15} className={refreshing ? "account-spin" : ""} /> Osveži</button>
       </div>
       {pages > 1 && <div className="orders-pages">
@@ -208,13 +219,13 @@ export default function OrderWorkspace({ list, advanced, extraCount, onReset, bu
         {!!selected.length && <>
           <button type="button" onClick={list.clear} disabled={busy}>Poništi izbor</button>
           {(["packed", "shipped"] as const).map(stage => selected.every(o => batchReady(o, stage)) &&
-            <button className="orders-batch-go" type="button" key={stage} disabled={busy}
+            <button className="orders-batch-go" type="button" key={stage} disabled={busy || refreshing}
               onClick={() => onStage(stage, selected)}>{stage === "packed" ? "Spakovano" : "Predato kuriru"} ({selected.length})</button>)}
         </>}
         {print}
       </div>
       {!!selected.length && !selected.every(o => batchReady(o, "packed")) && !selected.every(o => batchReady(o, "shipped")) &&
-        <small>Za zajedničku promenu izaberi samo porudžbine spremne za pakovanje ili samo one sa adresnicom spremne za predaju.</small>}
+        <small>Za zajedničku promenu izaberi samo porudžbine spremne za pakovanje ili samo one spremne za predaju kuriru.</small>}
     </div>
   );
 }

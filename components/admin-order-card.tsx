@@ -6,7 +6,7 @@
 
 import type { ReactNode } from "react";
 import type { OrderShortcut } from "./admin-orders-workspace";
-import { ChevronDown, MapPin, MessageSquareText, Phone } from "lucide-react";
+import { ChevronDown, MapPin, MessageSquareText, Phone, Truck } from "lucide-react";
 import {
   OrderTotals,
   PrintButton,
@@ -73,7 +73,7 @@ export default function AdminOrderCard({
   linked,
   open,
   onToggle,
-  onPrint,
+  onPrint, onHandoff, handoffDisabled, sent,
   paymentNote, paymentAction, selected, onSelect, next,
   children,
 }: {
@@ -86,6 +86,9 @@ export default function AdminOrderCard({
   open: boolean;
   onToggle: () => void;
   onPrint: () => void;
+  onHandoff?: () => void;
+  handoffDisabled?: boolean;
+  sent?: boolean;
   paymentNote?: ReactNode;
   paymentAction?: ReactNode;
   selected: boolean;
@@ -167,7 +170,7 @@ export default function AdminOrderCard({
         </p>
 
         <div className="admin-order-badges">
-          <span className={`admin-order-badge is-status-${status}`}>{orderStatusNames[status] ?? status}</span>
+          <span className={`admin-order-badge is-status-${status}`}>{sent ? "Poslato" : orderStatusNames[status] ?? status}</span>
           <span className={`admin-order-badge is-pay-${status === "cancelled" ? "closed" : payment.tone}`}>
             {paymentMethodName(order.payment_method)}{status !== "cancelled" && <> · {payment.short}</>}
           </span>
@@ -188,7 +191,12 @@ export default function AdminOrderCard({
           <small>{status === "cancelled" ? "Otkazana" : status === "completed" ? "Ukupno" : payment.tone === "collect" ? "Za naplatu" : payment.tone === "settled" ? "Plaćeno" : payment.tone === "reserved" ? "Za proveru u banci" : "Ne slati"}</small>
           <strong>{typeof displayAmount === "number" && Number.isFinite(displayAmount) && displayAmount >= 0 ? rsd(displayAmount) : "—"}</strong>
         </div>
-        <div className="admin-order-toolbar">
+        <div className={onHandoff ? "admin-order-toolbar has-handoff" : "admin-order-toolbar"}>
+          {onHandoff &&
+            <button type="button" className="order-handoff" onClick={onHandoff} disabled={handoffDisabled}
+              aria-label={"Predato kuriru · " + order.reference}>
+              <Truck size={17} aria-hidden="true" /> Predato kuriru
+            </button>}
           <button type="button" className={next.warning ? "order-next is-warning" : "order-next"}
             onClick={jump}>{next.label}</button>
           <button

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, Clipboard, CircleAlert, LoaderCircle, PackageCheck, Truck } from "lucide-react";
 import { localOtpDraft, otpObservation, type OtpObservation, type PackingSource } from "@/lib/fulfillment-drafts";
 import {
@@ -106,6 +106,10 @@ function beforePacking(stage?: FulfillmentStage) {
 
 function supplierIssue(order: FulfillmentOrder) {
   return Boolean(order.supplier_orders?.some(group => group.status === "issue"));
+}
+
+export function postExpressPending(order: FulfillmentOrder) {
+  return ["queued", "preparing", "submitting"].includes(order.post_express?.status ?? "");
 }
 
 export function canPackOrder(order: FulfillmentOrder) {
@@ -268,7 +272,7 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
     ? prepareDispatch(order, normalizedProvider, validWeight ? enteredWeight : null, savedTracking) : null;
   const dispatch = validWeight ? preview : null;
   const offerPost = canRecord && fulfillment.stage === "fiscalized" && !fulfillment.shipment_number;
-  const preparing = offerPost && ["queued", "preparing", "submitting"].includes(order.post_express?.status ?? "");
+  const preparing = offerPost && postExpressPending(order);
   const editingForm = canRecord && editing;
   const clipboardText = dispatch
     ? ["Nalog za slanje — MOBITOK", ...dispatchRows(dispatch).map(([label, value]) => label + ": " + value)].join("\n")
@@ -361,8 +365,9 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
   );
 }
 
-export default function OrderFulfillment({ order, automation, fiscalMail, busy, locked, error, onStage, onManual, onRetry, onShipment, onShipmentReturn, onPrintDispatch, postExpressApi, onPostStatus }: {
+export default function OrderFulfillment({ order, automation, fiscalMail, busy, locked, error, onStage, onManual, onRetry, onShipment, onShipmentReturn, onPrintDispatch, postExpressApi, onPostStatus, onPostBusy }: {
   order: FulfillmentOrder;
+  onPostBusy?: (id: string, busy: boolean) => void;
   automation?: CalculusAutomation;
   fiscalMail?: ReactNode;
   busy: boolean;
@@ -384,6 +389,11 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
   const [returnForm, setReturnForm] = useState(false);
   const [returnNote, setReturnNote] = useState("");
   const [postSubmitting, setPostSubmitting] = useState(false);
+  useEffect(() => {
+    if (!postSubmitting || !onPostBusy) return;
+    onPostBusy(order.id, true);
+    return () => onPostBusy(order.id, false);
+  }, [postSubmitting, onPostBusy, order.id]);
   const fulfillment = order.fulfillment;
   if (!fulfillment || order.demo) return null;
   const fiscalized = fiscalEvidence(order);
@@ -415,7 +425,7 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
   const allowShipmentPreparation = shipping && fiscalized && !blocked && (fulfillment.canShip || fulfillment.canRecordShipment === true);
   const canEnterShipment = !blocked && fiscalized && Boolean(fulfillment.packed_at) && fulfillment.canRecordShipment === true;
   const canReturnShipment = fulfillment.stage === "shipped" && fulfillment.canReturnShipment === true;
-  const postPending = waitingForManualLabel && ["queued", "preparing", "submitting"].includes(order.post_express?.status ?? "");
+  const postPending = postExpressPending(order);
   const handover = shipping && fiscalized && !postPending && (
     <div className="order-fulfillment-dispatch">
       {waitingForManualLabel && !blocked && <p className="order-fulfillment-note">

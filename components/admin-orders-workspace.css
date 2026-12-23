@@ -26,7 +26,7 @@
   min-width: 0;
 }
 .orders-heading { justify-content: space-between; }
-.orders-heading h2 { font-size: 24px; margin: 0; letter-spacing: -.04em; }
+.orders-heading h2 { font-size: 24px; margin: 0 auto 0 0; letter-spacing: -.04em; }
 .orders-pages { font-size: 13px; }
 .orders-pages span { margin-right: auto; }
 .account-panel .orders-space :is(.orders-bulk, .orders-pages, .orders-heading, .orders-views, .orders-search, .orders-days) > button,
@@ -126,6 +126,26 @@
 .account-panel .orders-space .admin-order-toolbar .is-warning { background: #fff2de; color: #90440d; border-color: #f2d0a6; }
 .account-panel .orders-space .admin-order-toolbar :is(.admin-order-print, .admin-order-toggle) {
   font-size: 0; gap: 0; padding: 0; flex: 0 0 38px; min-height: 40px;
+}
+.orders-space .admin-order-toolbar.has-handoff {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 38px 38px;
+}
+.account-panel .orders-space .admin-order-toolbar .order-handoff,
+.account-panel .orders-space .orders-heading .orders-handoff-all {
+  grid-column: 1 / -1;
+  background: #096457;
+  border-color: #096457;
+  color: white;
+  min-height: 40px;
+}
+.account-panel .orders-space .admin-order-toolbar.has-handoff button { width: 100%; }
+@container orders (max-width: 510px) {
+  .account-panel .orders-space .orders-heading .orders-handoff-all {
+    order: 1;
+    flex-basis: 100%;
+    min-height: 44px;
+  }
 }
 .orders-space .admin-order-card > [hidden] { display: none; }
 .orders-space .admin-order-card > :is(.admin-order-details,.admin-order-actions-area,.order-actions-payment:not(:empty)) { padding: 14px 10px; }

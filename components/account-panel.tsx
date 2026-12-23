@@ -61,7 +61,7 @@ import AdminOrderPayment from "./admin-order-payment";
 import OrderWorkspace, { invoiceKey, batchReady, canPrepare, shortcut, useOrderList, type BatchStage } from "./admin-orders-workspace";
 import { useFiscalMail, type FiscalMailRecord } from "./fiscal-mail";
 import OrderFulfillment, {
-  ShippingOrderFilter,
+  ShippingOrderFilter, postExpressPending,
   filterShippingOrders,
   type CalculusAutomation,
   type FulfillmentStageAction,
@@ -626,6 +626,10 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     return () => controller.abort();
   }, [loadCalculusSettings, showCalculusSettings]);
 
+  const onPostBusy = useCallback((id: string, busy: boolean) => {
+    const key = "post-" + id;
+    setSavingId(current => busy ? current ?? key : current === key ? null : current);
+  }, []);
   const onPostStatus = useCallback((id: string, status: string, code: string | null) => {
     setAdmin(previous => {
       const current = previous?.orders.find(order => order.id === id)?.post_express;
@@ -637,7 +641,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const pendingCalculusOrders = mode === "admin" && adminTab === "orders" && Boolean(admin?.calculusEnabled &&
     admin.orders.some((order) => ["queued", "sending"].includes(order.calculus_export?.state ?? "")));
   const pendingFulfillmentOrders = mode === "admin" && adminTab === "orders" && Boolean(admin?.orders.some((order) => {
-    if (order.post_express && ["queued", "preparing", "submitting"].includes(order.post_express.status)) return true;
+    if (postExpressPending(order)) return true;
     if (order.fiscal_mail && ["sending", "accepted"].includes(order.fiscal_mail.status)) return true;
     const fulfillment = order.fulfillment;
     if (!fulfillment || order.demo || ["completed", "cancelled"].includes(order.status)) return false;
@@ -1090,6 +1094,18 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     }
   }
 
+  function applyFulfillment(orderId: string, result: Partial<OrderFulfillmentState>) {
+    // The RPC returns the committed row. Eligibility is re-read with the list.
+    setAdmin((previous) => previous ? {
+      ...previous,
+      orders: previous.orders.map((order) => order.id === orderId && order.fulfillment ? {
+        ...order,
+        fulfillment: { ...order.fulfillment, ...result,
+          canPack: false, canShip: false, canDeliver: false, canManual: false, canRetry: false, canRecordShipment: false, canReturnShipment: false },
+      } : order),
+    } : previous);
+  }
+
   async function changeOrderFulfillment(orderId: string, body:
     { action: "stage"; orderId: string; version: number; stage: FulfillmentStageAction } |
     { action: "shipment"; orderId: string; version: number; provider: string; shipmentNumber: string; weightGrams: number | null } |
@@ -1110,15 +1126,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       requestId.current += 1;
       setDataBusy(false);
       if ((body.action === "stage" || body.action === "shipment" || body.action === "shipment_return") && result.stage && typeof result.version === "number") {
-        // The RPC returns the committed row. Eligibility is re-read with the list.
-        setAdmin((previous) => previous ? {
-          ...previous,
-          orders: previous.orders.map((order) => order.id === orderId && order.fulfillment ? {
-            ...order,
-            fulfillment: { ...order.fulfillment, ...result,
-              canPack: false, canShip: false, canDeliver: false, canManual: false, canRetry: false, canRecordShipment: false, canReturnShipment: false },
-          } : order),
-        } : previous);
+        applyFulfillment(orderId, result);
       } else if (body.action === "manual" || body.action === "retry") {
         setAdmin((previous) => previous ? {
           ...previous,
@@ -1160,24 +1168,37 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
 
   async function batchStage(stage: BatchStage, selected: Order[]) {
     const actor = activeUserId.current;
-    if (!actor || savingId || !selected.length || selected.length > 50 || !selected.every(o => batchReady(o, stage))) return;
+    if (!actor || savingId || dataBusy || !selected.length || selected.length > 50 || !selected.every(o => batchReady(o, stage))) return;
     const question = stage === "packed"
       ? "Potvrdi da su svi izabrani paketi spakovani."
-      : "Potvrdi da su svi izabrani paketi predati kuriru. Kupci mogu dobiti obaveštenje o slanju.";
+      : [
+          selected.length === 1 ? "Da li je paket već predat kuriru?" : "Da li su svi navedeni paketi već predati kuriru?",
+          "Potvrda premešta porudžbine u „Poslate“. Ne šalje se novi zahtev Pošti.",
+          selected.some(o => !o.fulfillment?.shipment_number) && "Broj pošiljke možete uneti naknadno.",
+          selected.some(o => o.post_express?.status === "review") && "Proverite postojeći zahtev u Pošti pre potvrde.",
+          selected.some(o => o.payment_method === "card" && o.payment_status === "authorized") &&
+            "Za rezervisane iznose na kartici proverite naplatu u banci nakon predaje.",
+        ].filter(Boolean).join("\n");
     if (!window.confirm(question + "\n\n" + selected.map(o => o.reference).join(", "))) return;
     const failures: string[] = [];
     setSavingId("order-batch");
+    if (stage === "shipped") orderList.changeView(orderList.view);
     try {
       for (const [index, order] of selected.entries()) {
         if (actor !== activeUserId.current) return;
         setBatchMessage(`Obrada ${index + 1} od ${selected.length} · ${order.reference}`);
         try {
-          const result = await api<{ stage?: string }>("/api/admin/fulfillment", {
+          const result = await api<Partial<OrderFulfillmentState>>("/api/admin/fulfillment", {
             method: "POST", body: JSON.stringify({ action: "stage", orderId: order.id, version: order.fulfillment!.version, stage }),
           }, 40_000);
           // If the matching receipt was already found, packing advances directly to fiscalized.
-          if (result.stage !== stage && !(stage === "packed" && result.stage === "fiscalized"))
+          if (actor !== activeUserId.current) return;
+          if (result.stage !== stage && !(stage === "packed" && result.stage === "fiscalized")) {
             failures.push(order.reference);
+          } else if (typeof result.version === "number") {
+            requestId.current += 1;
+            applyFulfillment(order.id, result);
+          }
         } catch {
           failures.push(order.reference);
         }
@@ -1186,7 +1207,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       orderList.clear();
       setBatchMessage(`Potvrđeno ${selected.length - failures.length} od ${selected.length}.` +
         (failures.length ? " Otvori i proveri pre ponovnog pokušaja · " + failures.join(", ") : ""));
-      await loadData();
+      await loadData(true);
     } finally {
       setSavingId(current => current === "order-batch" ? null : current);
     }
@@ -2308,6 +2329,9 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                         onSelect={!savingId && canPrepare(order) && (orderList.selected.length < 50 ||
                           orderList.selected.some(row => row.id === order.id)) ? () => orderList.select(order.id) : undefined}
                         next={shortcut(order)}
+                        sent={order.fulfillment?.stage === "shipped" && !["completed", "cancelled"].includes(order.status)}
+                        handoffDisabled={!!savingId || dataBusy}
+                        onHandoff={batchReady(order, "shipped") ? () => void batchStage("shipped", [order]) : undefined}
                         paymentAction={<AdminOrderPayment order={order} api={api} locked={!!savingId}
                           onBusyChange={busy => setSavingId(current => busy ? "ips-" + order.id : current === "ips-" + order.id ? null : current)}
                           onSaved={async status => {
@@ -2342,7 +2366,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                               action: "stage", orderId: order.id, version: order.fulfillment!.version, stage,
                             })}
                             onPrintDispatch={printDispatch}
-                            postExpressApi={api} onPostStatus={onPostStatus}
+                            postExpressApi={api} onPostStatus={onPostStatus} onPostBusy={onPostBusy}
                             onShipment={(shipment) => changeOrderFulfillment(order.id, {
                               action: "shipment", orderId: order.id, version: order.fulfillment!.version, ...shipment,
                             })}
