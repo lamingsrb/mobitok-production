@@ -16,6 +16,7 @@ import {
 } from "./calculus";
 import { getAdminClient, HttpError } from "./supabase";
 import { resolveRetailBuyer, type BuyerStatus } from "./calculus-customer";
+import { addOrderedArticle } from "./calculus-article-import";
 import { observeOtp } from "./otp-observation";
 
 const claimSchema = calculusExportRow.extend({ claimed: z.boolean() });
@@ -147,7 +148,13 @@ export async function transferCalculusOrder(orderId: string, actorId: string, co
     }
   }
   const prepared = prepareCalculusDraft(order, config.settings, codes);
-  const draft = await resolveCalculusDraft(config, prepared, Date.now() + 45_000);
+  const resolveBy = Date.now() + 45_000;
+  const draft = await resolveCalculusDraft(config, prepared, resolveBy, async (code) => {
+    // Only the shop's own supplier code. A manually confirmed Calculus code must already exist.
+    const item = order.order_items.find((line) => line.supplier_sku === code && codes[line.product_id]?.code === code
+      && codes[line.product_id].tax === undefined);
+    return item ? addOrderedArticle(config, item.product_id, code, resolveBy) : null;
+  });
   const { data, error } = await getAdminClient(AbortSignal.timeout(4000))
     .rpc("claim_calculus_order_snapshot", { p_order_id: orderId, p_actor_id: actorId, p_updated_at: order.updated_at });
   if (error?.message === "CALCULUS_ORDER_CHANGED") throw new HttpError(409, "Porudžbina je promenjena. Osvežite je i ponovite prenos.");

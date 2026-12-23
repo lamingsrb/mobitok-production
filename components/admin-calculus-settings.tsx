@@ -99,7 +99,11 @@ type ExportKind = "import" | "review";
 type ExportScope = "new" | "all";
 type ExportResult = { rows: number; skipped: number; file: Blob | null; name: string; batch: number | null; missing: number };
 type ArticleBatch = { id: number; kind: "baseline" | "export"; supplier: string; rows: number; note: string | null; createdAt: string };
-type ArticleRegister = { total: number; batches: ArticleBatch[] };
+type ArticleImport = {
+  enabled: boolean; added: number; lastAddedAt: string | null; waiting: number | null;
+  review: { code: string; issue: string | null }[]; reviewTotal: number;
+};
+type ArticleRegister = { total: number; batches: ArticleBatch[]; automatic?: ArticleImport | null };
 type ExportFeedback = { error?: boolean; text: string };
 
 class ExportFailure extends Error {}
@@ -189,6 +193,75 @@ function batchLabel(batch: ArticleBatch) {
   return batch.kind === "baseline"
     ? `Početni presek${date ? ` · ${date}` : ""}`
     : `Paket ${batch.id}${supplier}${date ? ` · ${date}` : ""}`;
+}
+
+function ArticleImportControls({ api, status, onChange }: {
+  api: MappingApi; status: ArticleImport; onChange: (status: ArticleImport) => void;
+}) {
+  const labelId = useId();
+  const helpId = useId();
+  const [automatic, setAutomatic] = useState(status.enabled);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const last = status.lastAddedAt ? new Date(status.lastAddedAt) : null;
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || automatic === status.enabled) return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await api<{ automatic: ArticleImport }>(exportPath, {
+        method: "PUT", body: JSON.stringify({ automaticEnabled: automatic }),
+      });
+      onChange(result.automatic);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Podešavanje nije sačuvano. Pokušaj ponovo.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="admin-calculus-mode" onSubmit={(event) => void save(event)} aria-label="Automatski unos artikala u Calculus"
+      data-testid="calculus-article-import">
+      <label className="admin-calculus-toggle">
+        <span>
+          <strong id={labelId}>Automatski unosi nove artikle u Calculus</strong>
+          <small id={helpId}>
+            Svakog jutra sajt sam upisuje nove artikle: šifra dobavljača, naziv, kom i PDV20, bez cena i količina.
+            Ako artikal iz porudžbine nedostaje, unosi se pre slanja nacrta. Postojeći artikli se ne menjaju.
+          </small>
+        </span>
+        <input type="checkbox" role="switch" checked={automatic} disabled={saving} aria-labelledby={labelId} aria-describedby={helpId}
+          onChange={(event) => setAutomatic(event.target.checked)} />
+        <span aria-hidden="true" className="admin-calculus-switch" />
+      </label>
+      <div className="admin-calculus-actions">
+        <button className="button button-dark" type="submit" disabled={saving || automatic === status.enabled}>
+          {saving && <LoaderCircle className="account-spin" size={16} aria-hidden="true" />}
+          {saving ? "Čuvanje…" : "Sačuvaj unos artikala"}
+        </button>
+        <small>
+          Uneto: {countFormat.format(status.added)}
+          {status.waiting !== null && <> · Čeka: {countFormat.format(status.waiting)}</>}
+          {" "}· Za proveru: {countFormat.format(status.reviewTotal)}
+          {last && Number.isFinite(last.getTime()) && <> · Poslednji unos <time dateTime={last.toISOString()}>{dateFormat.format(last)}</time></>}
+        </small>
+      </div>
+      {error && <p className="admin-calculus-error" role="alert"><TriangleAlert size={17} aria-hidden="true" />{error}</p>}
+      {status.review.length > 0 && (
+        <details className="admin-calculus-batches">
+          <summary>Artikli za proveru ({countFormat.format(status.reviewTotal)})</summary>
+          <ul>
+            {status.review.map(({ code, issue }) => (
+              <li key={code}><span><strong>{code}</strong><small>{issue ?? "Unos nije potvrđen."}</small></span></li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </form>
+  );
 }
 
 function ArticleExport({ api }: { api: MappingApi }) {
@@ -286,6 +359,10 @@ function ArticleExport({ api }: { api: MappingApi }) {
           </p>
         )}
       </header>
+      {register?.automatic && (
+        <ArticleImportControls key={String(register.automatic.enabled)} api={api} status={register.automatic}
+          onChange={(automatic) => setRegister((current) => current && { ...current, automatic })} />
+      )}
       <form onSubmit={(event) => { event.preventDefault(); void download("import"); }} aria-busy={Boolean(busy)}>
         <div className="admin-calculus-export-options">
           <fieldset disabled={Boolean(busy)} aria-describedby={scopeHelpId}>
@@ -741,8 +818,8 @@ export function AdminCalculusSettings({ enabled, settings, warehouse, saving, au
 
       <footer className="admin-calculus-footer">
         <p>
-          Artikal se u Calculusu prepoznaje po šifri dobavljača iz preuzetog šifarnika; artikal koji još nije uvezen
-          zaustavlja prenos uz poruku na porudžbini. Dostava ide kao usluga prevoza. U ručnom režimu nacrt se šalje iz
+          Artikal se u Calculusu prepoznaje po šifri dobavljača. Artikal koji nedostaje unosi se automatski ako je taj
+          unos uključen; inače zaustavlja prenos uz poruku na porudžbini. Dostava ide kao usluga prevoza. U ručnom režimu nacrt se šalje iz
           pregleda porudžbine. Fiskalni račun izdaje se iz Calculusa.
         </p>
         {onOpenOrders && (

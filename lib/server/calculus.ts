@@ -41,6 +41,7 @@ export const CALCULUS_METHOD_PARAMS = {
   ],
   IzbaciDok: ["kljuc"],
   PodaciArtikla: ["grupa", "sifra", "naziv", "barkod", "serbr", "nazivsvojstva", "vredsvoj", "sort", "uslov", "jezik"],
+  UbaciArtUsl: ["tip", "sifra", "naziv", "jdm", "nazivukasi", "IDgrupe", "mptarifa", "vptarifa", "opis", "proizvodjac", "uvoznik"],
   UbaciKomitenta: ["sifra", "naziv", "pib", "adresa", "postbr", "mesto", "tel", "fax", "mail", "tekuci",
     "rabatk", "rabatd", "rokplacanjakupcu", "pravnofizicko", "mb"],
   PodaciKomitenta: ["sifra", "naziv", "pib", "ID", "email", "tel", "pf", "uslov"],
@@ -529,13 +530,17 @@ export async function deleteCalculusDocument(config: CalculusConfig, id: string,
   await callCalculus(config, "IzbaciDok", { kljuc: id }, { deadline, timeout: 20_000, maxBytes: 16_384 });
 }
 
-// Fills in the Calculus article name and tax rate. A missing article blocks the transfer
-// with a message for staff instead of creating a half-filled document.
-export async function resolveCalculusDraft(config: CalculusConfig, draft: CalculusDraft, deadline: number) {
+// Fills in the Calculus article name and tax rate. A missing article is first offered to
+// addMissing; without it the transfer is blocked with a message for staff instead of
+// creating a half-filled document.
+export async function resolveCalculusDraft(
+  config: CalculusConfig, draft: CalculusDraft, deadline: number,
+  addMissing?: (code: string) => Promise<CalculusArticle | null>,
+) {
   const articles = new Map<string, CalculusArticle>();
   for (const line of draft.lines) {
     if (line.artusl !== "A" || articles.has(line.sifartusl)) continue;
-    const article = await findCalculusArticle(config, line.sifartusl, deadline);
+    const article = await findCalculusArticle(config, line.sifartusl, deadline) ?? await addMissing?.(line.sifartusl);
     if (!article) {
       throw new HttpError(409, `Artikal ${line.sifartusl}${line.name ? ` („${line.name}“)` : ""} nije u šifarniku Calculusa. ` +
         "Preuzmite nove artikle u odeljku Calculus, uvezite ih i pošaljite porudžbinu ponovo.");

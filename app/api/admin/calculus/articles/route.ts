@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { exportCalculusArticles, listCalculusArticleBatches } from "@/lib/server/calculus-articles";
+import { calculusArticleImportStatus, setCalculusArticleImport } from "@/lib/server/calculus-article-import";
+import { calculusTransferReady } from "@/lib/server/calculus-transfer";
 import { apiError, parseBody, rateLimit } from "@/lib/server/http";
-import { requireAdmin } from "@/lib/server/supabase";
+import { HttpError, requireAdmin } from "@/lib/server/supabase";
 import { SUPPLIER_CATALOGS } from "@/lib/supplier-source-types";
 
 export const runtime = "nodejs";
@@ -39,7 +41,24 @@ function streamFile(file: Uint8Array<ArrayBuffer>) {
 export async function GET(request: Request) {
   try {
     await requireAdmin(request);
-    return Response.json(await listCalculusArticleBatches(), { headers: { "Cache-Control": "no-store" } });
+    const [register, automatic] = await Promise.all([
+      listCalculusArticleBatches(), calculusArticleImportStatus().catch(() => null),
+    ]);
+    return Response.json({ ...register, automatic }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return apiError(error);
+  }
+}
+
+// Automatski unos novih artikala u Calculus.
+export async function PUT(request: Request) {
+  try {
+    const actor = await requireAdmin(request);
+    const { automaticEnabled } = await parseBody(request, z.object({ automaticEnabled: z.boolean() }), 256);
+    if (automaticEnabled && !calculusTransferReady()) throw new HttpError(409, "Veza sa Calculusom nije podešena.");
+    await rateLimit(request, "calculus-article-import", 20, actor.id);
+    await setCalculusArticleImport(actor.id, automaticEnabled);
+    return Response.json({ automatic: await calculusArticleImportStatus() }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return apiError(error);
   }

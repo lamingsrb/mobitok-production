@@ -27,6 +27,7 @@ app/api/catalog/items/route.ts
 app/api/catalog/meta/route.ts
 app/api/catalog/route.ts
 app/api/complaints/route.ts
+app/api/cron/calculus-articles/route.ts
 app/api/cron/calculus/route.ts
 app/api/cron/payments/route.ts
 app/api/cron/site-media-cleanup/route.ts
@@ -163,6 +164,7 @@ lib/request-deadline.ts
 lib/server/bank-transfer-qr.ts
 lib/server/blog.ts
 lib/server/btm-export-legacy.ts
+lib/server/calculus-article-import.ts
 lib/server/calculus-articles.ts
 lib/server/calculus-customer.ts
 lib/server/calculus-fulfillment-writes.ts

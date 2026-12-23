@@ -296,6 +296,13 @@ async function readRegisteredCodes(db: AdminClient, deadline: AbortSignal) {
   }, (row) => String(row.id));
   const codes = new Set<string>();
   for (const batch of batches) for (const code of batch.codes) codes.add(code);
+  // Articles the shop already entered or found in Calculus (calculus-article-import.ts).
+  const entered = await readPages<{ code: string }>("imports", deadline, (after, signal) => {
+    let query = db.from("calculus_article_imports").select("code").eq("state", "done").order("code").limit(PAGE_SIZE);
+    if (after !== null) query = query.gt("code", after);
+    return query.abortSignal(signal);
+  }, (row) => row.code);
+  for (const { code } of entered) codes.add(code);
   return codes;
 }
 
