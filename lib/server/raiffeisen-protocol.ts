@@ -197,9 +197,11 @@ export function verifyRaiffeisenNotification(
     requireValid(key.asymmetricKeyType === "rsa" && (key.asymmetricKeyDetails?.modulusLength ?? 0) >= 1024);
     const signature = Buffer.from(notification.Signature, "base64");
     requireValid(signature.byteLength === Math.ceil((key.asymmetricKeyDetails?.modulusLength ?? 0) / 8));
-    requireValid(verify("RSA-SHA1", Buffer.from(data, "utf8"), {
+    // RBRS production terminals sign notifications with either digest, same key and tuple.
+    // Rejecting the other one would make the bank reverse a genuine authorization.
+    requireValid(["RSA-SHA1", "RSA-SHA256"].some(algorithm => verify(algorithm, Buffer.from(data, "utf8"), {
       key, padding: constants.RSA_PKCS1_PADDING,
-    }, signature));
+    }, signature)));
   } catch { throw new RaiffeisenProtocolError(); }
   requireValid(notification.MerchantID === expected.merchantId &&
     notification.TerminalID === expected.terminalId && notification.OrderID === expected.orderId &&
