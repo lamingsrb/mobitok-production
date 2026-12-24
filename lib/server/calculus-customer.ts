@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { callCalculus, confirmedCalculusRows, type CalculusConfig } from "./calculus";
+import { CalculusRefusal, callCalculus, confirmedCalculusRows, type CalculusConfig } from "./calculus";
 import { getAdminClient } from "./supabase";
 
 // The shop already validated the order. Only tidy the values for a card: a missing
@@ -57,8 +57,8 @@ async function reserveContact(orderId: string, c: Person) {
 }
 
 // Called only by the winning FA export, after its payment and article checks.
-// Never mutate a card or retry an insert. Re-read the directory even if the
-// response was lost.
+// Never mutate a card or repeat an insert that may have succeeded. Re-read the
+// directory even if the response was lost.
 export async function resolveRetailBuyer(config: CalculusConfig, orderId: string, customer: unknown): Promise<Buyer> {
   const parsed = person.safeParse(customer);
   if (!parsed.success) {
@@ -87,13 +87,18 @@ export async function resolveRetailBuyer(config: CalculusConfig, orderId: string
       return uncertain;
     }
     // General Komitenti register with a physical person flag, not the distinct FL method
-    // which requires a national ID. This Calculus refuses a card without a PIB and gives no
-    // message (verified 24.12.2026). "FL" is a plain mark for a private person, like the
-    // marks staff enter by hand; it is never a number that could pass for a tax ID.
-    const result = (await callCalculus(config, "UbaciKomitenta", {
-      naziv: c.fullName, pib: "FL", adresa: c.address, postbr: c.postalCode, mesto: c.city,
+    // which requires a national ID.
+    const insert = async (pib: string) => (await callCalculus(config, "UbaciKomitenta", {
+      naziv: c.fullName, pib, adresa: c.address, postbr: c.postalCode, mesto: c.city,
       tel: c.phone, mail: c.email, pravnofizicko: "F",
-    }, { deadline: deadline - 2500, timeout: 6000, maxBytes: 16_384 }).catch(() => "")).trim();
+    }, { deadline: deadline - 2500, timeout: 6000, maxBytes: 16_384 })).trim();
+    // A private person has no PIB. While Calculus is set to require one, it refuses the card
+    // without a message (24.12.2026). Only then is the plain mark "FL" sent, never a number
+    // that could pass for a tax ID, and only after the directory confirms there is no card.
+    const result = await insert("").catch(async (error: unknown) => {
+      if (!(error instanceof CalculusRefusal) || deadline - Date.now() < 6500 || await byMail()) return "";
+      return insert("FL").catch(() => "");
+    });
     // The returned key is the card. Calculus may store the place or phone in its
     // own format, so only the person is verified, not every contact field.
     if (/^[1-9]\d{0,9}$/.test(result)) {

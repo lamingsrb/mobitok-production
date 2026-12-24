@@ -343,6 +343,10 @@ async function readLimited(response: Response, maxBytes: number) {
   return new TextDecoder("utf-8").decode(Buffer.concat(chunks));
 }
 
+// A complete answer without a Result: the service processed the call and refused it.
+// Unlike a timeout, this cannot hide a finished write.
+export class CalculusRefusal extends Error {}
+
 export async function callCalculus<M extends CalculusMethod>(
   config: Pick<CalculusConfig, "url" | "authorization">,
   method: M,
@@ -381,7 +385,11 @@ export async function callCalculus<M extends CalculusMethod>(
   const result = body.match(new RegExp(
     `^<${method}Response xmlns="${namespace}">\\s*(?:<${method}Result\\s*/>|<${method}Result>([\\s\\S]*)</${method}Result>)\\s*</${method}Response>$`,
   ));
-  if (!result) throw new Error("Calculus returned an unexpected response");
+  if (!result) {
+    if (new RegExp(`^<${method}Response xmlns="${namespace}"\\s*(?:/>|>\\s*</${method}Response>)$`).test(body))
+      throw new CalculusRefusal("Calculus refused the request without a message");
+    throw new Error("Calculus returned an unexpected response");
+  }
   return result[1] ?? "";
 }
 
