@@ -9,7 +9,9 @@ import {
 } from "./order-print";
 import "./order-fulfillment.css";
 import PostExpressPreparation, { type PostStatusChange } from "./post-express";
-import { postExpressTracking, webExpressPortal } from "@/lib/post-express";
+import {
+  postExpressMovementLabels, postExpressTracking, webExpressPortal, type PostExpressLabel, type PostExpressMovement,
+} from "@/lib/post-express";
 type PostExpressApi = <T>(path: string, init?: RequestInit, timeoutMs?: number) => Promise<T>;
 
 export type FulfillmentStage = "awaiting_goods" | "ready_to_pack" | "packed" | "fiscalized" | "label_created" |
@@ -56,7 +58,8 @@ type FulfillmentOrder = Omit<PackingSource, "fulfillment"> & {
   id: string;
   customer?: ShippingCustomer;
   fulfillment?: OrderFulfillmentState | null;
-  post_express?: { status: string; code?: string | null } | null;
+  post_express?: { status: string; code?: string | null; label_number?: string | null } | null;
+  post_movement?: PostExpressMovement | null;
   supplier_orders?: { status: string }[] | null;
 };
 
@@ -236,7 +239,7 @@ function CopyText({ value, label, disabled = false }: { value: string; label: st
   );
 }
 
-function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onShipment, onPrintDispatch,
+function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onShipment, onPrintDispatch, onPrintLabel,
   postExpressApi, onPostStatus, postSubmitting, setPostSubmitting }: {
   order: FulfillmentOrder;
   fulfillment: OrderFulfillmentState;
@@ -244,6 +247,7 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
   locked: boolean;
   onShipment: (shipment: ShipmentSubmission) => Promise<boolean>;
   onPrintDispatch: (data: DispatchPrintData) => void;
+  onPrintLabel: (label: PostExpressLabel | string) => void;
   postExpressApi?: PostExpressApi;
   onPostStatus?: PostStatusChange;
   postSubmitting: boolean;
@@ -294,7 +298,7 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
         </>
       )}
       {offerPost && postExpressApi && preview && normalizedProvider === "post_express" &&
-        <PostExpressPreparation onStatus={onPostStatus} api={postExpressApi} orderId={order.id} version={fulfillment.version}
+        <PostExpressPreparation onPrintLabel={onPrintLabel} onStatus={onPostStatus} api={postExpressApi} orderId={order.id} version={fulfillment.version}
           submitting={postSubmitting} setSubmitting={setPostSubmitting}
           dispatch={preview} disabled={locked} knownStatus={order.post_express?.status} weight={weight} setWeight={setWeight}
           onManualEntry={() => {
@@ -305,7 +309,13 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
       {normalizedProvider === "post_express" && fulfillment.shipment_number &&
         <div className="order-shipment-actions">
           <a className="button button-light" href={postExpressTracking} target="_blank" rel="noopener noreferrer">Prati pošiljku</a>
-          <a className="button button-light" href={webExpressPortal} target="_blank" rel="noopener noreferrer">Zahtevi i adresnice</a>
+          {order.post_express?.label_number === fulfillment.shipment_number
+            ? <PrintButton label="Štampaj adresnicu" disabled={locked} onClick={() => onPrintLabel(order.id)} />
+            : <a className="button button-light" href={webExpressPortal} target="_blank" rel="noopener noreferrer">Zahtevi i adresnice</a>}
+          {order.post_movement && <span className="order-fulfillment-note" data-testid="post-movement">
+            {postExpressMovementLabels[order.post_movement.status]}
+            {order.post_movement.at && ` · ${order.post_movement.place} · ${order.post_movement.at}`}
+          </span>}
         </div>}
       {editingForm && !preparing ? (
         <details ref={manualForm} className="order-shipment-manual"
@@ -365,7 +375,7 @@ function ShipmentPreparation({ order, fulfillment, allowPreparation, locked, onS
   );
 }
 
-export default function OrderFulfillment({ order, automation, fiscalMail, busy, locked, error, onStage, onManual, onRetry, onShipment, onShipmentReturn, onPrintDispatch, postExpressApi, onPostStatus, onPostBusy }: {
+export default function OrderFulfillment({ order, automation, fiscalMail, busy, locked, error, onStage, onManual, onRetry, onShipment, onShipmentReturn, onPrintDispatch, onPrintLabel, postExpressApi, onPostStatus, onPostBusy }: {
   order: FulfillmentOrder;
   onPostBusy?: (id: string, busy: boolean) => void;
   automation?: CalculusAutomation;
@@ -379,6 +389,7 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
   onShipment: (shipment: ShipmentSubmission) => Promise<boolean>;
   onShipmentReturn: (note: string) => Promise<boolean>;
   onPrintDispatch: (data: DispatchPrintData) => void;
+  onPrintLabel: (label: PostExpressLabel | string) => void;
   postExpressApi?: PostExpressApi;
   onPostStatus?: PostStatusChange;
 }) {
@@ -526,7 +537,7 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
           order.customer?.city, order.customer?.phone, order.payment_method, order.payment_status, order.payable_total])}
           order={order} fulfillment={fulfillment} allowPreparation={allowShipmentPreparation}
           postSubmitting={postSubmitting} setPostSubmitting={setPostSubmitting}
-          locked={locked || postSubmitting} onShipment={onShipment} onPrintDispatch={onPrintDispatch} postExpressApi={postExpressApi} onPostStatus={onPostStatus} />
+          locked={locked || postSubmitting} onShipment={onShipment} onPrintDispatch={onPrintDispatch} onPrintLabel={onPrintLabel} postExpressApi={postExpressApi} onPostStatus={onPostStatus} />
       )}
       {waitingForManualLabel && handover && (canEnterShipment && fulfillment.canShip ? (
         <details className="order-shipment-manual">

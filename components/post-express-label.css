@@ -1,0 +1,29 @@
+/* Četiri adresnice A6 na A4 (položeno). Mere su u mm da bar-kod zadrži čitljivu širinu linija. */
+@page pe-labels { size: A4 landscape; margin: 0; }
+@page pe-book { size: A4 landscape; margin: 9mm; }
+.pe-label-page{page:pe-labels;display:grid;grid-template-columns:148mm 148mm;grid-template-rows:104.5mm 104.5mm;width:296mm;height:209mm;break-after:page;overflow:hidden}
+.pe-label-page:last-child{break-after:auto}
+.pe-label{position:relative;display:grid;grid-template-columns:20mm 62mm minmax(0,1fr);grid-template-rows:11mm minmax(0,1fr) 7mm;gap:1.5mm 2.5mm;padding:4mm;font:8.2pt/1.25 Arial,Helvetica,sans-serif;color:#000;background:#fff;border:.2mm dashed #999;overflow:hidden}
+.pe-label *,.pe-book *{box-sizing:border-box;color:#000}
+.pe-strip{grid-row:1/4;display:flex;gap:1.5mm;min-height:0}
+.pe-barcode{width:14mm;height:96mm;flex:none}
+.pe-strip b{writing-mode:vertical-rl;text-align:center;font-size:10.5pt;letter-spacing:.4mm;white-space:nowrap}
+.pe-label header{grid-column:2/4;display:flex;justify-content:space-between;align-items:center;gap:3mm;border-bottom:.4mm solid #000;font-size:7.5pt}
+.pe-label header>strong{font-size:14pt;white-space:nowrap}
+.pe-parties{display:grid;grid-template-rows:25mm minmax(0,1fr);gap:2mm;min-height:0}
+.pe-parties section{display:grid;align-content:start;gap:.5mm;border:.3mm solid #000;padding:1.8mm 2mm;min-height:0;overflow:hidden;overflow-wrap:anywhere}
+.pe-parties h3{margin:0;font-size:6.8pt;font-weight:700;text-transform:uppercase}
+.pe-parties section:last-child{border-width:.6mm;font-size:10pt}
+.pe-parties section:last-child .pe-office{font-size:13pt}
+.pe-label dl{grid-row:2/4;grid-column:3;margin:0;border:.3mm solid #000;padding:1mm 1.8mm;min-height:0;overflow:hidden}
+.pe-label dl div{display:flex;justify-content:space-between;align-items:baseline;gap:2mm;padding:.8mm 0;border-bottom:.15mm solid #aaa}
+.pe-label dl div:last-child{border:0}
+.pe-label dt{flex:none;font-size:6.8pt}.pe-label dd{margin:0;max-height:7.6mm;overflow:hidden;text-align:right;font-weight:700;overflow-wrap:anywhere}
+.pe-label footer{grid-column:2;grid-row:3;font-size:7.5pt;overflow:hidden;overflow-wrap:anywhere}
+.pe-book{page:pe-book;font:7.6pt/1.3 Arial,Helvetica,sans-serif;color:#000}
+.pe-book header{display:flex;justify-content:space-between;gap:8mm;margin-bottom:3mm}
+.pe-book header div{display:grid}.pe-book header strong{font-size:12pt}
+.pe-book table{width:100%;border-collapse:collapse}
+.pe-book th,.pe-book td{border:.2mm solid #000;padding:1mm;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.pe-book th{font-size:6.8pt;overflow-wrap:normal}.pe-nowrap,.pe-book td:is(:nth-child(8),:nth-child(9),:nth-child(12)){white-space:nowrap}.pe-book tr{break-inside:avoid}.pe-book td:nth-child(2){white-space:nowrap;font-weight:700}
+.pe-book p{margin:2mm 0 0}.pe-book footer{display:flex;justify-content:space-between;margin-top:11mm;break-inside:avoid}

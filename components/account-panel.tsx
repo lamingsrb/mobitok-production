@@ -70,6 +70,7 @@ import OrderFulfillment, {
   type ShippingFilter,
 } from "./order-fulfillment";
 import { PrintButton, useOrderPrint, type PrintOrder } from "./order-print";
+import type { PostExpressLabel, PostExpressMovement } from "@/lib/post-express";
 import "./account-panel.css";
 
 type Mode = "account" | "b2b" | "admin";
@@ -91,7 +92,8 @@ type AdminSection = typeof adminSections[number];
 type AuthView = "login" | "register" | "forgot" | "recover";
 export type Order = {
   bank_transfer?: { reference: string; expires_at: string; amount_minor: number; status: string } | null;
-  post_express?: { status: string; code?: string | null } | null;
+  post_express?: { status: string; code?: string | null; label_number?: string | null } | null;
+  post_movement?: PostExpressMovement | null;
   id: string;
   reference: string;
   total: number;
@@ -374,7 +376,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const [fulfillmentError, setFulfillmentError] = useState<{ orderId: string; message: string } | null>(null);
   // Otvoreni redovi porudžbina; red iz linka (?porudzbina=) je otvoren dok ga admin ne zatvori.
   const [openOrders, setOpenOrders] = useState<Record<string, boolean>>({});
-  const { printOrders, printDispatch, view: printView } = useOrderPrint();
+  const { printOrders, printDispatch, printPost, view: printView } = useOrderPrint();
   const [settingsStatus, setSettingsStatus] = useState<{ error: boolean; text: string } | null>(null);
   const activeUserId = useRef<string | null>(null);
   const requestId = useRef(0);
@@ -638,7 +640,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       const current = previous?.orders.find(order => order.id === id)?.post_express;
       if (!previous || (current?.status === status && (current.code ?? null) === code)) return previous;
       return { ...previous, orders: previous.orders.map(order =>
-        order.id === id ? { ...order, post_express: { status, code } } : order) };
+        order.id === id ? { ...order, post_express: { ...order.post_express, status, code } } : order) };
     });
   }, []);
   const pendingCalculusOrders = mode === "admin" && adminTab === "orders" && Boolean(admin?.calculusEnabled &&
@@ -1168,6 +1170,15 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const visibleAdminOrders = orderList.visible;
   const downloadableOrders = visibleAdminOrders.filter((order) => !order.demo).length;
   const shippableOrders = orderList.selected.length ? orderList.selected : orderList.selectable;
+  // Samo pošiljke koje je Pošta registrovala preko direktne veze i koje kurir još nije preuzeo.
+  const postLabelOrders = shippableOrders.filter(o => o.post_express?.label_number && !o.fulfillment?.shipped_at &&
+    o.post_express.label_number === o.fulfillment?.shipment_number).slice(0, 100);
+  async function printPostLabels(source: PostExpressLabel | string, printMode: "labels" | "book") {
+    try {
+      printPost(typeof source === "string"
+        ? (await api<{ labels: PostExpressLabel[] }>("/api/admin/post-express?labels=" + source)).labels : [source], printMode);
+    } catch (err) { setBatchMessage(err instanceof Error ? err.message : "Adresnica trenutno nije dostupna."); }
+  }
 
   async function batchStage(stage: BatchStage, selected: Order[]) {
     const actor = activeUserId.current;
@@ -2310,6 +2321,12 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                         <PrintButton label={`Štampaj ${orderList.selected.length ? "izabrane" : "sve"} naloge (${shippableOrders.length})`}
                           disabled={!shippableOrders.length}
                           onClick={() => printOrders(shippableOrders.map(printableOrder), "sheet")} />
+                        {postLabelOrders.length > 0 && <>
+                          <PrintButton label={`Adresnice Pošte (${postLabelOrders.length})`}
+                            onClick={() => void printPostLabels(postLabelOrders.map(o => o.id).join(), "labels")} />
+                          <PrintButton label={`Prijemna knjiga (${postLabelOrders.length})`}
+                            onClick={() => void printPostLabels(postLabelOrders.map(o => o.id).join(), "book")} />
+                        </>}
                         <button type="button" onClick={() => setAllOrdersOpen(true)}>Otvori sve</button>
                         <button type="button" onClick={() => setAllOrdersOpen(false)}>Zatvori sve</button>
                       </>}
@@ -2370,7 +2387,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                             onStage={(stage) => void changeOrderFulfillment(order.id, {
                               action: "stage", orderId: order.id, version: order.fulfillment!.version, stage,
                             })}
-                            onPrintDispatch={printDispatch}
+                            onPrintDispatch={printDispatch} onPrintLabel={label => void printPostLabels(label, "labels")}
                             postExpressApi={api} onPostStatus={onPostStatus} onPostBusy={onPostBusy}
                             onShipment={(shipment) => changeOrderFulfillment(order.id, {
                               action: "shipment", orderId: order.id, version: order.fulfillment!.version, ...shipment,

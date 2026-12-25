@@ -4,10 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetSt
 import { ExternalLink, LoaderCircle, Truck } from "lucide-react";
 import {
   belgradeDay, lastPostExpressDay, postExpressAddress, defaultPostExpressPreferences, postExpressErrorText, postExpressInput,
-  postExpressStatusLabels, splitShipmentAddress, webExpressNew, webExpressPortal,
-  type PostExpressPreferences, type PostExpressState,
+  postExpressStatusLabels, splitShipmentAddress, webExpressNew, webExpressPortal, wspPreferences, wspStatusLabels,
+  type PostExpressLabel, type PostExpressPreferences, type PostExpressState,
 } from "@/lib/post-express";
-import { orderDateTime, rsd, type DispatchPrintData } from "./order-print";
+import { orderDateTime, PrintButton, rsd, type DispatchPrintData } from "./order-print";
 import "./post-express.css";
 
 type Api = <T>(path: string, init?: RequestInit, timeoutMs?: number) => Promise<T>;
@@ -15,8 +15,9 @@ type Api = <T>(path: string, init?: RequestInit, timeoutMs?: number) => Promise<
 export type PostStatusChange = (id: string, status: string, code: string | null) => void;
 
 export default function PostExpressPreparation({
-  api, orderId, version, dispatch, disabled, onStatus, knownStatus, weight, setWeight, onManualEntry, submitting, setSubmitting,
+  api, orderId, version, dispatch, disabled, onStatus, knownStatus, weight, setWeight, onManualEntry, submitting, setSubmitting, onPrintLabel,
 }: {
+  onPrintLabel: (label: PostExpressLabel) => void;
   onStatus?: PostStatusChange;
   knownStatus?: string;
   weight: string;
@@ -46,6 +47,7 @@ export default function PostExpressPreparation({
   const status = state?.job?.status;
   const active = status === "queued" || status === "preparing" || status === "submitting";
   const code = active ? null : state?.job?.code ?? null;
+  const direct = state?.transport === "wsp";
   useLayoutEffect(() => {
     if (status) onStatus?.(orderId, status, code);
   }, [status, code, onStatus, orderId]);
@@ -108,7 +110,8 @@ export default function PostExpressPreparation({
     setConfirmed(false);
   };
   const body = postExpressInput.safeParse({
-    orderId, version, ...address, weightGrams: /^\d{1,5}$/.test(weight) ? Number(weight) : 0, date, preferences, savePreferences: save,
+    orderId, version, ...address, weightGrams: /^\d{1,5}$/.test(weight) ? Number(weight) : 0, date,
+    preferences: direct ? wspPreferences(preferences) : preferences, savePreferences: save,
   });
   const canQueue = !!state && (!status || (status === "failed" && !state.job?.portal_reference && !state.job?.tracking_number && code !== "uncertain"));
   const pendingReview = status === "review" || (status === "failed" && !canQueue);
@@ -189,16 +192,21 @@ export default function PostExpressPreparation({
         {loading && <p role="status">Učitavam podešavanja i stanje zahteva…</p>}
         {!!error && <p role="alert" tabIndex={-1} className="order-fulfillment-warning">{error}</p>}
         {state?.job && <div className="post-express-status" role="status" tabIndex={-1} data-status={pendingReview ? "review" : status}>
-          <strong>{active && <LoaderCircle size={16} className="post-express-spinner" aria-hidden="true" />} {postExpressStatusLabels[state.job.status]}</strong>
+          <strong>{active && <LoaderCircle size={16} className="post-express-spinner" aria-hidden="true" />} {(direct || state.job.label ? wspStatusLabels : postExpressStatusLabels)[state.job.status]}</strong>
           <span><b>{dispatch.reference}</b> · {dispatch.recipient} · <time dateTime={state.job.updated_at}>{orderDateTime(state.job.updated_at)}</time></span>
-          {state.job.portal_reference && <span>Broj zahteva {state.job.portal_reference}</span>}
+          {state.job.portal_reference && !state.job.label && <span>{direct ? "Manifest" : "Broj zahteva"} {state.job.portal_reference}</span>}
           {state.job.tracking_number && <span>Broj pošiljke {state.job.tracking_number}</span>}
-          {status === "saved" && <span>Sačuvan je nacrt. Slanje zahteva i štampu adresnice završite u Web Express-u.</span>}
+          {status === "saved" && !state.job.label && <span>Sačuvan je nacrt. Slanje zahteva i štampu adresnice završite u Web Express-u.</span>}
           {pendingReview && <span>Pošta nije potvrdila ishod. Proverite zahteve u pripremi i poslate zahteve po primaocu. Do tada nemojte praviti novi zahtev.</span>}
-          {canQueue && code && <span>{postExpressErrorText[code] || "Proverite stanje u portalu."}</span>}
+          {pendingReview && state.job.message && <span>{state.job.message}</span>}
+          {canQueue && code && (state.job.message ? <span>Pošta javlja: {state.job.message}</span>
+            : <span>{postExpressErrorText[code] || "Proverite stanje u portalu."}</span>)}
           {active && <span>Možete nastaviti rad. Status se osvežava automatski.</span>}
         </div>}
-        {state && !active && !canQueue && <div className="order-shipment-actions">
+        {state?.job?.label && <div className="order-shipment-actions">
+          <PrintButton label="Štampaj adresnicu" className="button button-dark" onClick={() => onPrintLabel(state.job!.label!)} />
+        </div>}
+        {state && !active && !canQueue && !state.job?.label && <div className="order-shipment-actions">
           <a className="button button-dark" href={webExpressPortal} target="_blank" rel="noopener noreferrer">
             Pregled zahteva kod Pošte <ExternalLink size={14} aria-hidden="true" />
           </a>
@@ -234,32 +242,35 @@ export default function PostExpressPreparation({
           <details className="post-express-settings" open={!state.portalVerifiedAt || missingBank || field === "preferences"}>
             <summary>Usluga i podešavanja otkupnine</summary>
             <div className="post-express-fields">
-              <label>Usluga<select className="field" value={preferences.service} onChange={e => updatePreference("service", e.target.value as PostExpressPreferences["service"])}><option value="58">Danas za sutra do 19h</option><option value="29">Danas za sutra do 12h</option></select></label>
+              {!direct && <label>Usluga<select className="field" value={preferences.service} onChange={e => updatePreference("service", e.target.value as PostExpressPreferences["service"])}><option value="58">Danas za sutra do 19h</option><option value="29">Danas za sutra do 12h</option></select></label>}
               <label>Predaja<select className="field" value={preferences.pickup} onChange={e => updatePreference("pickup", e.target.value as PostExpressPreferences["pickup"])}><option value="1">Na šalteru</option><option value="2">Kurir na adresi</option></select></label>
               <label>Poštarinu plaća<select className="field" value={preferences.payer} onChange={e => updatePreference("payer", e.target.value as PostExpressPreferences["payer"])}><option value="1">Pošiljalac po fakturi</option><option value="2">Pošiljalac u gotovini</option></select></label>
-              {preferences.pickup === "2" && <>
+              {preferences.pickup === "2" && !direct && <>
                 <label>Preuzimanje od<input className="field" type="time" step={1800} value={preferences.from} onChange={e => updatePreference("from", e.target.value)} /></label>
                 <label>Preuzimanje do<input className="field" type="time" step={1800} value={preferences.to} onChange={e => updatePreference("to", e.target.value)} /></label>
               </>}
               <label>Opis sadržine<input className="field" value={preferences.content} maxLength={100} onChange={e => updatePreference("content", e.target.value)} /></label>
               <label>Tekući račun za otkupninu<input className="field" value={preferences.bank} placeholder="000-0000000000000-00" maxLength={20} onChange={e => updatePreference("bank", e.target.value)} /></label>
               <label>Šifra plaćanja<select className="field" value={preferences.paymentCode} onChange={e => updatePreference("paymentCode", e.target.value as PostExpressPreferences["paymentCode"])}>{["120","121","189","190"].map(code => <option key={code}>{code}</option>)}</select></label>
-              <label>Model bez posebne reference<select className="field" value={preferences.model} onChange={e => updatePreference("model", e.target.value as PostExpressPreferences["model"])}><option value="">Bez modela</option><option>00</option></select></label>
+              {!direct && <label>Model bez posebne reference<select className="field" value={preferences.model} onChange={e => updatePreference("model", e.target.value as PostExpressPreferences["model"])}><option value="">Bez modela</option><option>00</option></select></label>}
             </div>
+            {direct && preferences.pickup === "2" && <p>Dolazak kurira dogovorite sa Poštom na 0800 100 808. Registracija pošiljke ne zakazuje termin.</p>}
             <label className="post-express-check"><input type="checkbox" checked={save} onChange={e => { setSave(e.target.checked); setConfirmed(false); }} /> Zapamti podešavanja za naredne porudžbine</label>
           </details>
           {!!invalidField && <p role="status" className="order-fulfillment-warning">{invalidField}</p>}
           {missingBank && <p className="order-fulfillment-warning">Unesite i proverite ugovoreni račun za isplatu otkupnine.</p>}
-          <label className="post-express-check"><input type="checkbox" disabled={disabled || refreshing || !body.success || invalidDate || missingBank} checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> Potvrđujem podatke, račun za otkupninu i pripremu zahteva kod Pošte.</label>
+          <label className="post-express-check"><input type="checkbox" disabled={disabled || refreshing || !body.success || invalidDate || missingBank} checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> Potvrđujem podatke, račun za otkupninu i {direct ? "registraciju pošiljke" : "pripremu zahteva"} kod Pošte.</label>
           <button type="button" className="button button-dark" disabled={disabled || refreshing || !confirmed || missingBank || !body.success || invalidDate} onClick={e => void queue(e.currentTarget)}>
-            {submitting ? "Čuvam…" : "Sačuvaj nacrt u Web Express-u"}
+            {submitting ? "Čuvam…" : direct ? "Registruj pošiljku" : "Sačuvaj nacrt u Web Express-u"}
           </button>
-          <p>Slanje zahteva i štampu adresnice završite u <a href={webExpressPortal} target="_blank" rel="noopener noreferrer">portalu Pošte</a>.</p>
+          {direct ? <p>Pošta odmah dodeljuje broj pošiljke, a adresnica se štampa odavde.</p>
+            : <p>Slanje zahteva i štampu adresnice završite u <a href={webExpressPortal} target="_blank" rel="noopener noreferrer">portalu Pošte</a>.</p>}
         </>}
         {state && <details className="post-express-settings post-express-connection">
           <summary>Pristup i praćenje pošiljke</summary>
+          {direct && <p>Direktna veza sa Poštom je uključena. Kretanje pošiljke proverava se na 30 minuta.</p>}
           <p>{state.portalVerifiedAt ? "Pristup Web Express portalu potvrđen." : "Čeka se potvrda pristupa portalu."}</p>
-          {state.wspStatus === "not_registered" && <p>Za automatsko praćenje pošiljke Pošta treba da aktivira WSP pristup.</p>}
+          {!direct && state.wspStatus === "not_registered" && <p>Za automatsko praćenje pošiljke Pošta treba da aktivira WSP pristup.</p>}
         </details>}
         {!state && !loading && <a href={webExpressNew} target="_blank" rel="noopener noreferrer">Otvori portal Pošte <ExternalLink size={14} /></a>}
       </div>}

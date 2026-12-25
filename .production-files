@@ -119,6 +119,8 @@ components/payment-return-panel.css
 components/payment-return-panel.tsx
 components/payment-security-marks.css
 components/payment-security-marks.tsx
+components/post-express-label.css
+components/post-express-label.tsx
 components/post-express.css
 components/post-express.tsx
 components/procurement-fulfillment.css
@@ -148,6 +150,7 @@ lib/catalog-taxonomy.ts
 lib/catalog-update-state.ts
 lib/catalog-update-types.ts
 lib/catalog.ts
+lib/code128.ts
 lib/customer-order-cancel-url.ts
 lib/delivery-terms.ts
 lib/device-tiles.ts

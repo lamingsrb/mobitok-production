@@ -44,8 +44,23 @@ export type PostExpressJob = {
   portal_reference: string | null;
   tracking_number: string | null;
   updated_at: string;
+  message?: string | null;
+  label?: PostExpressLabel | null;
 };
+const labelParty = z.object({
+  name: z.string(), phone: z.string(), contact: z.string(), street: z.string(), city: z.string(), office: z.string(), pak: z.string(),
+});
+// Written by the server worker after Pošta confirms a registration; amounts are in para (0.01 RSD).
+export const postExpressLabel = z.object({
+  number: z.string().regex(/^[A-Z]{2}\d{9}RS$/), reference: z.string(), service: z.string(), services: z.array(z.string()),
+  sender: labelParty, recipient: labelParty, weightGrams: z.number(), valuePara: z.number(), codPara: z.number(),
+  account: z.string(), paymentCode: z.string(), model: z.string(), paymentReference: z.string(), content: z.string(),
+  payer: z.enum(["POF", "POG"]), postagePara: z.number(), note: z.string(), date: z.iso.date(),
+});
+export type PostExpressLabel = z.infer<typeof postExpressLabel>;
+// "wsp" registers the shipment directly and returns its number; "portal" prepares a Web Express draft.
 export type PostExpressState = {
+  transport?: "portal" | "wsp";
   preferences: PostExpressPreferences;
   portalVerifiedAt: string | null;
   wspStatus: "not_registered" | "verified" | "unknown";
@@ -100,6 +115,22 @@ export function belgradeDay(date = new Date()) {
 export const postExpressStatusLabels: Record<PostExpressJob["status"], string> = {
   queued: "Čeka obradu", preparing: "Popunjavanje zahteva", submitting: "Čuvanje kod Pošte",
   saved: "Zahtev sačuvan u Web Express-u", review: "Proverite zahtev kod Pošte", failed: "Zahtev još nije sačuvan",
+};
+
+export const wspStatusLabels: Record<PostExpressJob["status"], string> = {
+  queued: "Čeka obradu", preparing: "Provera adrese kod Pošte", submitting: "Registracija kod Pošte",
+  saved: "Pošiljka je registrovana", review: "Proverite pošiljku kod Pošte", failed: "Pošiljka nije registrovana",
+};
+
+/** WSP has one service and no pickup time. Fixed values keep the shared draft valid. */
+export function wspPreferences(preferences: PostExpressPreferences): PostExpressPreferences {
+  return { ...preferences, service: "58", model: "00", ...(preferences.pickup === "2" ? { from: "08:00", to: "16:00" } : {}) };
+}
+
+export type PostExpressMovement = { status: "accepted" | "in_progress" | "delivered" | "returned" | "review" | "unknown"; place: string; at: string };
+export const postExpressMovementLabels: Record<PostExpressMovement["status"], string> = {
+  accepted: "Primljena u Pošti", in_progress: "Na putu", delivered: "Uručena primaocu", returned: "Vraćena pošiljaocu",
+  review: "Proverite pošiljku kod Pošte", unknown: "Pošta još nema potvrđeno kretanje",
 };
 
 export const postExpressErrorText: Record<string, string> = {

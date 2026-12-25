@@ -9,7 +9,10 @@ import { createPortal } from "react-dom";
 import { Mail, MapPin, Phone, Printer } from "lucide-react";
 import { prikazIznosa } from "@/lib/pricing";
 import { SUPPLIER_CATALOGS } from "@/lib/supplier-source-types";
+import type { PostExpressLabel } from "@/lib/post-express";
+import { PostExpressBook, PostExpressLabels } from "./post-express-label";
 import "./order-print.css";
+import "./post-express-label.css";
 
 export type ShippingCustomer = {
   fullName?: string;
@@ -385,7 +388,8 @@ function List({ orders, printedAt }: { orders: PrintOrder[]; printedAt: Date }) 
 export function useOrderPrint() {
   const [job, setJob] = useState<
     { kind: "orders"; orders: PrintOrder[]; mode: PrintMode; at: Date } |
-    { kind: "dispatch"; data: DispatchPrintData; at: Date } | null
+    { kind: "dispatch"; data: DispatchPrintData; at: Date } |
+    { kind: "post"; labels: PostExpressLabel[]; mode: "labels" | "book"; at: Date } | null
   >(null);
   useEffect(() => {
     if (!job) return;
@@ -409,11 +413,17 @@ export function useOrderPrint() {
   const printDispatch = useCallback((data: DispatchPrintData) => {
     setJob({ kind: "dispatch", data, at: new Date() });
   }, []);
+  const printPost = useCallback((labels: PostExpressLabel[], mode: "labels" | "book") => {
+    if (labels.length) setJob({ kind: "post", labels, mode, at: new Date() });
+  }, []);
   const view = job
     ? createPortal(
         <div className="mh-print-root" data-testid="order-print" data-mode={job.kind === "dispatch" ? "dispatch" : job.mode}>
           {job.kind === "dispatch"
             ? <DispatchSheet data={job.data} printedAt={job.at} />
+            : job.kind === "post"
+              ? job.mode === "labels" ? <PostExpressLabels labels={job.labels} />
+                : <PostExpressBook labels={job.labels} printedAt={orderDateTime(job.at)} />
             : job.mode === "list"
               ? <List orders={job.orders} printedAt={job.at} />
               : job.orders.map((order) => <Sheet key={order.reference} order={order} printedAt={job.at} />)}
@@ -421,7 +431,7 @@ export function useOrderPrint() {
         document.body,
       )
     : null;
-  return { printOrders, printDispatch, view };
+  return { printOrders, printDispatch, printPost, view };
 }
 
 export function PrintButton({ onClick, label = "Štampaj nalog za slanje", className = "button button-light", disabled = false }: {

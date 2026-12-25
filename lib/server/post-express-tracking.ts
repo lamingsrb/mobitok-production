@@ -1,7 +1,8 @@
 import { z } from "zod";
+import type { PostExpressMovement } from "@/lib/post-express";
 
-// Pošta WSP group tracking, transaction 64. The authenticated outer transaction
-// envelope is intentionally separate until the confirmed WSP account is available.
+// Pošta WSP group tracking, transaction 64. The authenticated call is made by
+// scripts/post-express-worker.py, which stores the movements read here.
 export const POST_EXPRESS_TRACKING_TRANSACTION = 64;
 
 const trackingNumber = z.string().trim().min(1).max(64).regex(/^[\x21-\x7e]+$/);
@@ -113,4 +114,15 @@ export function interpretPostExpressTracking(numbers: readonly string[], respons
     const status = shipmentStatus(matches[0]);
     return status === "unknown" ? { number, status, reason: "unconfirmed_movement" } : { number, status };
   });
+}
+
+const place = z.object({ Mesto: z.string().max(80), Datum: z.string().max(30) });
+
+/** Movement stored by the server worker, already without the signature. */
+export function storedPostExpressMovement(number: string, stored: unknown): PostExpressMovement {
+  const [{ status }] = interpretPostExpressTracking([number], { Rezultat: 0, StrOut: JSON.stringify({ Posiljke: [stored] }) });
+  const row = shipment.safeParse(stored);
+  const last = row.success && status !== "unknown"
+    ? place.safeParse(row.data.Konacno ?? row.data.UrucenjePrimaocu ?? row.data.Prijem) : null;
+  return { status, place: last?.success ? last.data.Mesto : "", at: last?.success ? last.data.Datum : "" };
 }

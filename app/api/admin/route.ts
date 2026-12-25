@@ -7,6 +7,7 @@ import { PODRAZUMEVANA_PODESAVANJA, vazecaTabelaMarze } from "@/lib/server/prici
 import { procurementError } from "@/lib/server/procurement";
 import { calculusFulfillmentSettings, fulfillmentOrderOverview } from "@/lib/server/fulfillment";
 import { runCatalogUpdateWorker } from "@/lib/server/catalog-nightly";
+import { storedPostExpressMovement } from "@/lib/server/post-express-tracking";
 import { visibleCalculusExport } from "@/lib/server/calculus";
 import { calculusTransferReady, processCalculusQueue, removeCancelledCalculusDocuments } from "@/lib/server/calculus-transfer";
 
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
     const orderQuery = admin
       .from("orders")
       .select(
-        "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,bank_transfer:bank_transfer_payments(reference,expires_at,amount_minor,status),post_express:post_express_jobs(status,code),order_items(product_id,name,quantity,unit_price,line_total,stock_confirmation_required,supplier,supplier_label,supplier_sku),supplier_orders(status,supplier,supplier_label)",
+        "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,bank_transfer:bank_transfer_payments(reference,expires_at,amount_minor,status),post_express:post_express_jobs(status,code,label_number:label->>number),post_tracking:post_express_tracking(shipment_number,movement),order_items(product_id,name,quantity,unit_price,line_total,stock_confirmation_required,supplier,supplier_label,supplier_sku),supplier_orders(status,supplier,supplier_label)",
         { count: "exact" },
       );
     // Filter before pagination. PostgreSQL resolves both ends in local civil time.
@@ -142,7 +143,9 @@ export async function GET(request: Request) {
           filteredOrders: orders.count ?? 0,
           pendingB2b: pendingCount.count ?? 0,
         },
-        orders: orderRows.map(({ supplier_orders, ...order }) => {
+        orders: orderRows.map(({ supplier_orders, post_tracking, ...order }) => {
+          // PostgREST returns one object here because order_id is the primary key.
+          const tracked = post_tracking as unknown as { shipment_number: string; movement: unknown } | null;
           const eligible = !!fulfillmentRows && !fulfillmentRows.get(order.id)?.packed_at &&
             !calculusResult?.error && !queueResult?.error && orderUnfulfilled({ ...order, supplier_orders });
           const fulfillment = fulfillmentRows?.get(order.id) ?? null;
@@ -150,7 +153,10 @@ export async function GET(request: Request) {
           const queue = queueStates.get(order.id);
           const bankBlocks = order.payment_method !== "cod" && ["authorized", "paid", "review_required", "refund_pending"].includes(order.payment_status);
           return {
-            ...order, supplier_orders, fulfillment, fiscal_mail: mailByOrder.get(order.id) ?? null,
+            ...order, supplier_orders, fulfillment,
+            post_movement: tracked && tracked.shipment_number === fulfillment?.shipment_number
+              ? storedPostExpressMovement(tracked.shipment_number, tracked.movement) : null,
+            fiscal_mail: mailByOrder.get(order.id) ?? null,
             calculus_export: calculusExports.get(order.id) ?? queuedExports.get(order.id) ?? null,
             can_edit: eligible && !hasDocument && !queue && order.status === "received" && orderUnpaidCod(order),
             // Nacrt u Calculusu ne blokira otkazivanje (briše se posle otkazivanja); čeka se samo prenos u toku.
