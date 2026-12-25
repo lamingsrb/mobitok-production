@@ -6,6 +6,8 @@ export type RaiffeisenConfig = Readonly<{
   merchantId: string; terminalId: string; privateKeyPem: string; gatewayCertificatePem: string;
   gatewayUrl: string; statusUrl: string; accessSecret: string;
   certificateRegistered: boolean; productionApproved: boolean;
+  /** The request digest belongs to the terminal profile: UPC accepts only the one it has set. */
+  requestDigest: "RSA-SHA1" | "RSA-SHA256";
 }>;
 export type PaymentReadiness = Readonly<{
   environment: RaiffeisenEnvironment; configured: boolean;
@@ -21,6 +23,7 @@ export class PaymentConfigurationError extends Error {
   constructor() { super("Payment configuration is unavailable"); this.name = "PaymentConfigurationError"; }
 }
 const pem = (value: string | undefined) => (value ?? "").replace(/\\n/g, "\n").trim();
+const digests: Record<string, "RSA-SHA1" | "RSA-SHA256"> = { "": "RSA-SHA1", sha1: "RSA-SHA1", sha256: "RSA-SHA256" };
 const truth = (value: string | undefined) => value === "true";
 export function loadRaiffeisenConfig(env: NodeJS.ProcessEnv = process.env): RaiffeisenConfig {
   try {
@@ -31,6 +34,8 @@ export function loadRaiffeisenConfig(env: NodeJS.ProcessEnv = process.env): Raif
     const accessSecret = env.PAYMENTS_ACCESS_SECRET ?? "";
     if (!/^[A-Za-z0-9]{1,15}$/.test(merchantId) || !/^[A-Za-z0-9]{8}$/.test(terminalId) ||
         !/^[A-Za-z0-9_+/=-]{43,256}$/.test(accessSecret)) throw new PaymentConfigurationError();
+    const requestDigest = digests[env.RAIFFEISEN_REQUEST_DIGEST ?? ""];
+    if (!requestDigest) throw new PaymentConfigurationError();
     const privateKey = createPrivateKey(privateKeyPem), cert = new X509Certificate(gatewayCertificatePem);
     const publicKey = cert.publicKey;
     if (privateKey.asymmetricKeyType !== "rsa" || (privateKey.asymmetricKeyDetails?.modulusLength ?? 0) < 1024 ||
@@ -38,7 +43,7 @@ export function loadRaiffeisenConfig(env: NodeJS.ProcessEnv = process.env): Raif
     // Certificate validity is not a replacement for the bank's explicitly supplied signing key.
     // Transport TLS remains verified independently. Do not download keys from callback data.
     return Object.freeze({ environment, merchantId, terminalId, privateKeyPem, gatewayCertificatePem,
-      accessSecret, ...endpoints[environment], certificateRegistered: truth(env.RAIFFEISEN_CERTIFICATE_REGISTERED),
+      accessSecret, requestDigest, ...endpoints[environment], certificateRegistered: truth(env.RAIFFEISEN_CERTIFICATE_REGISTERED),
       productionApproved: truth(env.RAIFFEISEN_PRODUCTION_APPROVED) });
   } catch { throw new PaymentConfigurationError(); }
 }

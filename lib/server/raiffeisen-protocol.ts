@@ -25,6 +25,8 @@ export type RaiffeisenNotification = Readonly<{
   MerchantID: string; TerminalID: string; OrderID: string; Delay: "1";
   PurchaseTime: string; TotalAmount: string; Currency: "941"; XID: string;
   SD: string; TranCode: string; ApprovalCode: string; Signature: string;
+  /** Present when the buyer saves the card on the bank page. Needed only for the signature and never stored. */
+  UPCToken?: string; UPCTokenExp?: string;
 }>;
 
 export type RaiffeisenVerifiedNotification = Readonly<{
@@ -76,14 +78,14 @@ export function raiffeisenRequestSignatureData(attempt: RaiffeisenExpectedAttemp
 }
 
 export function createRaiffeisenPaymentForm(
-  attempt: RaiffeisenExpectedAttempt, merchantPrivateKeyPem: string,
+  attempt: RaiffeisenExpectedAttempt, merchantPrivateKeyPem: string, digest: "RSA-SHA1" | "RSA-SHA256" = "RSA-SHA1",
 ): RaiffeisenPaymentForm {
   const data = raiffeisenRequestSignatureData(attempt);
   let signature: string;
   try {
     const key = createPrivateKey(merchantPrivateKeyPem);
     requireValid(key.asymmetricKeyType === "rsa" && (key.asymmetricKeyDetails?.modulusLength ?? 0) >= 1024);
-    signature = sign("RSA-SHA1", Buffer.from(data, "utf8"), {
+    signature = sign(digest, Buffer.from(data, "utf8"), {
       key, padding: constants.RSA_PKCS1_PADDING,
     }).toString("base64");
   } catch { throw new RaiffeisenProtocolError(); }
@@ -101,7 +103,8 @@ const notificationNames = [
 ] as const;
 const notificationNameSet = new Set<string>(notificationNames);
 const notificationLowerNames = new Set(notificationNames.map(name => name.toLowerCase()));
-const unsupportedNames = new Set(["AltCurrency", "AltTotalAmount", "UPCToken", "UPCTokenExp"]);
+const tokenNames = ["UPCToken", "UPCTokenExp"] as const;
+const unsupportedNames = new Set(["AltCurrency", "AltTotalAmount"]);
 
 function canonicalSignature(signature: string): boolean {
   if (signature.length < 128 || signature.length > 2048 ||
@@ -124,6 +127,8 @@ function validateNotification(value: RaiffeisenNotification): void {
   requireValid(value.ApprovalCode === "" || /^[A-Za-z0-9]{6}$/.test(value.ApprovalCode));
   requireValid(value.TranCode !== "000" || value.ApprovalCode.length === 6);
   requireValid(canonicalSignature(value.Signature));
+  for (const name of tokenNames)
+    requireValid(value[name] === undefined || (/^[\x21-\x7e]{1,128}$/.test(value[name]) && !/[;,]/.test(value[name])));
 }
 
 function decodeFormPart(part: string): string {
@@ -149,7 +154,7 @@ export function parseRaiffeisenNotification(
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     requireValid(!text.startsWith("\uFEFF"));
   } catch { throw new RaiffeisenProtocolError(); }
-  const result: Partial<Record<typeof notificationNames[number], string>> = {};
+  const result: Partial<Record<typeof notificationNames[number] | typeof tokenNames[number], string>> = {};
   const seen = new Set<string>();
   const parts = text.split("&");
   requireValid(parts.length <= 64);
@@ -162,7 +167,9 @@ export function parseRaiffeisenNotification(
     requireValid(name.length <= 64 && value.length <= 4096 && !seen.has(name));
     seen.add(name);
     requireValid(!unsupportedNames.has(name) || value === "");
-    if (notificationNameSet.has(name)) result[name as typeof notificationNames[number]] = value;
+    if ((tokenNames as readonly string[]).includes(name)) {
+      if (value) result[name as typeof tokenNames[number]] = value;
+    } else if (notificationNameSet.has(name)) result[name as typeof notificationNames[number]] = value;
     else requireValid(!notificationLowerNames.has(name.toLowerCase()));
     // Future, unsigned metadata is ignored. PAN/RRN/email/wallet data never leaves this parser.
   }
@@ -199,9 +206,12 @@ export function verifyRaiffeisenNotification(
     requireValid(signature.byteLength === Math.ceil((key.asymmetricKeyDetails?.modulusLength ?? 0) / 8));
     // RBRS production terminals sign notifications with either digest, same key and tuple.
     // Rejecting the other one would make the bank reverse a genuine authorization.
-    requireValid(["RSA-SHA1", "RSA-SHA256"].some(algorithm => verify(algorithm, Buffer.from(data, "utf8"), {
+    // The token of a saved card, when sent, closes the signed text.
+    const readings = notification.UPCToken
+      ? [data + notification.UPCToken + "," + (notification.UPCTokenExp ?? "") + ";", data] : [data];
+    requireValid(readings.some(text => ["RSA-SHA1", "RSA-SHA256"].some(algorithm => verify(algorithm, Buffer.from(text, "utf8"), {
       key, padding: constants.RSA_PKCS1_PADDING,
-    }, signature)));
+    }, signature))));
   } catch { throw new RaiffeisenProtocolError(); }
   requireValid(notification.MerchantID === expected.merchantId &&
     notification.TerminalID === expected.terminalId && notification.OrderID === expected.orderId &&
