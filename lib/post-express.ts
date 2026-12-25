@@ -127,9 +127,9 @@ export function wspPreferences(preferences: PostExpressPreferences): PostExpress
   return { ...preferences, service: "58", model: "00", ...(preferences.pickup === "2" ? { from: "08:00", to: "16:00" } : {}) };
 }
 
-export type PostExpressMovement = { status: "accepted" | "in_progress" | "delivered" | "returned" | "review" | "unknown"; place: string; at: string };
+export type PostExpressMovement = { status: "registered" | "accepted" | "in_progress" | "delivered" | "returned" | "review" | "unknown"; place: string; at: string };
 export const postExpressMovementLabels: Record<PostExpressMovement["status"], string> = {
-  accepted: "Primljena u Pošti", in_progress: "Na putu", delivered: "Uručena primaocu", returned: "Vraćena pošiljaocu",
+  registered: "Najavljena Pošti, čeka predaju", accepted: "Primljena u Pošti", in_progress: "Na putu", delivered: "Uručena primaocu", returned: "Vraćena pošiljaocu",
   review: "Proverite pošiljku kod Pošte", unknown: "Pošta još nema potvrđeno kretanje",
 };
 

@@ -39,7 +39,7 @@ const movement = z.object({
   Konacno: z.boolean(),
 });
 
-export type PostExpressTrackingStatus = "accepted" | "in_progress" | "delivered" | "returned" | "review" | "unknown";
+export type PostExpressTrackingStatus = "registered" | "accepted" | "in_progress" | "delivered" | "returned" | "review" | "unknown";
 export type PostExpressTrackingEvidence = {
   number: string;
   status: PostExpressTrackingStatus;
@@ -79,8 +79,9 @@ function shipmentStatus(row: z.infer<typeof shipment>): PostExpressTrackingStatu
     return "unknown";
   }
   const accepted = confirmedMovement(row.Prijem, number);
-  return accepted && accepted.code === "PR" && !accepted.supplement && !accepted.returning && !accepted.final
-    ? "accepted" : "unknown";
+  if (!accepted || accepted.supplement || accepted.returning || accepted.final) return "unknown";
+  // EP is missing from the guide: Pošta has the electronic data, but not the parcel yet.
+  return accepted.code === "PR" ? "accepted" : accepted.code === "EP" ? "registered" : "unknown";
 }
 
 // This parser returns evidence only. No transport, storage, or order transitions

@@ -27,7 +27,7 @@ function Party({ title, party }: { title: string; party: PostExpressLabel["sende
       <strong>{party.name}</strong>
       <span>{party.street}</span>
       {!party.office.toUpperCase().includes(party.city.toUpperCase()) && <span>{party.city}</span>}
-      <span><b className="pe-office">{party.office}</b> PAK {party.pak}</span>
+      <span><b className="pe-office">{party.office}</b> <span className="pe-nowrap">PAK {party.pak}</span></span>
       <span>{[party.contact, party.phone].filter(Boolean).join(" · ")}</span>
     </section>
   );
@@ -41,7 +41,7 @@ export function PostExpressLabelSheet({ label }: { label: PostExpressLabel }) {
     ["Otkupnina", label.codPara ? money(label.codPara) : "—"],
     ...(label.codPara ? [
       ["Dokument, šifra plaćanja", "N, " + label.paymentCode], ["Račun", label.account],
-      ["Model, poziv na broj", label.model + " " + label.paymentReference],
+      ["Poziv na broj", label.model + " " + label.paymentReference],
     ] as [string, string][] : []),
     ["Masa", label.weightGrams + " g"], ["Sadržaj", label.content],
     ["Poštarinu plaća", payer(label)], ["Poštarina", postage(label)],
@@ -51,7 +51,7 @@ export function PostExpressLabelSheet({ label }: { label: PostExpressLabel }) {
       <div className="pe-strip"><Barcode value={label.number} /><b>{label.number}</b></div>
       <header><strong>POST EXPRESS</strong><span>www.postexpress.rs<br />0800/100-808, 011/3-607-607</span><span>Datum prijema<br /><b>{day(label.date)}</b></span></header>
       <div className="pe-parties"><Party title="Pošiljalac" party={label.sender} /><Party title="Primalac" party={label.recipient} /></div>
-      <dl>{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      <dl>{rows.map(([name, value]) => <div key={name} className={name === "Sadržaj" ? "pe-clamp" : undefined}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
       <footer>{label.reference}{label.note && " · Napomena: " + label.note}</footer>
     </article>
   );
