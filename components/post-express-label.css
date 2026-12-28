@@ -24,20 +24,21 @@
 .pe-data section{border-top:.3mm solid #000;padding:.9mm 1.7mm;overflow:hidden;overflow-wrap:anywhere}
 .pe-data .pe-content p{max-height:10.6mm;overflow:hidden}.pe-data .pe-payer{font-size:8.4pt;line-height:4mm}.pe-data .pe-note{line-height:1.12}
 .pe-book{page:pe-book;color:#000;font:8pt/1.2 Arial,Helvetica,sans-serif}
-.pe-book header{display:grid;grid-template-columns:86mm 98mm 1fr;align-items:end;gap:4mm;padding-top:3mm;margin-bottom:12mm;font-size:9.8pt}
+.pe-book header{display:grid;grid-template-columns:86mm 103mm 1fr;align-items:end;gap:4mm;padding-top:3mm;margin-bottom:8mm;font-size:9.8pt}
 .pe-book header>div:first-child{align-self:start;display:grid;gap:9mm;justify-items:center;width:66mm}
 .pe-book-logo{width:66mm;height:5.6mm}.pe-book header strong{font-size:21pt;line-height:1.2}
 .pe-book h2{margin:0 0 4mm;font-size:14.5pt;line-height:1.1;text-align:center;white-space:nowrap}
-.pe-book dl div{display:grid;grid-template-columns:43mm 1fr;line-height:4.6mm}.pe-book header>dl div{grid-template-columns:1fr auto}.pe-book header>dl dd{text-align:right}
+.pe-book dl div{display:grid;grid-template-columns:41mm 1fr;line-height:4.6mm}.pe-book header>dl div{grid-template-columns:1fr auto}.pe-book header>dl dd{text-align:right}
 .pe-book dd{text-transform:uppercase}
 .pe-book table{width:277mm;table-layout:fixed;border-collapse:collapse}
 .pe-book th,.pe-book td{border:.25mm solid #000;padding:.8mm;overflow-wrap:anywhere}
 .pe-book th{height:10mm;font-size:8.4pt;font-weight:400;text-align:center;vertical-align:middle;overflow-wrap:normal}
-.pe-book td{height:13mm;text-align:left;vertical-align:top}.pe-book tr{break-inside:avoid}
+.pe-book td{height:13mm;text-align:left;vertical-align:top}.pe-book tr{break-inside:avoid}.pe-book .pe-last{break-inside:avoid}
 .pe-book td>div{display:flex;flex-direction:column;justify-content:space-between;min-height:11mm}.pe-book small{font-size:7.4pt}
 .pe-book th:nth-child(1){width:10mm}.pe-book th:nth-child(2){width:27mm}.pe-book th:nth-child(3){width:28mm}.pe-book th:nth-child(4){width:30mm}.pe-book th:nth-child(5){width:33mm}.pe-book th:nth-child(6){width:29.5mm;font-size:7pt}.pe-book th:nth-child(7){width:24mm}.pe-book th:nth-child(8),.pe-book th:nth-child(9){width:17mm}.pe-book th:nth-child(10){width:12.5mm;font-size:7.6pt}.pe-book th:nth-child(11){width:19mm}.pe-book th:nth-child(12),.pe-book th:nth-child(13){width:15mm;font-size:7.2pt}
 .pe-book td:is(:nth-child(1),:nth-child(8),:nth-child(9),:nth-child(10),:nth-child(12)){text-align:right;white-space:nowrap}.pe-book td:nth-child(2){white-space:nowrap}.pe-book td:nth-child(13){text-align:center}
 .pe-book td:is(:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(7)){text-transform:uppercase}
+.pe-book td.pe-closing{height:auto;border:0;padding:0;text-align:left;white-space:normal}
 .pe-count,.pe-total{font-size:9.5pt;font-weight:700}.pe-count{margin:2.5mm 0 0 60mm}.pe-total{display:flex;gap:14mm;justify-content:flex-end;margin:2mm 25mm 0 0}
 .pe-book footer{display:flex;justify-content:space-between;margin:5mm 15mm 0;font-size:10.5pt;break-inside:avoid}
 .pe-book footer span{width:66mm;height:13.5mm;border-bottom:.3mm solid #000;text-align:center;white-space:nowrap}

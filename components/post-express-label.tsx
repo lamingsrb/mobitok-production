@@ -118,6 +118,23 @@ export function PostExpressBook({ labels, printedAt }: { labels: PostExpressLabe
   const list = (rows: [string, string][]) => <dl>{rows.map(([name, value]) => <div key={name}><dt>{name}:</dt><dd>{value}</dd></div>)}</dl>;
   const heads = [["R.br./", "ID"], ["Prijemni broj"], ["Vrsta usluge/", "Način plaćanja"], ["Primalac"], ["Adresa / PAK"], ["Poštanski broj i naziv/", "Država"],
     ["Kontakt osoba/", "Telefon"], ["Vrednost"], ["Otkupnina"], ["Masa", "(grama)"], ["Sadržaj"], ["Poštarina"], ["Napomena"]];
+  const rows = labels.map((label, index) => (
+    <tr key={label.number}>
+      <td>{index + 1}</td>
+      <td><div><span>{label.number}</span><small>{label.reference}</small></div></td>
+      <td><div><span>{label.service}</span><small>{payer(label)}</small></div></td>
+      <td>{label.recipient.name}</td>
+      <td>{label.recipient.street}<br />PAK: {label.recipient.pak}</td>
+      <td>{label.recipient.office}</td>
+      <td><div><span>{contact(label.recipient)}</span><span>{label.recipient.phone}</span></div></td>
+      <td>{plain(label.valuePara)}</td>
+      <td>{plain(label.codPara)}</td>
+      <td>{label.weightGrams}</td>
+      <td>{label.content}</td>
+      <td><div><span /><span>{plain(label.postagePara)}</span></div></td>
+      <td>{label.codPara ? "OTK" : ""}</td>
+    </tr>
+  ));
   return (
     <article className="pe-book">
       <header>
@@ -127,27 +144,17 @@ export function PostExpressBook({ labels, printedAt }: { labels: PostExpressLabe
       </header>
       <table>
         <thead><tr>{heads.map(lines => <th scope="col" key={lines[0]}>{lines[0]}{lines[1] && <><br />{lines[1]}</>}</th>)}</tr></thead>
-        <tbody>{labels.map((label, index) => (
-          <tr key={label.number}>
-            <td>{index + 1}</td>
-            <td><div><span>{label.number}</span><small>{label.reference}</small></div></td>
-            <td><div><span>{label.service}</span><small>{payer(label)}</small></div></td>
-            <td>{label.recipient.name}</td>
-            <td>{label.recipient.street}<br />PAK: {label.recipient.pak}</td>
-            <td>{label.recipient.office}</td>
-            <td><div><span>{contact(label.recipient)}</span><span>{label.recipient.phone}</span></div></td>
-            <td>{plain(label.valuePara)}</td>
-            <td>{plain(label.codPara)}</td>
-            <td>{label.weightGrams}</td>
-            <td>{label.content}</td>
-            <td><div><span /><span>{plain(label.postagePara)}</span></div></td>
-            <td>{label.codPara ? "OTK" : ""}</td>
-          </tr>
-        ))}</tbody>
+        <tbody>{rows.slice(0, -1)}</tbody>
+        {/* Zbir i potpisi ne smeju da ostanu sami na strani, zato su nedeljivi od poslednje pošiljke. */}
+        <tbody className="pe-last">
+          {rows.at(-1)}
+          <tr><td className="pe-closing" colSpan={heads.length}>
+            <p className="pe-count">{[...counts].map(([service, count]) => service + ": " + count).join(" · ")}</p>
+            <p className="pe-total"><span>UKUPNO KOMADA: {labels.length}</span><span>{plain(labels.reduce((sum, label) => sum + label.postagePara, 0))}</span></p>
+            <footer>{["Potpis pošiljaoca:", "Datum i vreme preuzimanja pošiljaka", "Potpis zaposlenog na prijemu"].map(text => <span key={text}>{text}</span>)}</footer>
+          </td></tr>
+        </tbody>
       </table>
-      <p className="pe-count">{[...counts].map(([service, count]) => service + ": " + count).join(" · ")}</p>
-      <p className="pe-total"><span>UKUPNO KOMADA: {labels.length}</span><span>{plain(labels.reduce((sum, label) => sum + label.postagePara, 0))}</span></p>
-      <footer>{["Potpis pošiljaoca:", "Datum i vreme preuzimanja pošiljaka", "Potpis zaposlenog na prijemu"].map(text => <span key={text}>{text}</span>)}</footer>
     </article>
   );
 }
