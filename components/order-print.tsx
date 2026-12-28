@@ -423,7 +423,7 @@ export function useOrderPrint() {
             ? <DispatchSheet data={job.data} printedAt={job.at} />
             : job.kind === "post"
               ? job.mode === "labels" ? <PostExpressLabels labels={job.labels} />
-                : <PostExpressBook labels={job.labels} printedAt={orderDateTime(job.at)} />
+                : <PostExpressBook labels={job.labels} printedAt={job.at} />
             : job.mode === "list"
               ? <List orders={job.orders} printedAt={job.at} />
               : job.orders.map((order) => <Sheet key={order.reference} order={order} printedAt={job.at} />)}

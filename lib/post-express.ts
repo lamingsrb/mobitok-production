@@ -56,6 +56,7 @@ export const postExpressLabel = z.object({
   sender: labelParty, recipient: labelParty, weightGrams: z.number(), valuePara: z.number(), codPara: z.number(),
   account: z.string(), paymentCode: z.string(), model: z.string(), paymentReference: z.string(), content: z.string(),
   payer: z.enum(["POF", "POG"]), postagePara: z.number(), note: z.string(), date: z.iso.date(),
+  registeredAt: z.iso.datetime({ offset: true }).optional(),
 });
 export type PostExpressLabel = z.infer<typeof postExpressLabel>;
 // "wsp" registers the shipment directly and returns its number; "portal" prepares a Web Express draft.
