@@ -122,10 +122,12 @@ export async function ownedPaymentAttempt(request: Request, id: string): Promise
   if (!transfer.data) throw new HttpError(404, "Plaćanje nije pronađeno.");
   return { ...transfer.data, kind: "bank_transfer" } as BankTransferRow;
 }
+// The bank portal lists the payment under this time, so staff must see Belgrade time there.
+const gatewayClock = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Belgrade", dateStyle: "short", timeStyle: "medium" });
 export function gatewayPurchaseTime(value: string): string {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) throw new HttpError(503, "Podaci plaćanja nisu dostupni.");
-  return date.toISOString().slice(2, 19).replace(/[-:T]/g, "");
+  return gatewayClock.format(date).replace(/\D/g, "").slice(2);
 }
 export function expectedRaiffeisenAttempt(row: PaymentAttemptRow): RaiffeisenExpectedAttempt {
   if (row.currency !== "RSD" || !paymentIdValid(row.nonce)) throw new HttpError(503, "Podaci plaćanja nisu dostupni.");
