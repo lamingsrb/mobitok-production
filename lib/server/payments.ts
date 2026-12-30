@@ -14,7 +14,7 @@ export type PaymentAttemptRow = {
   gateway_order_id: string; merchant_id: string; terminal_id: string; amount_minor: number | string;
   currency: string; purchase_time: string; expires_at: string; status: PaymentStatusSnapshot["status"];
   environment: "test" | "production"; test_mode: boolean; provider_reference: string | null;
-  response_digest: string | null; reversal_required: boolean; bank_status_code?: string | null;
+  response_digest: string | null; reversal_required: boolean; bank_status_code?: string | null; approval_code?: string | null;
   gateway_opened_at?: string | null; last_inquiry_at?: string | null;
 };
 export function paymentDatabaseError(message: string): never {

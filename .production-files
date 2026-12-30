@@ -20,6 +20,7 @@ app/api/admin/site-content/media/route.ts
 app/api/admin/site-content/restore/route.ts
 app/api/admin/site-content/route.ts
 app/api/admin/supplier-sources/route.ts
+app/api/admin/transactions/route.ts
 app/api/b2b/route.ts
 app/api/blog/route.ts
 app/api/catalog/image/[supplier]/[sku]/[n]/route.ts
@@ -89,6 +90,8 @@ components/admin-site-content-fields.tsx
 components/admin-site-content-media.ts
 components/admin-site-content.css
 components/admin-site-content.tsx
+components/admin-transactions.css
+components/admin-transactions.tsx
 components/catalog-admin-panel.css
 components/catalog-admin-panel.tsx
 components/catalog-navigation.tsx
@@ -213,6 +216,7 @@ lib/server/procurement.ts
 lib/server/product-overrides.ts
 lib/server/public-sitemap.ts
 lib/server/raiffeisen-inquiry.ts
+lib/server/raiffeisen-operations.ts
 lib/server/raiffeisen-protocol.ts
 lib/server/raiffeisen-recovery.ts
 lib/server/samsung-code-aliases.ts
@@ -241,6 +245,7 @@ lib/supabase-config.ts
 lib/supplier-source-types.ts
 lib/taxonomy-merge.ts
 lib/taxonomy-slug.ts
+lib/transaction-types.ts
 next-env.d.ts
 next.config.ts
 package-lock.json

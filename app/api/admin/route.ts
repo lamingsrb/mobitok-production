@@ -32,6 +32,8 @@ export async function GET(request: Request) {
     const page = Number(params.get("page") ?? 0);
     const from = params.get("from"), to = params.get("to"), invoice = params.get("invoice");
     const method = params.get("method");
+    const reference = params.get("reference");
+    if (reference && !/^[A-Za-z0-9-]{1,80}$/.test(reference)) throw new HttpError(400, "Proverite broj porudžbine.");
     if (method && !["card", "ips_qr", "cod"].includes(method)) throw new HttpError(400, "Proverite način plaćanja.");
     const validDay = (day: string) => /^20\d\d-\d\d-\d\d$/.test(day) && Number.isFinite(Date.parse(day)) &&
       new Date(day).toISOString().slice(0, 10) === day;
@@ -49,6 +51,7 @@ export async function GET(request: Request) {
       .eq("card_attempts.test_mode", false);
     // Filter before pagination. PostgreSQL resolves both ends in local civil time.
     if (method) orderQuery.eq("payment_method", method);
+    if (reference) orderQuery.eq("reference", reference);
     if (from) orderQuery.gte("created_at", from + " 00:00:00 Europe/Belgrade");
     if (to) orderQuery.lte("created_at", to + " 23:59:59.999999 Europe/Belgrade");
     if (invoice) {

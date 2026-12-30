@@ -138,6 +138,17 @@ export default function AdminPaymentSettings({
   const hasLoaded = useRef(false);
   const requestId = useRef(0);
   const previousDeliveryRevision = useRef(deliveryRevision);
+  const reconciliation = useRef<HTMLDetailsElement>(null);
+  const viewedReference = useRef("");
+  useEffect(() => {
+    const reference = window.location.hash.match(/^#admin-placanja-(MT-[A-Z0-9]+)$/i)?.[1];
+    if (!reference || !setup || !reconciliation.current || viewedReference.current === reference) return;
+    viewedReference.current = reference;
+    reconciliation.current.open = true;
+    reconciliation.current.scrollIntoView({ block: "start" });
+    const selected = setup.operationsEligible.find(order => order.reference === reference);
+    if (selected) setOrderId(selected.id);
+  }, [setup]);
   const load = useCallback(async (resetDraft = true, offset = 0) => {
     const request = ++requestId.current;
     setLoading(true);
@@ -445,7 +456,7 @@ export default function AdminPaymentSettings({
             </form>
           </details>
 
-          <details className="admin-payment-disclosure">
+          <details className="admin-payment-disclosure" ref={reconciliation}>
             <summary>
               <ClipboardCheck size={19} aria-hidden="true" />
               <span>Evidentiranje potvrde iz banke</span>
@@ -453,6 +464,7 @@ export default function AdminPaymentSettings({
             </summary>
             <div className="admin-payment-capture">
               <p>Sredstva su rezervisana do konačne naplate. Nakon otpreme potvrdi naplatu u portalu banke. Oslobađanje rezervacije ili povraćaj evidentiraj kada banka potvrdi ishod. Ovde možeš da evidentiraš stavku izvoda. Priliv iz aplikacije banke možeš odmah da potvrdiš uz porudžbinu.</p>
+              <a href="/admin?sekcija=transakcije">Transakcije i povraćaji</a>
               <a href="/admin?sekcija=porudzbine&placanje=kartica">Pregled kartičnih porudžbina</a>
               {portal && <a href={portal} target="_blank" rel="noopener noreferrer" aria-label="Otvori portal banke (novi prozor)">Otvori portal banke<ExternalLink size={14} aria-hidden="true" /></a>}
             </div>

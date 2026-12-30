@@ -32,6 +32,7 @@ export async function POST(request: Request) {
       : await db.rpc("record_card_portal_operation", { ...common, p_operation: body.operation, p_dispatched: body.dispatched });
     if (error) {
       const conflicts: Record<string, string> = {
+        PAYMENT_OPERATION_PENDING: "Zahtev već postoji. Proverite ishod u Transakcijama pre daljeg evidentiranja.",
         PAYMENT_ALREADY_RECORDED: "Bankarska operacija je već evidentirana. Osvežite pregled.",
         PAYMENT_IDEMPOTENCY_CONFLICT: "Podaci potvrde su promenjeni. Osvežite prikaz pre novog evidentiranja.",
         PAYMENT_CONTEXT_MISMATCH: "Iznos ili vreme potvrde ne odgovaraju ovoj porudžbini. Proverite podatke o transakciji u banci.",

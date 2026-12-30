@@ -68,7 +68,7 @@ function cardInstruction(order: PaymentOrder) {
     return "Na osnovu provere u portalu banke ručno je evidentirano oslobađanje rezervacije.";
   if (order.status === "cancelled" && order.payment_status === "review_required" &&
       order.payment_confirmation_source === "bank_notification")
-    return "Banka je odobrila rezervaciju za otkazanu porudžbinu. Proveri stanje na portalu banke. Ne šalji robu i ne traži novu uplatu. Ako je rezervacija oslobođena, evidentiraj to u delu Plaćanje i dostava.";
+    return "Banka je odobrila rezervaciju za otkazanu porudžbinu. Proveri rezervaciju u Transakcijama. Ne šalji robu i ne traži novu uplatu.";
   if (order.status === "cancelled") {
     return "Otkazana je porudžbina. To ne potvrđuje oslobađanje rezervacije ili povraćaj novca. Proveri status u portalu banke pre bilo kakve dalje radnje.";
   }
@@ -124,6 +124,9 @@ function CardPayment({ order, api }: Pick<Props, "order" | "api">) {
           </div>)}
       </dl>
       <div className="aop-links">
+        <a href={`/admin?sekcija=transakcije&porudzbina=${encodeURIComponent(order.reference)}`}>
+          Upravljaj transakcijom <ArrowUpRight size={16} aria-hidden="true" />
+        </a>
         {attempts.length === 1 && !["paid", "refunded", "refund_pending", "cancelled"].includes(order.payment_status ?? "") &&
           <button className="aop-button" type="button" disabled={checking} onClick={checkReservation}>
             {checking ? "Proveravam…" : "Proveri rezervaciju u banci"}

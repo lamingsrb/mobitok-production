@@ -1,9 +1,12 @@
 import { loadRaiffeisenVerificationConfig } from "./payment-config";
 import { getAdminClient, HttpError } from "./supabase";
 import { expectedRaiffeisenAttempt, paymentEventDigest, type PaymentAttemptRow } from "./payments";
-import { createRaiffeisenNotifyResponse, parseRaiffeisenNotification, raiffeisenNotificationSignatureData, verifyRaiffeisenNotification } from "./raiffeisen-protocol";
+import { createRaiffeisenNotifyResponse, parseRaiffeisenNotification, raiffeisenNotificationSignatureData,
+  RAIFFEISEN_CURRENCY, RAIFFEISEN_DELAY, verifyRaiffeisenNotification } from "./raiffeisen-protocol";
+import { persistVerifiedCardEvent, recoverVerifiedAuthorization } from "./raiffeisen-recovery";
 
-/** Browser success URLs are never accepted here; only the signed bank notification changes state. */
+/** A reservation needs either a verified notification or independent signed
+ * bank evidence. A browser return is never evidence of payment. */
 export async function applyRaiffeisenNotification(body: Uint8Array, contentType: string): Promise<string> {
   // Distinguish integration failures without ever logging bank payloads or identifiers.
   let message;
@@ -21,23 +24,31 @@ export async function applyRaiffeisenNotification(body: Uint8Array, contentType:
   const row = attempt as PaymentAttemptRow;
   const config = loadRaiffeisenVerificationConfig(row.environment);
   if (row.merchant_id !== config.merchantId || row.terminal_id !== config.terminalId) throw new HttpError(503, "Payment verification unavailable");
+  const expected = expectedRaiffeisenAttempt(row);
   let verified;
-  try { verified = verifyRaiffeisenNotification(message, expectedRaiffeisenAttempt(row), config.gatewayCertificatePem); }
-  catch (error) { console.warn("card_notify_verification_failed"); throw error; }
+  try { verified = verifyRaiffeisenNotification(message, expected, config.gatewayCertificatePem); }
+  catch (error) {
+    // Retain the failed check, never the underlying fields or customer data.
+    const reason = Number(message.TotalAmount) !== expected.amountMinor ? "amount"
+      : message.PurchaseTime !== expected.purchaseTime ? "purchase_time" : "signature_or_key";
+    console.warn("card_notify_verification_failed", reason);
+    const recovery = await recoverVerifiedAuthorization(row, message);
+    if (!recovery) throw error;
+    const { authorization, reversalRequired } = recovery;
+    console.info(reversalRequired ? "card_notify_inquiry_review_required" : "card_notify_inquiry_confirmed");
+    // Reply in the same XID format used by the bank, deriving both possible
+    // representations exclusively from the independently confirmed full XID.
+    const xid = message.XID.length === 15 ? authorization.xid.slice(3, 18) : authorization.xid;
+    return createRaiffeisenNotifyResponse({
+      ...expected, xid, totalAmount: String(expected.amountMinor), currency: RAIFFEISEN_CURRENCY,
+      delay: RAIFFEISEN_DELAY, status: "authorized", tranCode: "000", approvalCode: authorization.approvalCode,
+    }, reversalRequired ? "reverse" : "approve", reversalRequired ? "Order no longer payable" : "ok");
+  }
   const signedData = raiffeisenNotificationSignatureData(message);
-  const { data: applied, error } = await db.rpc("apply_card_payment_notification", {
-    p_attempt_id: row.id, p_nonce: row.nonce,
-    p_event_key: paymentEventDigest(signedData),
-    p_outcome: verified.status === "authorized" ? "authorized" : "failed",
-    p_amount_minor: verified.amountMinor, p_currency: "RSD",
-    p_gateway_order_id: verified.orderId, p_merchant_id: verified.merchantId,
-    p_terminal_id: verified.terminalId, p_provider_reference: verified.xid,
-    p_response_digest: paymentEventDigest(signedData + "\n" + message.Signature),
-    p_bank_status_code: verified.tranCode, p_approval_code: verified.approvalCode || null,
+  const reversalRequired = await persistVerifiedCardEvent(row, {
+    eventKey: paymentEventDigest(signedData), digest: paymentEventDigest(signedData + "\n" + message.Signature),
+    tranCode: verified.tranCode, approvalCode: verified.approvalCode, xid: verified.xid,
   });
-  // Never acknowledge success on a timeout or failed commit. The gateway must retry.
-  if (error || !applied || typeof applied.reversalRequired !== "boolean")
-    throw new HttpError(503, "Payment confirmation unavailable");
-  return createRaiffeisenNotifyResponse(verified, applied.reversalRequired ? "reverse" : "approve",
-    applied.reversalRequired ? "Order no longer payable" : "ok");
+  return createRaiffeisenNotifyResponse(verified, reversalRequired ? "reverse" : "approve",
+    reversalRequired ? "Order no longer payable" : "ok");
 }

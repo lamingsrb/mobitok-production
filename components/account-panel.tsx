@@ -28,6 +28,7 @@ import {
   LockKeyhole,
   LogOut,
   Package,
+  ReceiptText,
   RefreshCw,
   ShieldCheck,
   Truck,
@@ -51,6 +52,7 @@ import CatalogAdminPanel, { ApiFailure } from "./catalog-admin-panel";
 import CatalogUpdatesPanel from "./catalog-updates-panel";
 import MarginTiersEditor from "./margin-tiers-editor";
 import AdminPaymentSettings from "./admin-payment-settings";
+import AdminTransactions from "./admin-transactions";
 import AdminDeliverySettings, { type DeliverySettings } from "./admin-delivery-settings";
 import { AdminCalculusSettings, type CalculusTransferSettings, type CalculusWarehouse } from "./admin-calculus-settings";
 import { CalculusOrderTools, OrderCalculusExport, type CalculusOrderFilter, type CalculusOrderTransfer } from "./order-calculus-export";
@@ -78,6 +80,7 @@ const CHECKOUT_SIGN_IN_KEY = "mobitok-checkout-sign-in";
 const adminSections = [
   { id: "procurement", param: "nabavka", title: "Nabavka i dobavljači", icon: Truck },
   { id: "orders", param: "porudzbine", title: "Porudžbine", icon: Package },
+  { id: "transactions", param: "transakcije", title: "Transakcije", icon: ReceiptText },
   { id: "calculus", param: "calculus", title: "Calculus", icon: FileCheck2 },
   { id: "checkout", param: "placanje-dostava", title: "Plaćanje i dostava", icon: CreditCard },
   { id: "catalog", param: "katalog", title: "Katalog", icon: Library },
@@ -348,11 +351,13 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const [admin, setAdmin] = useState<AdminData | null>(null);
   const [adminTab, setAdminTab] = useState<AdminSection["id"]>("procurement");
   const [requestedOrder, setRequestedOrder] = useState("");
+  const [linkedReference, setLinkedReference] = useState("");
   const [orderPage, setOrderPage] = useState(0);
   const [orderPeriod, setOrderPeriod] = useState({ from: "", to: "" });
   const [orderQuery, setOrderQuery] = useState("");
   const [orderMethod, setOrderMethod] = useState("all");
   const orderParams = new URLSearchParams();
+  if (linkedReference && adminTab === "orders") orderParams.set("reference", linkedReference);
   if (orderMethod !== "all") orderParams.set("method", orderMethod);
   if (orderPage) orderParams.set("page", String(orderPage));
   if (orderPeriod.from) orderParams.set("from", orderPeriod.from);
@@ -391,7 +396,11 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     function restoreAdminTab() {
       const params = new URLSearchParams(window.location.search);
       const param = params.get("sekcija");
-      setRequestedOrder(params.get("porudzbina") || "");
+      const reference = params.get("porudzbina") || "";
+      const linked = param === "porudzbine" && params.get("iz") === "transakcija" && /^MT-[A-Z0-9]+$/i.test(reference);
+      setRequestedOrder(reference);
+      setLinkedReference(linked ? reference : "");
+      if (linked) setOrderPage(0);
       setOrderMethod(params.get("placanje") === "kartica" ? "card" : "all");
       focusedOrder.current = "";
       setAdminTab(adminSections.find(section => section.param === param)?.id ?? "procurement");
@@ -414,6 +423,14 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   function openAdminTab(section: AdminSection) {
     if (section.id === adminTab) return;
     const url = new URL(window.location.href);
+    if (section.id === "transactions" || adminTab === "transactions" || linkedReference) {
+      url.searchParams.delete("porudzbina");
+      url.searchParams.delete("placanje");
+      url.searchParams.delete("iz");
+      setLinkedReference("");
+      setRequestedOrder("");
+      setOrderMethod("all");
+    }
     url.searchParams.set("sekcija", section.param);
     url.hash = "";
     window.history.pushState(null, "", url);
@@ -2005,7 +2022,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       </button>
                     ))}
                   </nav>
-                  {adminTab !== "orders" && <section className="account-preparation panel" aria-label="Režim prodavnice">
+                  {adminTab !== "orders" && adminTab !== "transactions" && <section className="account-preparation panel" aria-label="Režim prodavnice">
                     <div>
                       <span className="account-shop-status"><span aria-hidden="true" />Status prodavnice</span>
                       <h2>{admin.settings.preparation_mode ? "Sajt je u pripremi" : "Prodaja je uključena"}</h2>
@@ -2020,7 +2037,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                   </section>}
                   <div className="account-admin-top">
                     {admin.demo && <Notice>Proveri cene dobavljača, uslove dostave i načine plaćanja pre otvaranja prodaje.</Notice>}
-                    {adminTab !== "orders" && <button
+                    {adminTab !== "orders" && adminTab !== "transactions" && <button
                       type="button"
                       className="button"
                       onClick={() => {
@@ -2036,7 +2053,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                       Osveži
                     </button>}
                   </div>
-                  {adminTab !== "orders" && <div className="account-stats">
+                  {adminTab !== "orders" && adminTab !== "transactions" && <div className="account-stats">
                     {[
                       ["Artikli u katalogu", admin.counts.products],
                       ["Porudžbine", admin.counts.orders],
@@ -2050,6 +2067,8 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                   </div>}
                   {(adminTab === "procurement" || adminTab === "catalog") && <CatalogUpdatesPanel api={api} />}
                   {adminTab === "procurement" && <ProcurementPanel api={api} />}
+                  {adminTab === "transactions" && <AdminTransactions key={session.user.id + requestedOrder}
+                    api={api} initialReference={requestedOrder} onChanged={() => void loadData(true)} />}
                   {adminTab === "complaints" && <AdminComplaints api={api} />}
                   {adminTab === "catalog" && <CatalogAdminPanel api={api} />}
                   {adminTab === "content" && (
@@ -2290,6 +2309,11 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
                   )}
                   {adminTab === "orders" && (
                   <div className="panel account-admin-section orders-space">
+                    {linkedReference && <div className="tx-linked-order">
+                      <strong>Porudžbina {linkedReference}</strong>
+                      <a href={`/admin?sekcija=transakcije&porudzbina=${encodeURIComponent(linkedReference)}`}>Nazad na transakciju</a>
+                      <a href="/admin?sekcija=porudzbine">Sve porudžbine</a>
+                    </div>}
                     {supplySelection && <SupplyOverview api={api} onClose={() => setSupplySelection(null)}
                       selection={supplySelection} orders={visibleAdminOrders} />}
                     <OrderWorkspace onSupply={() => setSupplySelection(orderList.selected.map(o => o.id))} list={orderList} count={admin.counts.filteredOrders ?? admin.counts.orders} page={orderPage}

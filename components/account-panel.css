@@ -745,7 +745,7 @@
 }
 .account-admin-nav {
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 6px;
   padding: 6px;
   margin: 0 0 16px;
@@ -772,6 +772,10 @@
   text-align: center;
 }
 .account-admin-nav button svg { flex-shrink: 0; }
+.account-admin-nav button span { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 1201px) {
+  .account-admin-nav button { flex-direction: column; padding: 8px 4px; gap: 4px; font-size: 12px; }
+}
 .account-admin-nav button:hover { background: #e8dcf3; color: #38234c; }
 .account-admin-nav button:focus-visible { outline: 2px solid #794ca4; outline-offset: 2px; }
 .account-admin-nav button[aria-current="page"] {
