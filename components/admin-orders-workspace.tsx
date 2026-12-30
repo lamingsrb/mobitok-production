@@ -39,6 +39,10 @@ export function batchReady(order: Order, stage: BatchStage) {
 export type OrderShortcut = { label: string; to: "details" | "post" | "payment" | "stage" | "shipping"; warning?: boolean };
 export function shortcut(order: Order): OrderShortcut {
   const f = order.fulfillment;
+  if (!order.demo && order.payment_method === "card" &&
+      (order.status === "cancelled" || order.payment_status === "review_required")) {
+    return { label: "Proveri uplatu", to: "payment", warning: order.payment_status !== "refunded" };
+  }
   if (!inView(order, "active") || order.demo)
     return { label: f?.stage === "returned" ? "Vraćeno" : f?.stage === "shipped" ? "Prati isporuku" : "Detalji", to: "details" };
   if (order.payment_method === "ips_qr" && order.payment_status !== "paid")
@@ -73,6 +77,7 @@ function matches(order: Order, terms: string[]) {
   const data = [order.reference, c?.fullName, c?.billingCompany?.name, c?.billingCompany?.pib, c?.address, c?.city,
     c?.phone, c?.phone?.replace(/^\+381/, "0"), c?.email, c?.postalCode, order.fulfillment?.shipment_number,
     order.fulfillment?.fiscal_number, order.calculus_export?.document_number, order.bank_transfer?.reference,
+    ...(order.card_attempts?.map(attempt => attempt.gateway_order_id) ?? []),
     ...(order.order_items?.flatMap(i => [i.name, i.supplier_sku, i.supplier_label]) ?? [])]
     .filter(Boolean).map(value => normalized(String(value)));
   return terms.every(term => data.some(value => value.includes(term)));
@@ -84,12 +89,12 @@ export function invoiceKey(query: string) {
   return match ? match[1].toUpperCase() + "-" + match[2] : "";
 }
 
-export function useOrderList(orders: Order[], linked: string, period: Period, query: string, setQuery: (s: string) => void) {
+export function useOrderList(orders: Order[], linked: string, period: Period, query: string, setQuery: (s: string) => void,
+  method: string, setMethod: (value: string) => void) {
   const [choice, setView] = useState<OrderView | null>(null);
   const requested = linked && orders.find(order => order.reference === linked);
-  const view = choice ?? (requested && !inView(requested, "active") ? "all" : "active");
+  const view = choice ?? (method === "card" || (requested && !inView(requested, "active")) ? "all" : "active");
   const [sort, setSort] = useState("latest");
-  const [method, setMethod] = useState("all");
   const [selection, setSelection] = useState<string[]>([]);
   const terms = query.trim().split(/\s+/).map(normalized).filter(Boolean);
   const invoice = invoiceKey(query);
@@ -116,7 +121,7 @@ export function useOrderList(orders: Order[], linked: string, period: Period, qu
     view, query, period, method, sort, visible, selected, selectable, changeView, reset,
     count: (key: OrderView) => candidates.filter(order => inView(order, key)).length,
     setQuery: (s: string) => { setSelection([]); setQuery(s); },
-    setMethod: (s: string) => { setSelection([]); setMethod(s); },
+    setMethod: (s: string) => { setSelection([]); if (s === "card") setView("all"); setMethod(s); },
     setSort, clear: () => setSelection([]),
     selectAll: (on: boolean) => setSelection(on ? selectable.slice(0, 50).map(o => o.id) : []),
     select: (id: string) => setSelection(selected.some(o => o.id === id)
@@ -181,7 +186,7 @@ export default function OrderWorkspace({ list, advanced, extraCount, onReset, bu
       </div>
       <div className="orders-search">
         <div><Search size={17} aria-hidden />
-          <input type="search" placeholder="Kupac, telefon, artikal ili POS 1" aria-label="Pretraži porudžbine"
+          <input type="search" placeholder={method === "card" ? "Kupac, porudžbina ili ID iz banke" : "Kupac, telefon, artikal ili POS 1"} aria-label="Pretraži porudžbine"
             value={query} onChange={e => list.setQuery(e.target.value)} />
         </div>
         <button className="orders-calendar" type="button" aria-expanded={datesOpen} aria-controls="order-days"

@@ -1,11 +1,12 @@
 "use client";
 
 import { useId, useRef, useState, type FormEvent } from "react";
-import { ArrowUpRight, Check, ChevronDown, Landmark, LoaderCircle } from "lucide-react";
-import { rsd } from "./order-print";
+import { ArrowUpRight, Check, ChevronDown, CreditCard, Landmark, LoaderCircle } from "lucide-react";
+import { orderDateTime, rsd } from "./order-print";
 import "./admin-order-payment.css";
 
 type Transfer = { reference: string; expires_at: string; amount_minor: number; status: string };
+export type CardAttempt = { gateway_order_id: string; status: string; purchase_time: string };
 type PaymentOrder = {
   id: string;
   reference: string;
@@ -14,8 +15,11 @@ type PaymentOrder = {
   currency: string;
   payment_method?: string;
   payment_status?: string;
+  payment_confirmation_source?: string | null;
+  fulfillment?: { cardDispatchUntil?: string | null; shipped_at?: string | null; shipment_returned_at?: string | null } | null;
   payable_total?: number | null;
   bank_transfer?: Transfer | null;
+  card_attempts?: CardAttempt[];
 };
 
 type Props = {
@@ -44,12 +48,101 @@ function PaymentHelp({ text }: { text: string }) {
   );
 }
 
+export function cardStatus(status?: string | null) {
+  switch (status) {
+    case "authorized": return "rezervisano";
+    case "paid": return "naplaćeno";
+    case "pending": return "čeka potvrdu banke";
+    case "failed": return "neuspešan pokušaj";
+    case "expired": return "istekao rok na sajtu";
+    case "cancelled": return "otkazano plaćanje";
+    case "refund_pending": return "čeka potvrdu povraćaja";
+    case "refunded": return "potvrđen povraćaj";
+    default: return "potrebna provera";
+  }
+}
+
+function cardInstruction(order: PaymentOrder) {
+  if (order.payment_status === "refunded") return "Povraćaj je potvrđen.";
+  if (order.payment_status === "cancelled" && order.payment_confirmation_source === "admin_portal")
+    return "Na osnovu provere u portalu banke ručno je evidentirano oslobađanje rezervacije.";
+  if (order.status === "cancelled" && order.payment_status === "review_required" &&
+      order.payment_confirmation_source === "bank_notification")
+    return "Banka je odobrila rezervaciju za otkazanu porudžbinu. Proveri stanje na portalu banke. Ne šalji robu i ne traži novu uplatu. Ako je rezervacija oslobođena, evidentiraj to u delu Plaćanje i dostava.";
+  if (order.status === "cancelled") {
+    return "Otkazana je porudžbina. To ne potvrđuje oslobađanje rezervacije ili povraćaj novca. Proveri status u portalu banke pre bilo kakve dalje radnje.";
+  }
+  switch (order.payment_status) {
+    case "authorized":
+      if (order.fulfillment?.shipment_returned_at) return "Paket je vraćen. Proveri rezervaciju u portalu banke.";
+      if (!order.fulfillment?.shipped_at && !(Date.parse(order.fulfillment?.cardDispatchUntil ?? "") > Date.now()))
+        return "Pre slanja obavezno proveri da li rezervacija još važi u portalu banke.";
+      return "Sredstva su rezervisana. Posle predaje kuriru potvrdi naplatu u portalu banke, pa je evidentiraj u adminu.";
+    case "paid": return "Naplata je evidentirana. Kupcu ne naplaćuj ponovo.";
+    case "refund_pending": return "Pre ponovnog postupanja proveri ishod povraćaja u portalu banke.";
+    default: return "Uporedi ID naloga i iznos u portalu banke. Dok se ishod ne razjasni, ne šalji robu i ne traži novo plaćanje.";
+  }
+}
+
+function CardPayment({ order, api }: Pick<Props, "order" | "api">) {
+  const attempts = [...(order.card_attempts ?? [])].sort((a, b) => Date.parse(b.purchase_time) - Date.parse(a.purchase_time));
+  const [checking, setChecking] = useState(false);
+  const [answer, setAnswer] = useState("");
+  const [error, setError] = useState("");
+  async function checkReservation() {
+    if (checking) return;
+    setChecking(true);
+    setAnswer("");
+    setError("");
+    try {
+      const proof = await api<{ orderId: string; authorizedAt: string; amountMinor: number; currency: string }>(
+        "/api/admin/payments/inquiry", { method: "POST", body: JSON.stringify({ orderId: order.id }) });
+      if (proof.orderId !== order.id || proof.currency !== "RSD" || !Number.isFinite(Date.parse(proof.authorizedAt)) ||
+        !order.payable_total || proof.amountMinor !== Math.round(order.payable_total * 100))
+        throw new Error("Podaci se ne poklapaju. Proveri istoriju na portalu banke.");
+      setAnswer(`Banka je odobrila rezervaciju od ${rsd(proof.amountMinor / 100)} (${orderDateTime(proof.authorizedAt)}). Konačna naplata nije potvrđena.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Proveri status na portalu banke.");
+    } finally { setChecking(false); }
+  }
+  return (
+    <section className="admin-order-payment aop-help" aria-label="Provera kartičnog plaćanja" tabIndex={-1}>
+      <div className="aop-heading">
+        <CreditCard size={20} aria-hidden="true" />
+        <div>
+          <strong>Kartica · {cardStatus(order.payment_status)}</strong>
+          <p>{cardInstruction(order)}</p>
+        </div>
+      </div>
+      <dl className="aop-facts">
+        {order.currency === "RSD" && typeof order.payable_total === "number" &&
+          <div><dt>Iznos sa dostavom</dt><dd>{rsd(order.payable_total)}</dd></div>}
+        {attempts.map(attempt =>
+          <div key={attempt.gateway_order_id}>
+            <dt>ID naloga u banci · {orderDateTime(attempt.purchase_time)}</dt>
+            <dd>{attempt.gateway_order_id}{attempts.length > 1 && " · " + cardStatus(attempt.status)}</dd>
+          </div>)}
+      </dl>
+      <div className="aop-links">
+        {attempts.length === 1 && !["paid", "refunded", "refund_pending", "cancelled"].includes(order.payment_status ?? "") &&
+          <button className="aop-button" type="button" disabled={checking} onClick={checkReservation}>
+            {checking ? "Proveravam…" : "Proveri rezervaciju u banci"}
+          </button>}
+        <a href="https://ecommerce.raiffeisenbank.rs/rbrs/merchant/" target="_blank" rel="noopener noreferrer">
+          Otvori portal banke <ArrowUpRight size={16} aria-hidden="true" />
+        </a>
+        <a href="/admin?sekcija=placanje-dostava">Plaćanje i dostava</a>
+      </div>
+      {answer && <p role="status"><strong>{answer}</strong></p>}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}
+
 export default function AdminOrderPayment(props: Props) {
   const { order } = props;
   if (order.demo) return null;
-  if (order.payment_method === "card" && order.payment_status === "authorized") {
-    return <PaymentHelp text="Sredstva su rezervisana. Posle predaje kuriru potvrdi naplatu u portalu banke, pa je evidentiraj u adminu." />;
-  }
+  if (order.payment_method === "card") return <CardPayment key={order.id + order.payment_status} order={order} api={props.api} />;
   if (order.payment_method !== "ips_qr") return null;
   if (order.payment_status === "review_required") {
     return <PaymentHelp text="Priliv je evidentiran, ali porudžbina zahteva proveru. Ne šalji robu dok ne razrešiš uplatu." />;

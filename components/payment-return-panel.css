@@ -39,3 +39,10 @@
 .payment-return-panel :is(button,a):focus-visible { outline-color: #0b6794; }
 .payment-transfer-qr img { border-color: #c7dfea; }
 .payment-transfer-qr a { color: #0a4e7f; }
+@media (max-width: 600px) {
+  .payment-return-panel.is-card { margin-block: 16px 28px; padding: 22px 16px; }
+  .payment-return-panel.is-card .payment-return-mark { width: 56px; height: 56px; margin-bottom: 16px; border-radius: 17px; }
+  .payment-return-panel.is-card .payment-return-description { margin-bottom: 16px; font-size: 14px; line-height: 1.55; }
+  .payment-return-panel.is-card .payment-return-details { margin: 16px 0; padding: 10px 14px; }
+  .payment-return-panel.is-card .payment-return-links { margin-top: 12px; gap: 0 16px; }
+}

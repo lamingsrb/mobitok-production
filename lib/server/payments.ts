@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PaymentMethodOption, PaymentStatusSnapshot } from "../payment-types";
 import { getAdminClient, getRequestUser, HttpError } from "./supabase";
+import { orderSchema } from "./validation";
 import { buildBankTransferQrPayload, isValidBankTransferAccount } from "./bank-transfer-qr";
 import { checkoutCapability, loadPaymentAccessSecret, loadRaiffeisenConfig, paymentCookieName, paymentReadiness, paymentTokenHash, type RaiffeisenConfig } from "./payment-config";
-import { createRaiffeisenPaymentForm, type RaiffeisenExpectedAttempt } from "./raiffeisen-protocol";
+import { createRaiffeisenPaymentForm, type RaiffeisenExpectedAttempt, type RaiffeisenReceipt } from "./raiffeisen-protocol";
 
 export const PAYMENT_TERMS_VERSION = "2026-11-19";
 export const paymentHeaders = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" };
@@ -14,6 +15,7 @@ export type PaymentAttemptRow = {
   currency: string; purchase_time: string; expires_at: string; status: PaymentStatusSnapshot["status"];
   environment: "test" | "production"; test_mode: boolean; provider_reference: string | null;
   response_digest: string | null; reversal_required: boolean; bank_status_code?: string | null;
+  gateway_opened_at?: string | null; last_inquiry_at?: string | null;
 };
 export function paymentDatabaseError(message: string): never {
   const errors: Record<string, [number, string]> = {
@@ -162,18 +164,19 @@ export async function paymentStatusSnapshot(row: OwnedPayment): Promise<PaymentS
   }
   const stillPending = effectiveStatus === "pending";
   const ready = paymentReadiness();
-  const mayContinue = stillPending && (row.test_mode ? ready.sandboxReady : ready.productionReady);
+  const mayContinue = stillPending && !row.gateway_opened_at && (row.test_mode ? ready.sandboxReady : ready.productionReady);
   return { reference, confirmationSource, method: "card", status: effectiveStatus, payableTotal: Number(row.amount_minor) / 100,
     currency: "RSD", testMode: row.test_mode, canRetry: false,
     ...(mayContinue ? { continueUrl: `/api/payments/${row.id}/redirect` } : {}) };
 }
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-export function paymentFormResponse(row: OwnedPayment): Response {
+export function paymentFormResponse(row: OwnedPayment, receipt?: RaiffeisenReceipt): Response {
   if (row.kind === "bank_transfer") throw new HttpError(409, "Ova porudžbina koristi QR nalog za uplatu.");
   const config = matchingPaymentConfig(row);
   if (!config.certificateRegistered || (!row.test_mode && !config.productionApproved)) throw new HttpError(503, "Kartično plaćanje još nije aktivirano.");
   if (row.status !== "pending" || Date.parse(row.expires_at) <= Date.now()) throw new HttpError(409, "Proverite trenutni status ovog plaćanja.");
-  const fields = createRaiffeisenPaymentForm(expectedRaiffeisenAttempt(row), config.privateKeyPem, config.requestDigest);
+  const fields = createRaiffeisenPaymentForm(expectedRaiffeisenAttempt(row), config.privateKeyPem, config.requestDigest,
+    row.test_mode ? undefined : receipt);
   const nonce = randomBytes(20).toString("base64url");
   const body = `<!doctype html><html lang="sr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sigurno plaćanje · MOBITOK</title><style nonce="${nonce}">body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f7f5fa;color:#392849;font:16px system-ui,sans-serif}.card{max-width:440px;margin:24px;padding:40px;border:1px solid #ddd2e9;border-radius:24px;background:white;box-shadow:0 18px 70px #3928490e}h1{font-size:28px;line-height:1.2}p{line-height:1.6}button{border:0;border-radius:14px;background:#463157;color:white;padding:16px 22px;font:inherit;cursor:pointer}.note{color:#70647d;font-size:14px}</style></head><body><main class="card"><p>MOBITOK${row.test_mode ? " · TESTNO PLAĆANJE" : ""}</p><h1>Prelazimo na sigurnu stranicu banke</h1><p>Podatke kartice unosite isključivo kod banke. MOBITOK ih ne prima niti čuva.</p><form id="bank-payment" action="${escapeHtml(config.gatewayUrl)}" method="post">${Object.entries(fields).map(([name, value]) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`).join("")}<button type="submit">Nastavi na banku</button></form><p class="note">Sredstva se rezervišu. Naplata se potvrđuje nakon slanja robe.</p></main><script nonce="${nonce}">document.getElementById('bank-payment').submit();</script></body></html>`;
   return new Response(body, { headers: { ...paymentHeaders, "Content-Type": "text/html; charset=utf-8",
@@ -198,11 +201,19 @@ export function restoreOwnerPaymentCookie(request: Request, response: Response, 
   setPaymentCookie(response, row.id, token);
 }
 
-export async function assertPaymentOrderOpen(row: OwnedPayment): Promise<void> {
+export async function assertPaymentOrderOpen(row: OwnedPayment): Promise<RaiffeisenReceipt | undefined> {
   if (row.status !== "pending" || Date.parse(row.expires_at) <= Date.now()) throw new HttpError(409, "Ovaj pokušaj plaćanja više nije dostupan. Proverite status.");
   if (!row.order_id) { if (row.kind !== "bank_transfer" && row.test_mode) return; throw new HttpError(409, "Porudžbina nije dostupna."); }
-  const { data, error } = await getAdminClient(AbortSignal.timeout(8000)).from("orders").select("status,payment_status").eq("id", row.order_id).single();
+  const includeReceipt = row.kind !== "bank_transfer" && !row.test_mode;
+  const orders = getAdminClient(AbortSignal.timeout(8000)).from("orders");
+  const { data, error } = includeReceipt
+    ? await orders.select("status,payment_status,reference,customer_email:customer->>email").eq("id", row.order_id).single()
+    : await orders.select("status,payment_status").eq("id", row.order_id).single();
   if (error) throw new HttpError(503, "Provera porudžbine trenutno nije dostupna.");
   if (!data || !["received", "reviewing"].includes(data.status) || data.payment_status !== "pending")
     throw new HttpError(409, "Porudžbina više ne čeka plaćanje. Proverite njen status pre uplate.");
+  if (includeReceipt && "customer_email" in data && "reference" in data) {
+    const email = orderSchema.shape.customer.shape.email.safeParse(data.customer_email);
+    return { reference: typeof data.reference === "string" ? data.reference : undefined, email: email.data };
+  }
 }

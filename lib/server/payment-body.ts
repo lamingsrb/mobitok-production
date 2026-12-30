@@ -1,7 +1,7 @@
 import { HttpError } from "./supabase";
 
 /** Bound memory before decoding, including chunked requests without Content-Length. */
-export async function readPaymentBody(request: Request, limit = 16_384): Promise<Uint8Array> {
+export async function readPaymentBody(request: Request | Response, limit = 16_384): Promise<Uint8Array> {
   const declared = request.headers.get("content-length");
   if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > limit))
     throw new HttpError(413, "Zahtev je prevelik.");

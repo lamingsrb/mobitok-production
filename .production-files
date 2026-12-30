@@ -9,6 +9,7 @@ app/api/admin/fiscal-inbox/route.ts
 app/api/admin/fiscal-mail/route.ts
 app/api/admin/fiscal-mail/verify/route.ts
 app/api/admin/fulfillment/route.ts
+app/api/admin/payments/inquiry/route.ts
 app/api/admin/payments/reconcile/route.ts
 app/api/admin/payments/route.ts
 app/api/admin/payments/sandbox/route.ts
@@ -211,7 +212,9 @@ lib/server/pricing-defaults.ts
 lib/server/procurement.ts
 lib/server/product-overrides.ts
 lib/server/public-sitemap.ts
+lib/server/raiffeisen-inquiry.ts
 lib/server/raiffeisen-protocol.ts
+lib/server/raiffeisen-recovery.ts
 lib/server/samsung-code-aliases.ts
 lib/server/shop-mode.ts
 lib/server/site-content-media.ts

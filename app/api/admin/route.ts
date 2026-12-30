@@ -31,6 +31,8 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const page = Number(params.get("page") ?? 0);
     const from = params.get("from"), to = params.get("to"), invoice = params.get("invoice");
+    const method = params.get("method");
+    if (method && !["card", "ips_qr", "cod"].includes(method)) throw new HttpError(400, "Proverite način plaćanja.");
     const validDay = (day: string) => /^20\d\d-\d\d-\d\d$/.test(day) && Number.isFinite(Date.parse(day)) &&
       new Date(day).toISOString().slice(0, 10) === day;
     if ((from && !validDay(from)) || (to && !validDay(to)) || (from && to && from > to))
@@ -40,10 +42,13 @@ export async function GET(request: Request) {
     const orderQuery = admin
       .from("orders")
       .select(
-        "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,bank_transfer:bank_transfer_payments(reference,expires_at,amount_minor,status),post_express:post_express_jobs(status,code,label_number:label->>number),post_tracking:post_express_tracking(shipment_number,movement),order_items(product_id,name,quantity,unit_price,line_total,stock_confirmation_required,supplier,supplier_label,supplier_sku),supplier_orders(status,supplier,supplier_label)",
+        "id,reference,customer,total,subtotal,discount_percent,currency,status,demo,created_at,updated_at,payment_method,payment_status,delivery_fee_snapshot,payable_total,payment_confirmation_source,card_attempts:payment_attempts(gateway_order_id,status,purchase_time),bank_transfer:bank_transfer_payments(reference,expires_at,amount_minor,status),post_express:post_express_jobs(status,code,label_number:label->>number),post_tracking:post_express_tracking(shipment_number,movement),order_items(product_id,name,quantity,unit_price,line_total,stock_confirmation_required,supplier,supplier_label,supplier_sku),supplier_orders(status,supplier,supplier_label)",
         { count: "exact" },
-      );
+      )
+      .eq("card_attempts.environment", "production")
+      .eq("card_attempts.test_mode", false);
     // Filter before pagination. PostgreSQL resolves both ends in local civil time.
+    if (method) orderQuery.eq("payment_method", method);
     if (from) orderQuery.gte("created_at", from + " 00:00:00 Europe/Belgrade");
     if (to) orderQuery.lte("created_at", to + " 23:59:59.999999 Europe/Belgrade");
     if (invoice) {

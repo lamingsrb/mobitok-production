@@ -5,17 +5,25 @@ import { createRaiffeisenNotifyResponse, parseRaiffeisenNotification, raiffeisen
 
 /** Browser success URLs are never accepted here; only the signed bank notification changes state. */
 export async function applyRaiffeisenNotification(body: Uint8Array, contentType: string): Promise<string> {
-  const message = parseRaiffeisenNotification(body, contentType);
+  // Distinguish integration failures without ever logging bank payloads or identifiers.
+  let message;
+  try { message = parseRaiffeisenNotification(body, contentType); }
+  catch (error) { console.warn("card_notify_invalid_form"); throw error; }
   const db = getAdminClient(AbortSignal.timeout(12_000));
   const { data: attempt, error: lookupError } = await db.from("payment_attempts").select("*")
     .eq("nonce", message.SD).eq("gateway_order_id", message.OrderID)
     .eq("merchant_id", message.MerchantID).eq("terminal_id", message.TerminalID).maybeSingle();
   if (lookupError) throw new HttpError(503, "Payment service unavailable");
-  if (!attempt) throw new HttpError(400, "Invalid notification");
+  if (!attempt) {
+    console.warn("card_notify_unmatched_attempt");
+    throw new HttpError(400, "Invalid notification");
+  }
   const row = attempt as PaymentAttemptRow;
   const config = loadRaiffeisenVerificationConfig(row.environment);
   if (row.merchant_id !== config.merchantId || row.terminal_id !== config.terminalId) throw new HttpError(503, "Payment verification unavailable");
-  const verified = verifyRaiffeisenNotification(message, expectedRaiffeisenAttempt(row), config.gatewayCertificatePem);
+  let verified;
+  try { verified = verifyRaiffeisenNotification(message, expectedRaiffeisenAttempt(row), config.gatewayCertificatePem); }
+  catch (error) { console.warn("card_notify_verification_failed"); throw error; }
   const signedData = raiffeisenNotificationSignatureData(message);
   const { data: applied, error } = await db.rpc("apply_card_payment_notification", {
     p_attempt_id: row.id, p_nonce: row.nonce,

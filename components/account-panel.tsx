@@ -58,7 +58,7 @@ import AdminSiteContentPanel from "./admin-site-content";
 import AdminComplaints from "./admin-complaints";
 import AdminOrderActions from "./admin-order-actions";
 import AdminOrderCard from "./admin-order-card";
-import AdminOrderPayment from "./admin-order-payment";
+import AdminOrderPayment, { type CardAttempt } from "./admin-order-payment";
 import OrderWorkspace, { invoiceKey, batchReady, canPrepare, shortcut, useOrderList, type BatchStage } from "./admin-orders-workspace";
 import { useFiscalMail, type FiscalMailRecord } from "./fiscal-mail";
 import OrderFulfillment, {
@@ -91,6 +91,7 @@ type AdminSection = typeof adminSections[number];
 
 type AuthView = "login" | "register" | "forgot" | "recover";
 export type Order = {
+  card_attempts?: CardAttempt[];
   bank_transfer?: { reference: string; expires_at: string; amount_minor: number; status: string } | null;
   post_express?: { status: string; code?: string | null; label_number?: string | null } | null;
   post_movement?: PostExpressMovement | null;
@@ -350,7 +351,9 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
   const [orderPage, setOrderPage] = useState(0);
   const [orderPeriod, setOrderPeriod] = useState({ from: "", to: "" });
   const [orderQuery, setOrderQuery] = useState("");
+  const [orderMethod, setOrderMethod] = useState("all");
   const orderParams = new URLSearchParams();
+  if (orderMethod !== "all") orderParams.set("method", orderMethod);
   if (orderPage) orderParams.set("page", String(orderPage));
   if (orderPeriod.from) orderParams.set("from", orderPeriod.from);
   if (orderPeriod.to) orderParams.set("to", orderPeriod.to);
@@ -389,6 +392,7 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
       const params = new URLSearchParams(window.location.search);
       const param = params.get("sekcija");
       setRequestedOrder(params.get("porudzbina") || "");
+      setOrderMethod(params.get("placanje") === "kartica" ? "card" : "all");
       focusedOrder.current = "";
       setAdminTab(adminSections.find(section => section.param === param)?.id ?? "procurement");
     }
@@ -1165,6 +1169,13 @@ export default function AccountPanel({ mode = "account" }: { mode?: Mode }) {
     requestedOrder, orderPeriod, orderQuery, (query) => {
       if (invoiceKey(query) !== invoice) setOrderPage(0);
       setOrderQuery(query);
+    }, orderMethod, (method) => {
+      setOrderPage(0);
+      setOrderMethod(method);
+      const url = new URL(window.location.href);
+      if (method === "card") url.searchParams.set("placanje", "kartica");
+      else url.searchParams.delete("placanje");
+      window.history.replaceState(null, "", url);
     },
   );
   const visibleAdminOrders = orderList.visible;

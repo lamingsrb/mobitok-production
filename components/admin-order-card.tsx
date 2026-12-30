@@ -6,6 +6,7 @@
 
 import type { ReactNode } from "react";
 import type { OrderShortcut } from "./admin-orders-workspace";
+import { cardStatus } from "./admin-order-payment";
 import { ChevronDown, MapPin, MessageSquareText, Phone, Truck } from "lucide-react";
 import {
   OrderTotals,
@@ -99,6 +100,9 @@ export default function AdminOrderCard({
   const detailsId = `admin-order-details-${id}`;
   const customer = order.customer;
   const payment = paymentInstruction(order);
+  const card = order.payment_method === "card" && !order.demo;
+  const badge = card && (status === "cancelled" || !["paid", "authorized"].includes(order.payment_status ?? ""))
+    ? cardStatus(order.payment_status) : payment.short;
   const displayAmount = payment.tone === "collect" ? payment.collect : order.payable_total;
   const shipping = status === "cancelled" || order.fulfillment?.packed_at ? null : procurementState(procurement);
   const recipient = addressLines(customer).join(", ");
@@ -111,7 +115,7 @@ export default function AdminOrderCard({
       if (!area) return;
       const selector = {
         post: "button[data-open-post-express]",
-        payment: ".admin-order-payment .aop-button, .admin-order-payment a",
+        payment: ".admin-order-payment[tabindex], .admin-order-payment .aop-button, .admin-order-payment a",
         stage: ".order-fulfillment-primary",
         shipping: ".order-shipment-preparation, .order-fulfillment",
         details: ".admin-order-details",
@@ -171,8 +175,8 @@ export default function AdminOrderCard({
 
         <div className="admin-order-badges">
           <span className={`admin-order-badge is-status-${status}`}>{sent ? "Poslato" : orderStatusNames[status] ?? status}</span>
-          <span className={`admin-order-badge is-pay-${status === "cancelled" ? "closed" : payment.tone}`}>
-            {paymentMethodName(order.payment_method)}{status !== "cancelled" && <> · {payment.short}</>}
+          <span className={`admin-order-badge is-pay-${status === "cancelled" && !card ? "closed" : payment.tone}`}>
+            {paymentMethodName(order.payment_method)}{(card || status !== "cancelled") && <> · {badge}</>}
           </span>
           {shipping && <span className={`admin-order-badge is-proc-${shipping.key}`}>{shipping.label}</span>}
           {status !== "cancelled" && ["check", "unconfirmed"].includes(calculus?.buyer_status ?? "") &&

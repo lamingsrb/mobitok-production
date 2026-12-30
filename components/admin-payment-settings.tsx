@@ -453,6 +453,7 @@ export default function AdminPaymentSettings({
             </summary>
             <div className="admin-payment-capture">
               <p>Sredstva su rezervisana do konačne naplate. Nakon otpreme potvrdi naplatu u portalu banke. Oslobađanje rezervacije ili povraćaj evidentiraj kada banka potvrdi ishod. Ovde možeš da evidentiraš stavku izvoda. Priliv iz aplikacije banke možeš odmah da potvrdiš uz porudžbinu.</p>
+              <a href="/admin?sekcija=porudzbine&placanje=kartica">Pregled kartičnih porudžbina</a>
               {portal && <a href={portal} target="_blank" rel="noopener noreferrer" aria-label="Otvori portal banke (novi prozor)">Otvori portal banke<ExternalLink size={14} aria-hidden="true" /></a>}
             </div>
             <form className="admin-payment-reconcile" onSubmit={reconcile}>

@@ -15,10 +15,12 @@ export type RaiffeisenExpectedAttempt = Readonly<{
   sessionData: string;
 }>;
 
+export type RaiffeisenReceipt = Readonly<{ email?: string; reference?: string }>;
+
 export type RaiffeisenPaymentForm = Readonly<{
   Version: "1"; MerchantID: string; TerminalID: string; TotalAmount: string;
   Currency: "941"; PurchaseTime: string; OrderID: string; SD: string;
-  Delay: "1"; locale: "RS"; Signature: string;
+  Delay: "1"; locale: "rs"; Signature: string; email?: string; PurchaseDesc?: string;
 }>;
 
 export type RaiffeisenNotification = Readonly<{
@@ -79,6 +81,7 @@ export function raiffeisenRequestSignatureData(attempt: RaiffeisenExpectedAttemp
 
 export function createRaiffeisenPaymentForm(
   attempt: RaiffeisenExpectedAttempt, merchantPrivateKeyPem: string, digest: "RSA-SHA1" | "RSA-SHA256" = "RSA-SHA1",
+  receipt?: RaiffeisenReceipt,
 ): RaiffeisenPaymentForm {
   const data = raiffeisenRequestSignatureData(attempt);
   let signature: string;
@@ -93,7 +96,11 @@ export function createRaiffeisenPaymentForm(
     Version: "1", MerchantID: attempt.merchantId, TerminalID: attempt.terminalId,
     TotalAmount: String(attempt.amountMinor), Currency: RAIFFEISEN_CURRENCY,
     PurchaseTime: attempt.purchaseTime, OrderID: attempt.orderId, SD: attempt.sessionData,
-    Delay: RAIFFEISEN_DELAY, locale: "RS", Signature: signature,
+    Delay: RAIFFEISEN_DELAY, locale: "rs", Signature: signature,
+    // UPC accepts these as display fields outside the signed payment tuple.
+    ...(receipt?.email ? { email: receipt.email } : {}),
+    ...(receipt?.reference && /^[A-Za-z0-9-]{1,80}$/.test(receipt.reference)
+      ? { PurchaseDesc: "MOBITOK " + receipt.reference } : {}),
   });
 }
 

@@ -3095,11 +3095,11 @@ function Checkout() {
   if (recovery?.continueUrl) return <section className="payment-return-panel" aria-labelledby="checkout-resume-title">
     <div className="payment-return-mark" aria-hidden="true"><ShieldCheck size={32} /></div>
     <span className="payment-return-eyebrow">{english ? "PAYMENT REQUEST" : "ZAHTEV ZA PLAĆANJE"}</span>
-    <h1 id="checkout-resume-title">{english ? "Continue your payment." : "Nastavi plaćanje."}</h1>
+    <h1 id="checkout-resume-title">{english ? "Your payment status" : "Status tvog plaćanja"}</h1>
     <p className="payment-return-description">{english ? "Check the payment status. If you have already paid, do not pay again." : "Proveri status plaćanja. Ako je novac već poslat, nemoj ponovo da plaćaš."}</p>
     {recovery.reference && <p>{english ? "Order reference: " : "Broj porudžbine: "}<strong>{recovery.reference}</strong></p>}
     {error && <p className="payment-return-error" role="alert">{error}</p>}
-    <div className="payment-return-actions"><a className="button button-dark" href={recovery.continueUrl}>{english ? "Check payment status" : "Proveri status plaćanja"}<ArrowRight size={18} /></a></div>
+    <div className="payment-return-actions"><a className="button button-dark" href={recovery.continueUrl.split("?")[0]}>{english ? "Check payment status" : "Proveri status plaćanja"}<ArrowRight size={18} /></a></div>
   </section>;
   if (result?.demo) return (
     <section className="page-width checkout-success">
@@ -3965,10 +3965,12 @@ function InfoPage({ kind }: { kind: string }) {
               naplatu ako je izabrano pouzeće, radi isporuke.
             </li>
             <li>
-              Raiffeisen banci i njenom platnom procesoru UPC: tehnički podaci potrebni
-              za pokretanje i proveru kartičnog plaćanja, uključujući referencu, iznos i
-              valutu. Podatke kartice unosiš na njihovoj stranici; njihovu obradu uređuju
-              i njihova obaveštenja o privatnosti.
+              Kada plaćaš karticom, Raiffeisen banci i njenom platnom procesoru UPC
+              šaljemo referencu porudžbine, iznos, valutu i tehničke podatke potrebne
+              za pokretanje i proveru plaćanja. Šaljemo i e-mail adresu iz porudžbine
+              kako bi banka popunila polje za slanje potvrde. Podatke kartice unosiš
+              na njihovoj stranici. Na obradu tih podataka primenjuju se i njihova
+              obaveštenja o privatnosti.
             </li>
             <li>
               Pružaocima usluga na kojima sajt radi: Vercel (hosting sajta),
