@@ -16,6 +16,7 @@ type PaymentOrder = {
   payment_method?: string;
   payment_status?: string;
   payment_confirmation_source?: string | null;
+  can_cancel?: boolean;
   fulfillment?: { cardDispatchUntil?: string | null; shipped_at?: string | null; shipment_returned_at?: string | null } | null;
   payable_total?: number | null;
   bank_transfer?: Transfer | null;
@@ -62,26 +63,36 @@ export function cardStatus(status?: string | null) {
   }
 }
 
+function released(order: PaymentOrder) {
+  return order.payment_status === "cancelled" && order.payment_confirmation_source === "admin_portal";
+}
+
 function cardInstruction(order: PaymentOrder) {
-  if (order.payment_status === "refunded") return "Povraćaj je potvrđen.";
-  if (order.payment_status === "cancelled" && order.payment_confirmation_source === "admin_portal")
-    return "Na osnovu provere u portalu banke ručno je evidentirano oslobađanje rezervacije.";
+  const cancelHint = order.can_cancel && order.status !== "cancelled"
+    ? " Ako kupac odustaje, posebno izaberi „Otkaži porudžbinu“." : "";
+  if (order.payment_status === "refunded")
+    return "Povraćaj na karticu je potvrđen. Kupac može proveriti knjiženje kod svoje banke." + cancelHint;
+  if (released(order))
+    return "Rezervacija je oslobođena bez naplate. Nema iznosa za povraćaj. Kupac može proveriti raspoloživa sredstva kod svoje banke." + cancelHint;
+  if (order.payment_status === "refund_pending")
+    return "Povraćaj je u obradi. Proveri ishod u Transakcijama i nemoj ponavljati zahtev.";
+  if (order.payment_status === "paid")
+    return "Naplata je evidentirana. Za povraćaj celog iznosa na istu karticu otvori transakciju i proveri da li je dostupno „Vrati novac“.";
   if (order.status === "cancelled" && order.payment_status === "review_required" &&
       order.payment_confirmation_source === "bank_notification")
-    return "Banka je odobrila rezervaciju za otkazanu porudžbinu. Proveri rezervaciju u Transakcijama. Ne šalji robu i ne traži novu uplatu.";
-  if (order.status === "cancelled") {
-    return "Otkazana je porudžbina. To ne potvrđuje oslobađanje rezervacije ili povraćaj novca. Proveri status u portalu banke pre bilo kakve dalje radnje.";
+    return "Banka je odobrila rezervaciju za otkazanu porudžbinu. Proveri stanje u Transakcijama. Ako je iznos još rezervisan, izaberi „Oslobodi rezervaciju“. Ne šalji robu.";
+  if (order.status === "cancelled")
+    return "Otkazana je porudžbina. To ne potvrđuje oslobađanje rezervacije ili povraćaj novca. Proveri stanje u Transakcijama pre dalje obrade.";
+  if (order.payment_status === "authorized") {
+    if (order.fulfillment?.shipment_returned_at)
+      return "Paket je vraćen. Pre dalje obrade proveri rezervaciju u Transakcijama.";
+    if (order.fulfillment?.shipped_at)
+      return "Pošiljka je predata kuriru. Otvori transakciju i proveri stanje. Ako je iznos i dalje rezervisan, izaberi „Potvrdi naplatu“.";
+    if (!(Date.parse(order.fulfillment?.cardDispatchUntil ?? "") > Date.now()))
+      return "Važenje rezervacije nije potvrđeno. Zadrži paket i proveri stanje u Transakcijama.";
+    return "Novac je rezervisan na kartici. Naplatu potvrdi u Transakcijama posle predaje kuriru. Ako kupac odustane pre slanja, proveri da li možeš da oslobodiš rezervaciju.";
   }
-  switch (order.payment_status) {
-    case "authorized":
-      if (order.fulfillment?.shipment_returned_at) return "Paket je vraćen. Proveri rezervaciju u portalu banke.";
-      if (!order.fulfillment?.shipped_at && !(Date.parse(order.fulfillment?.cardDispatchUntil ?? "") > Date.now()))
-        return "Pre slanja obavezno proveri da li rezervacija još važi u portalu banke.";
-      return "Sredstva su rezervisana. Posle predaje kuriru potvrdi naplatu u portalu banke, pa je evidentiraj u adminu.";
-    case "paid": return "Naplata je evidentirana. Kupcu ne naplaćuj ponovo.";
-    case "refund_pending": return "Pre ponovnog postupanja proveri ishod povraćaja u portalu banke.";
-    default: return "Uporedi ID naloga i iznos u portalu banke. Dok se ishod ne razjasni, ne šalji robu i ne traži novo plaćanje.";
-  }
+  return "Proveri stanje u Transakcijama. Dok se ishod ne razjasni, ne šalji robu i ne traži novo plaćanje.";
 }
 
 function CardPayment({ order, api }: Pick<Props, "order" | "api">) {
@@ -89,6 +100,10 @@ function CardPayment({ order, api }: Pick<Props, "order" | "api">) {
   const [checking, setChecking] = useState(false);
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState("");
+  const showPortal = Boolean(error) || (!released(order) && (
+    order.payment_status === "review_required" || attempts.length > 1 ||
+    (order.status === "cancelled" && !["paid", "refunded"].includes(order.payment_status ?? ""))
+  ));
   async function checkReservation() {
     if (checking) return;
     setChecking(true);
@@ -110,7 +125,7 @@ function CardPayment({ order, api }: Pick<Props, "order" | "api">) {
       <div className="aop-heading">
         <CreditCard size={20} aria-hidden="true" />
         <div>
-          <strong>Kartica · {cardStatus(order.payment_status)}</strong>
+          <strong>Kartica · {released(order) ? "rezervacija oslobođena" : cardStatus(order.payment_status)}</strong>
           <p>{cardInstruction(order)}</p>
         </div>
       </div>
@@ -131,10 +146,10 @@ function CardPayment({ order, api }: Pick<Props, "order" | "api">) {
           <button className="aop-button" type="button" disabled={checking} onClick={checkReservation}>
             {checking ? "Proveravam…" : "Proveri rezervaciju u banci"}
           </button>}
-        <a href="https://ecommerce.raiffeisenbank.rs/rbrs/merchant/" target="_blank" rel="noopener noreferrer">
-          Otvori portal banke <ArrowUpRight size={16} aria-hidden="true" />
-        </a>
-        <a href="/admin?sekcija=placanje-dostava">Plaćanje i dostava</a>
+        {showPortal &&
+          <a href="https://ecommerce.raiffeisenbank.rs/rbrs/merchant/" target="_blank" rel="noopener noreferrer">
+            Otvori portal banke <ArrowUpRight size={16} aria-hidden="true" />
+          </a>}
       </div>
       {answer && <p role="status"><strong>{answer}</strong></p>}
       {error && <p role="alert">{error}</p>}

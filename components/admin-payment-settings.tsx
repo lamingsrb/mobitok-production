@@ -463,8 +463,9 @@ export default function AdminPaymentSettings({
               <ChevronDown size={17} className="admin-payment-chevron" aria-hidden="true" />
             </summary>
             <div className="admin-payment-capture">
-              <p>Sredstva su rezervisana do konačne naplate. Nakon otpreme potvrdi naplatu u portalu banke. Oslobađanje rezervacije ili povraćaj evidentiraj kada banka potvrdi ishod. Ovde možeš da evidentiraš stavku izvoda. Priliv iz aplikacije banke možeš odmah da potvrdiš uz porudžbinu.</p>
+              <p>Naplatu i povraćaj karticom pokreni u Transakcijama. Tamo možeš da oslobodiš rezervaciju ako kupac odustane pre naplate.</p>
               <a href="/admin?sekcija=transakcije">Transakcije i povraćaji</a>
+              <p>Ovaj obrazac samo beleži ono što je banka već izvršila. Koristi ga za stavku izvoda ili potvrđenu operaciju koja nije evidentirana na sajtu. Ako je zahtev još u obradi, proveri ga u Transakcijama.</p>
               <a href="/admin?sekcija=porudzbine&placanje=kartica">Pregled kartičnih porudžbina</a>
               {portal && <a href={portal} target="_blank" rel="noopener noreferrer" aria-label="Otvori portal banke (novi prozor)">Otvori portal banke<ExternalLink size={14} aria-hidden="true" /></a>}
             </div>
@@ -485,11 +486,14 @@ export default function AdminPaymentSettings({
                   <label>Datum i vreme operacije (lokalno)<input type="datetime-local" value={occurredAt} onChange={event => { setOccurredAt(event.target.value); setBankConfirmed(false); }} required disabled={!operation || Boolean(busy) || loading} /></label>
                   <label className="admin-payment-reconcile-note">Beleška uz potvrdu<textarea value={operationNote} onChange={event => { setOperationNote(event.target.value); setBankConfirmed(false); }} required minLength={3} maxLength={1000} rows={3} disabled={!operation || Boolean(busy) || loading} /></label>
                 </div>
+                {selectedOrder?.method === "card" && <a href={`/admin?sekcija=transakcije&porudzbina=${encodeURIComponent(selectedOrder.reference)}`}>
+                  Upravljaj transakcijom za {selectedOrder.reference}
+                </a>}
                 {selectedOrder?.paymentStatus === "authorized" && !selectedOrder.captureAllowed && (
                   <p className="admin-payment-note">Naplata je dostupna tek kada u porudžbini evidentiraš predaju kuriru. Proveri i da pošiljka nije vraćena.</p>
                 )}
                 <small id="admin-payment-full-amount">Evidentira se ceo iznos porudžbine. Delimične operacije nisu podržane. {selectedOrder?.providerReference && <>{selectedOrder.method === "card" ? "ID naloga u portalu banke" : "Referenca transakcije"} <strong>{selectedOrder.providerReference}</strong></>}</small>
-                {selectedOrder?.method === "ips_qr" && ["expired", "review_required"].includes(selectedOrder.paymentStatus) && <p className="admin-payment-note">Kasni ili sporni priliv zahteva ručnu proveru porudžbine. Povraćaj prvo izvrši u banci; evidentiranje ne obnavlja prethodnu rezervaciju.</p>}
+                {selectedOrder?.method === "ips_qr" && ["expired", "review_required"].includes(selectedOrder.paymentStatus) && <p className="admin-payment-note">Kasni ili sporni priliv zahteva ručnu proveru porudžbine. Povraćaj prvo izvrši u banci. Evidentiranje ne obnavlja prethodnu rezervaciju.</p>}
                 {operation === "captured" && <label className="admin-payment-toggle"><input type="checkbox" checked={dispatched} onChange={event => setDispatched(event.target.checked)} required disabled={Boolean(busy) || loading} /><span>Roba je poslata kupcu.</span></label>}
                 <label className="admin-payment-toggle"><input type="checkbox" checked={bankConfirmed} onChange={event => setBankConfirmed(event.target.checked)} required disabled={!operation || Boolean(busy) || loading} /><span>{selectedOrder?.method === "ips_qr" ? operation === "refunded" ? "Proverio/la sam bankarski izvod: povraćaj za ovu porudžbinu, referencu i pun iznos je već uspešno izvršen u banci." : "Proverio/la sam bankarski izvod: priliv za ovu porudžbinu, referencu i pun iznos je stvarno primljen na račun MOBITOK-a." : "Proverio/la sam portal banke: izabrana operacija je uspešno završena za ovu porudžbinu, referencu i pun iznos."}</span></label>
                 <button type="submit" className="button button-dark" disabled={Boolean(busy) || loading || !selectedOrder || !operation || !bankConfirmed || (operation === "captured" && !dispatched)}>{busy === "reconcile" ? <LoaderCircle size={16} className="account-spin" /> : <Check size={16} />}Evidentiraj potvrdu banke</button>

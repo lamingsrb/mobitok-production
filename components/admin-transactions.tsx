@@ -26,16 +26,16 @@ const methods = { card: "Kartica", ips_qr: "IPS QR", cod: "Pouzećem" };
 const methodIcons = { card: CreditCard, ips_qr: QrCode, cod: Package };
 const labels: Record<string, string> = {
   ...counters, unpaid: "Nije naplaćeno", cancelled: "Otkazano", failed: "Neuspešno",
-  expired: "Istekao rok", voided: "Oslobođeno", review_required: "Za proveru", declined: "Odbijeno",
+  expired: "Istekao rok", voided: "Rezervacija oslobođena", review_required: "Za proveru", declined: "Odbijeno",
   refund_pending: "Povraćaj u obradi", processing: "Zahtev u obradi", uncertain: "Nepoznat ishod",
 };
 const orderLabels: Record<string, string> = {
   received: "Primljena", reviewing: "U obradi", completed: "Završena", cancelled: "Otkazana",
 };
 const operations = {
-  captured: { button: "Potvrdi naplatu", noun: "Naplata", confirm: "Pošiljka je predata kuriru. Potvrđujem naplatu" },
-  voided: { button: "Oslobodi rezervaciju", noun: "Oslobađanje rezervacije", confirm: "Potvrđujem oslobađanje rezervacije" },
-  refunded: { button: "Vrati novac", noun: "Povraćaj novca", confirm: "Potvrđujem povraćaj celog iznosa" },
+  captured: { submit: "Potvrdi naplatu", button: "Potvrdi naplatu", noun: "Naplata", confirm: "Pošiljka je predata kuriru. Potvrđujem naplatu" },
+  voided: { submit: "Potvrdi oslobađanje", button: "Oslobodi rezervaciju", noun: "Oslobađanje rezervacije", confirm: "Potvrđujem oslobađanje rezervacije" },
+  refunded: { submit: "Potvrdi povraćaj", button: "Vrati novac", noun: "Povraćaj novca", confirm: "Potvrđujem povraćaj celog iznosa" },
 };
 const money = new Intl.NumberFormat("sr-Latn-RS", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function amount(value: number | null) {
@@ -46,10 +46,48 @@ function inProgress(tx: Transaction) {
   return tx.request?.state === "processing" || tx.request?.state === "uncertain";
 }
 
-function Status({ tx }: { tx: Transaction }) {
-  const status = inProgress(tx) ? tx.request!.state
-    : tx.request?.state === "confirmed" && tx.request.operation === "voided" ? "voided" : tx.status;
+function transactionState(tx: Transaction) {
+  if (inProgress(tx)) return tx.request!.state;
+  if (tx.method === "card" && tx.status === "cancelled" &&
+      tx.request?.state === "confirmed" && tx.request.operation === "voided") return "voided";
+  return tx.status;
+}
+
+function Status({ tx, conflict }: { tx: Transaction; conflict?: boolean }) {
+  const status = conflict ? "review_required" : transactionState(tx);
   return <span className="tx-badge" data-status={status}>{labels[status] || labels.review_required}</span>;
+}
+
+function cardExplanation(tx: Transaction, state: string) {
+  const cancelled = tx.orderStatus === "cancelled";
+  const canCancel = !cancelled && !tx.shippedAt && ["received", "reviewing"].includes(tx.orderStatus);
+  switch (state) {
+    case "voided":
+      return ["Nije bilo naplate", "Banka je oslobodila iznos koji je privremeno izdvojila na kartici. Nema dodatnog povraćaja. Kupac može da proveri raspoloživo stanje kod svoje banke.",
+        canCancel ? "Ako kupac odustaje, otvori porudžbinu i otkaži je." : "Nema daljih radnji u vezi sa plaćanjem."];
+    case "refunded":
+      return ["Povraćaj je potvrđen", "Ceo iznos je vraćen na karticu. Kada će kupac videti knjiženje zavisi od njegove banke.",
+        canCancel ? "Proveri da li treba otkazati i porudžbinu." : "Nema potrebe za ponovnim povraćajem."];
+    case "paid":
+    case "refund_pending":
+      return ["Kartica je terećena", "Ako kupac odustane, izaberi „Vrati novac“ za povraćaj celog iznosa na istu karticu.",
+        "Povraćaj sam po sebi ne menja status porudžbine."];
+    case "authorized":
+      return [cancelled ? "Rezervacija za otkazanu porudžbinu" : "Rezervisano na kartici",
+        "Novac je privremeno izdvojen na kartici. MOBITOK ga još nije naplatio.",
+        cancelled ? "Ne šalji robu. Oslobodi rezervaciju bez naplate." :
+          tx.shippedAt ? "Ako je paket predat kuriru, potvrdi naplatu." :
+          "Za naplatu prvo evidentiraj predaju kuriru. Ako kupac odustane, oslobodi rezervaciju pa otkaži porudžbinu."];
+    default:
+      return null;
+  }
+}
+
+function bankTime(value: string) {
+  return new Date(value).toLocaleString("sr-Latn-RS", {
+    timeZone: "Europe/Belgrade", day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+  });
 }
 
 function Method({ tx }: { tx: Transaction }) {
@@ -164,7 +202,11 @@ export default function AdminTransactions({ api, initialReference, onChanged }: 
           <span className="tx-identity"><strong>{tx.reference}</strong><small>{tx.customer}</small></span>
           <span className="tx-time">{orderDateTime(tx.createdAt)}</span>
           <Method tx={tx} />
-          <Status tx={tx} />
+          <span className="tx-state"><Status tx={tx} />
+            {tx.method === "card" && <small>{transactionState(tx) === "voided" ? "Bez naplate" :
+              inProgress(tx) ? "Prati zahtev" : tx.actions.includes("refunded") ? "Povraćaj na karticu" :
+              tx.actions.includes("voided") ? "Oslobađanje rezervacije" : tx.actions.includes("captured") ? "Naplata" : "Detalji kartice"}</small>}
+          </span>
           <strong className="tx-amount">{amount(tx.amountMinor)}</strong><ChevronRight size={17} aria-hidden />
         </button>)}
         {result.total > pageSize && <nav className="tx-pagination" aria-label="Stranice transakcija">
@@ -194,6 +236,8 @@ function TransactionDetails({ initial, api, onClose, onChanged }: {
   const [saving, setSaving] = useState(false);
   const [copy, setCopy] = useState("");
   const [inspected, setInspected] = useState<Inspection>();
+  const [verifiedAt, setVerifiedAt] = useState(0);
+  const [stale, setStale] = useState(false);
   const [inspectionError, setInspectionError] = useState("");
   const [operation, setOperation] = useState<Operation>();
   const [confirmed, setConfirmed] = useState(false);
@@ -208,8 +252,6 @@ function TransactionDetails({ initial, api, onClose, onChanged }: {
   const orderUrl = "/admin?sekcija=porudzbine&porudzbina=" + encodeURIComponent(tx.reference) + "&iz=transakcija";
   const isCard = tx.method === "card";
   const id = tx.bankOrderId || tx.transferReference;
-  const cancelledCard = isCard && tx.orderStatus === "cancelled" && ["authorized", "review_required"].includes(tx.status);
-  const cancelledHold = cancelledCard && (tx.status === "authorized" || tx.actions.includes("voided") || inspected?.state === "authorized");
   const busy = loading || checking || saving;
 
   useEffect(() => {
@@ -218,10 +260,36 @@ function TransactionDetails({ initial, api, onClose, onChanged }: {
     return () => dialog.close();
   }, []);
 
-  const reload = useCallback(async (signal?: AbortSignal) => {
+  const inspect = useCallback(async (row: Transaction, signal?: AbortSignal) => {
+    setChecking(true);
+    setInspected(undefined);
+    setOperation(undefined);
+    setConfirmed(false);
+    setInspectionError("");
+    setStale(false);
+    try {
+      const result = await api<Inspection>(endpoint, {
+        method: "POST", signal, body: JSON.stringify({ orderId: row.orderId, action: "inspect" }),
+      }, 35_000);
+      if (signal?.aborted) return;
+      if (!["authorized", "paid", "refunded", "voided"].includes(result.state) ||
+          !Number.isSafeInteger(result.amountMinor) || !Number.isFinite(Date.parse(result.occurredAt))) {
+        throw new Error("Banka nije potvrdila stanje. Proveri nalog na portalu banke.");
+      }
+      setInspected(result);
+      setVerifiedAt(Date.now());
+    } catch (err) {
+      if (!signal?.aborted) setInspectionError(err instanceof Error ? err.message : "Provera nije uspela. Otvori portal banke.");
+    } finally {
+      if (!signal?.aborted) setChecking(false);
+    }
+  }, [api]);
+
+  const reload = useCallback(async (signal?: AbortSignal, checkBank = false) => {
     setLoading(true);
     setInspected(undefined);
     setInspectionError("");
+    setStale(false);
     setOperation(undefined);
     setConfirmed(false);
     try {
@@ -232,16 +300,18 @@ function TransactionDetails({ initial, api, onClose, onChanged }: {
       setError("");
       setTx(row);
       setCheckedAt(Date.now());
+      // This is a status inquiry only. A queued command is already being verified by the worker.
+      if (checkBank && row.method === "card" && row.bankOrderId && !inProgress(row)) await inspect(row, signal);
     } catch (err) {
       if (!signal?.aborted) setError(err instanceof Error ? err.message : "Status nije osvežen.");
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [api, initial]);
+  }, [api, initial, inspect]);
 
   useEffect(() => {
     const controller = new AbortController();
-    void reload(controller.signal);
+    void reload(controller.signal, true);
     return () => controller.abort();
   }, [reload]);
 
@@ -254,36 +324,12 @@ function TransactionDetails({ initial, api, onClose, onChanged }: {
   useEffect(() => {
     if (!inspected) return;
     const timer = window.setTimeout(() => {
-      setInspected(undefined);
+      setStale(true);
       setOperation(undefined);
       setConfirmed(false);
-      setInspectionError("Za nastavak ponovo proveri trenutno stanje u banci.");
     }, 90_000);
     return () => window.clearTimeout(timer);
   }, [inspected]);
-
-  async function inspect() {
-    if (busy || locked.current) return;
-    setChecking(true);
-    setInspected(undefined);
-    setOperation(undefined);
-    setConfirmed(false);
-    setInspectionError("");
-    try {
-      const result = await api<Inspection>(endpoint, {
-        method: "POST", body: JSON.stringify({ orderId: tx.orderId, action: "inspect" }),
-      }, 35_000);
-      if (!["authorized", "paid", "refunded", "voided"].includes(result.state) ||
-          !Number.isSafeInteger(result.amountMinor) || !Number.isFinite(Date.parse(result.occurredAt))) {
-        throw new Error("Banka nije potvrdila stanje. Proveri nalog na portalu banke.");
-      }
-      setInspected(result);
-    } catch (err) {
-      setInspectionError(err instanceof Error ? err.message : "Provera nije uspela. Otvori portal banke.");
-    } finally {
-      setChecking(false);
-    }
-  }
 
   async function submit(body: Record<string, unknown>) {
     if (busy || locked.current || error) return;
@@ -313,16 +359,32 @@ function TransactionDetails({ initial, api, onClose, onChanged }: {
     }
   }
 
+  const local = transactionState(tx);
   const matchesAmount = inspected && inspected.amountMinor > 0 && inspected.amountMinor === tx.amountMinor;
+  const matchesStatus = inspected && (inspected.state === local ||
+    (local === "cancelled" && inspected.state === "voided") ||
+    (local === "refund_pending" && inspected.state === "paid") ||
+    (local === "review_required" && inspected.state === "authorized" && tx.orderStatus === "cancelled"));
+  const conflict = !!inspected && (!matchesAmount || !matchesStatus);
+  const state = !conflict && inspected ? inspected.state : local;
+  const explanation = !pending && !conflict && !error && isCard ? cardExplanation(tx, state) : null;
   const outsideWindow = inspected && tx.actions.some(action => action !== "voided") &&
     Date.now() >= Date.parse(inspected.occurredAt) + 168 * 3_600_000;
-  const available = tx.actions.filter(action => matchesAmount && (action === "voided" || !outsideWindow) &&
+  const canContinue = !outcome || (outcome.state === "confirmed" && request?.state === "confirmed" &&
+    request.id !== previousRequestId.current);
+  const canSend = !pending && !error && canContinue && isCard && tx.bankOrderId;
+  const available = tx.actions.filter(action => !conflict && !stale && matchesAmount && (action === "voided" || !outsideWindow) &&
     inspected?.state === (action === "refunded" ? "paid" : "authorized"));
-  const canSend = !pending && !error && !outcome && isCard && tx.bankOrderId;
   const showOutcome = outcome && (error || !request || request.id === previousRequestId.current ||
     !["uncertain", "processing"].includes(outcome.state));
   function authorize() {
     if (!canSend || !operation || !confirmed || !available.includes(operation)) return;
+    if (Date.now() - verifiedAt >= 90_000) {
+      setOperation(undefined);
+      setConfirmed(false);
+      setStale(true);
+      return;
+    }
     void submit({ action: operation, amountMinor: tx.amountMinor, idempotencyKey: crypto.randomUUID() });
   }
 
@@ -331,7 +393,7 @@ function TransactionDetails({ initial, api, onClose, onChanged }: {
     <div className="tx-head">
       <div><small>Transakcija</small><h2 id="tx-detail-title">{tx.reference}</h2></div>
       <div className="tx-actions">
-        <button type="button" className="tx-button" disabled={busy} onClick={() => void reload()}
+        <button type="button" className="tx-button" disabled={busy} onClick={() => void reload(undefined, true)}
           aria-label="Osveži transakciju"><RefreshCw size={17} aria-hidden /></button>
         <button type="button" className="tx-button" disabled={saving} onClick={onClose}
           aria-label="Zatvori detalje"><X size={20} aria-hidden /></button>
@@ -339,20 +401,10 @@ function TransactionDetails({ initial, api, onClose, onChanged }: {
     </div>
     <div className="tx-content">
       <div className="tx-overview">
-        <div className="tx-head"><strong>{amount(tx.amountMinor)}</strong><Status tx={tx} /></div>
+        <div className="tx-head"><strong>{amount(tx.amountMinor)}</strong><Status tx={tx} conflict={conflict} /></div>
         <div className="tx-head"><Method tx={tx} /><span>{orderDateTime(tx.createdAt)}</span></div>
       </div>
       {error && <p className="tx-callout" role="alert">Prikaz možda nije ažuran. {error}</p>}
-      <dl className="tx-info">
-        <div><dt>Kupac</dt><dd>{tx.customer}</dd></div>
-        <div><dt>Porudžbina</dt><dd>{orderLabels[tx.orderStatus] || tx.orderStatus}</dd></div>
-        {tx.shippedAt && <div><dt>Predato kuriru</dt><dd>{orderDateTime(tx.shippedAt)}</dd></div>}
-        {id && <div><dt>{isCard ? "ID naloga u banci" : "Poziv na broj"}</dt><dd>
-          <button type="button" className="tx-copy" aria-label={"Kopiraj " + id}
-            onClick={() => navigator.clipboard?.writeText(id).then(() => setCopy("Kopirano"), () => setCopy("Ručno kopiraj broj."))}>
-            <span>{id}</span>{copy === "Kopirano" ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
-          </button> <small role="status">{copy}</small></dd></div>}
-      </dl>
       {saving && <p className="tx-callout" role="status">Čekam odgovor. Ne zatvaraj prozor.</p>}
       {outcome && showOutcome &&
         <p className="tx-callout" data-kind={outcome.state === "confirmed" ? "ok" : "alert"} role="status">{outcome.message}</p>}
@@ -363,66 +415,88 @@ function TransactionDetails({ initial, api, onClose, onChanged }: {
       </div>}
       {request && !showOutcome && request.state === "declined" &&
         <p className="tx-callout">{operations[request.operation].noun} · prethodni zahtev je odbijen. Proveri stanje u banci.</p>}
-      {cancelledCard && !pending && <div className="tx-callout">
-        <strong>{cancelledHold ? "Rezervacija za otkazanu porudžbinu" : "Proveri plaćanje otkazane porudžbine"}</strong>
-        <p>{cancelledHold && "Banka je odobrila rezervaciju. "}Proveri da li je novac i dalje rezervisan. Ne šalji robu i ne potvrđuj naplatu.</p>
-        {!tx.actions.includes("voided") && <p>Ako banka ne nudi oslobađanje rezervacije, proveri postupak sa bankom.</p>}
-      </div>}
-      {isCard && tx.status === "authorized" && !tx.shippedAt && !cancelledHold && !pending &&
-        <p className="tx-callout">Novac je rezervisan. Naplata sledi tek nakon predaje pošiljke kuriru.</p>}
-      {isCard && tx.status === "paid" && !pending && !tx.actions.includes("refunded") &&
-        <p className="tx-callout">Za povraćaj proveri mogućnosti na portalu banke. Evidentiraj ga tek kada banka potvrdi vraćanje novca.</p>}
-      {isCard && !tx.bankOrderId && <p className="tx-callout">Proveri sve pokušaje plaćanja u porudžbini i na portalu banke.</p>}
+      {isCard && !pending && <section className="tx-bank" aria-label="Kartično plaćanje">
+        {explanation && <div className="tx-guide" data-state={state}>
+          <h3>{explanation[0]}</h3>
+          <p>{explanation[1]}</p>
+          <strong>{explanation[2]}</strong>
+        </div>}
+        {!tx.bankOrderId ? <p className="tx-callout">Nema ID-a naloga. Proveri pokušaje plaćanja u porudžbini i na portalu banke.</p> : <>
+          <div className="tx-check">
+            <div aria-live="polite">
+              {checking || loading ? <strong>Proveravam stanje u banci…</strong> : inspected ? <>
+                <strong>{stale ? "Poslednja provera" : "Banka"} · {labels[inspected.state]} · {amount(inspected.amountMinor)}</strong>
+                <small>Vreme u banci · {bankTime(inspected.occurredAt)}</small>
+                <small>Provereno · {bankTime(new Date(verifiedAt).toISOString())} · Beograd</small>
+              </> : <strong>{inspectionError ? "Provera nije uspela" : "Proveri trenutno stanje"}</strong>}
+            </div>
+            <button type="button" className="tx-button" onClick={() => void reload(undefined, true)} disabled={busy}>
+              <Landmark size={16} aria-hidden /> Proveri u banci
+            </button>
+          </div>
+          {inspectionError && <p className="tx-callout" role="alert">{inspectionError} Prikazana je evidencija prodavnice.</p>}
+          {conflict && <p role="alert" className="tx-callout">Stanje ili iznos se razlikuje. Radnje su zaustavljene. Uporedi podatke u porudžbini i na portalu banke.</p>}
+          {outsideWindow && !conflict && <p className="tx-callout">Prošlo je sedam dana. Za ovu radnju proveri mogućnosti sa bankom.</p>}
+          {stale && tx.actions.length > 0 && <p className="tx-callout">Pre potvrde ponovo izaberi „Proveri u banci“.</p>}
+          {!tx.actions.length && !conflict && !busy && !inspectionError && !error && <>
+            {["paid", "refund_pending"].includes(state) && <p className="tx-callout">Povraćaj iz admina je zaključan. Proveri da li postoji potvrda prethodne naplate za isti iznos. Ako je povraćaj već izvršen u banci, samo evidentiraj ishod.</p>}
+            {state === "authorized" && <p className="tx-callout">Radnja trenutno nije dostupna. Proveri nabavku i predaju kuriru u porudžbini. Ako je usluga nedostupna, osveži kasnije ili proveri portal banke.</p>}
+          </>}
+          {canSend && tx.actions.length > 0 && <div className="tx-options">
+            <div className="tx-actions">
+              {tx.actions.map(action => <button type="button" key={action} className="tx-button"
+                data-primary="true" aria-pressed={action === operation}
+                disabled={busy || !available.includes(action)} onClick={() => { setOperation(action); setConfirmed(false); }}>
+                {operations[action].button}
+              </button>)}
+            </div>
+            <small>Radnju šalje prodavnica tek nakon tvoje potvrde. Ne moraš slati mejl banci.</small>
+          </div>}
+          {canSend && operation && available.includes(operation) && <div className="tx-confirm">
+            <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+              <span>{operations[operation].confirm} od <strong>{amount(tx.amountMinor)}</strong> za <strong>{tx.reference}</strong>.</span>
+            </label>
+            <button type="button" className="tx-button" data-primary="true" disabled={busy || !confirmed} onClick={authorize}>
+              <ShieldCheck size={17} aria-hidden /> {operations[operation].submit} · {amount(tx.amountMinor)}
+            </button>
+          </div>}
+        </>}
+      </section>}
       {tx.method === "ips_qr" && <p className="tx-callout">
         {["paid", "review_required", "refund_pending"].includes(tx.status) ?
           "Proveri izvod i razlog za povraćaj. Povraćaj izvrši u banci i evidentiraj ga u delu Plaćanje i dostava tek kada banka potvrdi ishod." :
           tx.status === "refunded" ? "Povraćaj je evidentiran." : "Proveri priliv u banci i evidentiraj ga u porudžbini."}
       </p>}
       {tx.method === "cod" && <p className="tx-callout">Za naplatu pouzećem proveri otkupninu i status isporuke u porudžbini.</p>}
-      {isCard && tx.bankOrderId && !pending && <section className="tx-bank">
-        <div className="tx-actions">
-          <button type="button" className="tx-button" data-primary="true" onClick={inspect} disabled={busy || !!error}>
-            <Landmark size={16} aria-hidden />{checking ? "Proveravam…" : "Proveri u banci"}
-          </button>
-          <small>Provera stanja ne pokreće plaćanje.</small>
-        </div>
-        {inspectionError && <p className="tx-callout" role="alert">{inspectionError}</p>}
-        {inspected && <div role="status">
-          <strong>{labels[inspected.state]} · {amount(inspected.amountMinor)}</strong>
-          <small>Vreme u banci · {orderDateTime(inspected.occurredAt)}</small>
-          {outsideWindow && matchesAmount ?
-            <p className="tx-callout">Prošlo je sedam dana. Proveri mogućnosti na portalu banke pre dalje obrade.</p> :
-            (!matchesAmount || (canSend && tx.actions.length > 0 && !available.length)) &&
-            <p className="tx-callout">Stanje ili iznos se razlikuje. Uporedi podatke na portalu i u porudžbini pre bilo kakve radnje.</p>}
-        </div>}
-        {canSend && available.length > 0 && <div className="tx-actions">
-          {available.map(action => <button type="button" key={action} className="tx-button"
-            aria-pressed={action === operation} disabled={busy} onClick={() => { setOperation(action); setConfirmed(false); }}>
-            {operations[action].button}
-          </button>)}
-        </div>}
-        {canSend && operation && available.includes(operation) && <div className="tx-confirm">
-          <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
-            <span>{operations[operation].confirm} od <strong>{amount(tx.amountMinor)}</strong> za <strong>{tx.reference}</strong>.</span>
-          </label>
-          <button type="button" className="tx-button" data-primary="true" disabled={busy || !confirmed} onClick={authorize}>
-            <ShieldCheck size={17} aria-hidden /> Pošalji banci · {amount(tx.amountMinor)}
-          </button>
-        </div>}
-      </section>}
+      <dl className="tx-info">
+        <div><dt>Kupac</dt><dd>{tx.customer}</dd></div>
+        <div><dt>Porudžbina</dt><dd>{orderLabels[tx.orderStatus] || tx.orderStatus}</dd></div>
+        {tx.shippedAt && <div><dt>Predato kuriru</dt><dd>{orderDateTime(tx.shippedAt)}</dd></div>}
+        {id && <div><dt>{isCard ? "ID naloga u banci" : "Poziv na broj"}</dt><dd>
+          <button type="button" className="tx-copy" aria-label={"Kopiraj " + id}
+            onClick={() => navigator.clipboard?.writeText(id).then(() => setCopy("Kopirano"), () => setCopy("Ručno kopiraj broj."))}>
+            <span>{id}</span>{copy === "Kopirano" ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
+          </button> <small role="status">{copy}</small></dd></div>}
+      </dl>
       {!saving && <div className="tx-links">
         <a href={orderUrl}>Otvori porudžbinu <ArrowUpRight size={16} aria-hidden /></a>
         {isCard && <a href="https://ecommerce.raiffeisenbank.rs/rbrs/merchant/" target="_blank" rel="noopener noreferrer">
           Portal banke <ArrowUpRight size={16} aria-hidden /></a>}
-        {tx.method !== "cod" && !pending &&
+        {tx.method !== "cod" && !pending && !["voided", "refunded", "cancelled", "failed", "expired"].includes(state)
+          && (!isCard || !!inspectionError || conflict || !tx.actions.length || outsideWindow) &&
           <a href={"/admin?sekcija=placanje-dostava#admin-placanja-" + encodeURIComponent(tx.reference)}>Evidentiraj potvrdu banke <ArrowUpRight size={16} aria-hidden /></a>}
       </div>}
+      {isCard && <details className="tx-manual tx-portal">
+        <summary>Kako se prijaviti na portal banke?</summary>
+        <p>Na računaru sa instaliranim sertifikatom trgovca otvori „Portal banke“. Izaberi sertifikat MOBITOK-a i prijavi se nalogom koji je banka izdala za taj portal.</p>
+        <p>U delu „Transakcije“ izaberi „Pretraži“ i koristi ID naloga u banci. Ako nemaš sertifikat ili pristup, zatraži ih od ovlašćenog lica u MOBITOK-u.</p>
+      </details>}
       {canResolve && request && !error && <ResolveRequest key={request.id} request={request}
         tx={tx} busy={busy} submit={submit} />}
       <section className="tx-history">
         <h3>Tok transakcije</h3>
         {tx.events.length ? <ol>{tx.events.map((event, index) =>
-          <li key={index}><strong>{event.label}</strong><time dateTime={event.at}>{orderDateTime(event.at)}</time></li>)}</ol> :
+          <li key={index}><strong>{event.label}</strong><time dateTime={event.at}>{bankTime(event.at)}</time></li>)}</ol> :
           <small>Nema evidentiranih događaja.</small>}
       </section>
     </div>

@@ -262,7 +262,7 @@ function OrderPaymentInfo({ order }: { order: Order }) {
       Način plaćanja: {paymentMethodNames[method] || "Potrebna provera"} ·{" "}
       {method === "cod" && state === "unpaid" ? "Plaćanje pri preuzimanju" : method === "ips_qr" && state === "pending" ? "Čeka ručnu potvrdu priliva na računu firme" : paymentStatusNames[state] || "Potrebna provera"}
       {state === "authorized" && <><br />Konačna naplata još nije potvrđena.</>}
-      {order.payment_confirmation_source === "admin_portal" && <><br />Potvrda banke je ručno evidentirana; nije automatski proverena.</>}
+      {order.payment_confirmation_source === "admin_portal" && <><br />{method === "card" && state === "cancelled" ? "Rezervacija je oslobođena bez naplate." : "Ishod bankarske operacije je evidentiran."}</>}
       {order.payment_confirmation_source === "admin_bank_statement" && <><br />Priliv na račun firme je ručno potvrđen.</>}
     </small>
   );

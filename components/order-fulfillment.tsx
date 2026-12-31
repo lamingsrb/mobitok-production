@@ -480,11 +480,12 @@ export default function OrderFulfillment({ order, automation, fiscalMail, busy, 
       {reserved && (active || fulfillment.stage === "delivered") && (
         <p className={reservationBlocked || fulfillment.shipped_at ? "order-fulfillment-warning" : "order-fulfillment-note"} role="status">
           {fulfillment.shipped_at
-            ? "Paket je predat kuriru bez otkupnine. Proverite realizaciju u portalu banke i evidentirajte potvrđenu naplatu u odeljku Plaćanje i dostava."
+            ? "Paket je predat kuriru bez otkupnine. Ako je iznos i dalje rezervisan, izaberite „Potvrdi naplatu“ u Transakcijama."
             : reservationBlocked
-              ? "Nemamo potvrdu važeće rezervacije na kartici. Nemojte slati paket. Proverite rezervaciju kod banke."
+              ? "Nemamo potvrdu važeće rezervacije na kartici. Nemojte slati paket. Proverite stanje u Transakcijama."
               : "Sredstva su rezervisana. Predajte paket bez otkupnine pre " + orderDateTime(fulfillment.cardDispatchUntil!) +
-                ". Odmah po predaji potvrdite naplatu u portalu banke."}
+                ". Odmah po predaji proverite naplatu u Transakcijama."}{" "}
+          <a href={`/admin?sekcija=transakcije&porudzbina=${encodeURIComponent(order.reference)}`}>Otvori transakciju</a>
         </p>
       )}
       <div className="order-fulfillment-evidence">
